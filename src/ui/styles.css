@@ -99,8 +99,8 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   z-index: 3;
   opacity: 0;
   will-change: opacity, backdrop-filter;
-  -webkit-mask-image: radial-gradient(ellipse 40% 44% at 50% 50%, transparent 0%, rgba(0, 0, 0, 0.38) 58%, black 100%);
-  mask-image: radial-gradient(ellipse 40% 44% at 50% 50%, transparent 0%, rgba(0, 0, 0, 0.38) 58%, black 100%);
+  -webkit-mask-image: radial-gradient(ellipse 30% 34% at 50% 50%, transparent 0%, rgba(0, 0, 0, 0.42) 48%, rgba(0, 0, 0, 0.88) 76%, black 100%);
+  mask-image: radial-gradient(ellipse 30% 34% at 50% 50%, transparent 0%, rgba(0, 0, 0, 0.42) 48%, rgba(0, 0, 0, 0.88) 76%, black 100%);
   transition: opacity 80ms linear;
 }
 

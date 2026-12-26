@@ -53,6 +53,12 @@ function disposeRig(rig) {
   assert.equal(rigA2.world.activeVoxelCount, voxelsA1, 'Same seed MUST produce identical voxel count');
   assert.equal(hashA2, hashA1, 'Same seed MUST produce bit-for-bit identical solid geometry');
   assert.ok(rigA2.physics.waterZones.length >= 1, 'Grand Solar Lake water zone MUST be registered');
+  const zConflicts = rigA2.world.findCoplanarTopConflicts(0.03);
+  assert.equal(
+    zConflicts.length,
+    0,
+    `Detected ${zConflicts.length} coplanar rooftop/surface Z-fighting overlaps! First 5: ${JSON.stringify(zConflicts.slice(0, 5))}`
+  );
   disposeRig(rigA2);
 
   const rigB = createTestRig('APEX-404');

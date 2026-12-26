@@ -38,14 +38,14 @@ class GameApp {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 0.94;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
     const envMap = createProceduralEnvMap(this.renderer);
     if (envMap) {
       this.scene.environment = envMap;
-      this.scene.environmentIntensity = 0.72;
+      this.scene.environmentIntensity = 0.44;
     }
     this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / Math.max(1, window.innerHeight), 0.15, 1300);
 
