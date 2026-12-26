@@ -391,17 +391,20 @@ export class PhysicsWorld {
     return false;
   }
 
-  resolveHorizontal(pos, radius, height, allowStepUp = true) {
+  resolveHorizontal(pos, radius, height, allowStepUp = true, footRadius = 0.28) {
     let wallNormal = null;
     let wallBox = null;
     let blockedNormal = null;
-    const minY = pos.y + 0.12;
-    const maxY = pos.y + height;
+    const CURB_STEP_HEIGHT = 0.72;
+    const PROP_STEP_HEIGHT = 0.36;
 
     const candidates = this._tmpHorizCandidates || (this._tmpHorizCandidates = []);
     this._querySolidsNear(pos.x, pos.z, radius + 1.5, candidates);
 
-    const resolveBox = (b, canWallRun) => {
+    const resolveBox = (b, canWallRun, maxStepHeight = CURB_STEP_HEIGHT) => {
+      // Recompute live vertical bounds so chained curb/terrace steps resolve cleanly in one tick
+      const minY = pos.y + 0.08;
+      const maxY = pos.y + height;
       if (maxY <= b.minY || minY >= b.maxY) return;
 
       const cx = Math.min(b.maxX, Math.max(b.minX, pos.x));
@@ -411,8 +414,14 @@ export class PhysicsWorld {
       const distSq = dx * dx + dz * dz;
 
       if (distSq < radius * radius) {
-        if (allowStepUp && b.maxY - pos.y <= 0.45 && b.maxY - pos.y >= 0) {
-          pos.y = b.maxY;
+        const stepDelta = b.maxY - pos.y;
+        if (allowStepUp && stepDelta >= 0 && stepDelta <= maxStepHeight) {
+          // Steppable street curb / terrace: never block horizontally!
+          // Match raycastDown footRadius so brushing parallel along a curb never pops airborne,
+          // while crossing onto the curb elevates pos.y seamlessly with zero velocity loss.
+          if (distSq <= footRadius * footRadius) {
+            pos.y = b.maxY;
+          }
           return;
         }
 
@@ -463,11 +472,13 @@ export class PhysicsWorld {
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < candidates.length; i++) {
         const b = candidates[i];
-        resolveBox(b, b.wallRunnable);
+        resolveBox(b, b.wallRunnable, CURB_STEP_HEIGHT);
       }
 
       for (let i = 0; i < this.ramps.length; i++) {
         const r = this.ramps[i];
+        const minY = pos.y + 0.08;
+        const maxY = pos.y + height;
         if (maxY <= r.baseY || minY >= r.topY) continue;
         const cx = Math.min(r.maxX, Math.max(r.minX, pos.x));
         const cz = Math.min(r.maxZ, Math.max(r.minZ, pos.z));
@@ -484,7 +495,8 @@ export class PhysicsWorld {
         } else {
           resolveBox(
             { minX: r.minX, maxX: r.maxX, minY: r.baseY, maxY: r.topY, minZ: r.minZ, maxZ: r.maxZ },
-            false
+            false,
+            0.35
           );
         }
       }
@@ -492,7 +504,7 @@ export class PhysicsWorld {
       for (let i = 0; i < this.propColliders.length; i++) {
         const pc = this.propColliders[i];
         if (!pc.active) continue;
-        resolveBox(pc, false);
+        resolveBox(pc, false, PROP_STEP_HEIGHT);
       }
     }
 

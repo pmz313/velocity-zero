@@ -239,24 +239,112 @@ let totalPropsTested = 0;
     `Nearby shore respawn must be close to sink spot (<= 75m, NOT back at origin 200m+ away), got ${distToSink.toFixed(1)}m`
   );
 
-  // Test B: Razor-Sharp 90° Turning & Auto-Follow Camera Chase
-  ctrl.teleportTo({ x: 0, y: 0.4, z: 4, yaw: Math.PI }, true);
-  ctrl.cameraYaw = 0;
-  ctrl.vel.z = -62; // ~223 km/h north
-  const initialCamYaw = ctrl.cameraYaw;
-  for (let i = 0; i < 18; i++) {
-    // Hard right carve!
-    ctrl.step(DT, { ...IDLE, moveX: 1, moveY: 0, boostHeld: true });
+  // Test B1: Street Curb Traversal — Zero Sticking on Plaza, Sidewalk, Park & Parallel Curb Glide!
+  {
+    const curbBoxes = world.solidAuditManifest.filter(
+      (item) =>
+        item.kind === 'box' &&
+        (item.name === 'central_plaza_deck' ||
+          item.name.startsWith('sidewalk_') ||
+          item.name.startsWith('park_sw_') ||
+          item.name.startsWith('park_'))
+    );
+    assert.ok(curbBoxes.length >= 6, `Expected >= 6 street curb colliders to audit, found ${curbBoxes.length}`);
+
+    // Run straight across central plaza curb from street (clear lane x=4) at walk & turbo without losing speed!
+    const plaza = curbBoxes.find((b) => b.name === 'central_plaza_deck');
+    assert.ok(plaza, 'central_plaza_deck must exist');
+    for (const turbo of [false, true]) {
+      ctrl.teleportTo({ x: 4, y: 0.01, z: plaza.maxZ + 2.5, yaw: Math.PI }, true);
+      ctrl.cameraYaw = 0;
+      ctrl.vel.z = turbo ? -65 : -14;
+      const ticks = turbo ? 8 : 20;
+      for (let i = 0; i < ticks; i++) {
+        ctrl.step(DT, { ...IDLE, moveY: 1, boostHeld: turbo });
+      }
+      assert.ok(
+        ctrl.pos.z < plaza.maxZ - 0.5,
+        `Runner got stuck on central_plaza_deck curb (turbo=${turbo})! pos.z=${ctrl.pos.z.toFixed(2)}, maxZ=${plaza.maxZ}`
+      );
+      assert.ok(
+        Math.abs(ctrl.pos.y - plaza.maxY) < 0.05,
+        `Runner did not step cleanly onto plaza curb (turbo=${turbo})! pos.y=${ctrl.pos.y.toFixed(2)}, expected=${plaza.maxY}`
+      );
+    }
+
+    // Run straight across a Civic Park outer curb + inner grass terrace without sticking!
+    const parkGrass = curbBoxes.find((b) => b.name.startsWith('park_') && !b.name.startsWith('park_sw_'));
+    if (parkGrass) {
+      const px = (parkGrass.minX + parkGrass.maxX) * 0.5;
+      ctrl.teleportTo({ x: px, y: 0.01, z: parkGrass.maxZ + 4.5, yaw: Math.PI }, true);
+      ctrl.cameraYaw = 0;
+      ctrl.vel.z = -24;
+      for (let i = 0; i < 28; i++) {
+        ctrl.step(DT, { ...IDLE, moveY: 1 });
+      }
+      assert.ok(
+        ctrl.pos.z < parkGrass.maxZ - 0.8,
+        `Runner got stuck on Civic Park curb (${parkGrass.name})! pos.z=${ctrl.pos.z.toFixed(2)}, maxZ=${parkGrass.maxZ}`
+      );
+      assert.ok(
+        ctrl.pos.y >= parkGrass.maxY - 0.05,
+        `Runner failed to step onto Civic Park terrace! pos.y=${ctrl.pos.y.toFixed(2)}, expected=${parkGrass.maxY}`
+      );
+    }
+
+    // Run parallel alongside the plaza curb at 0.34m distance (between footRadius 0.28 and body radius 0.42):
+    // MUST stay smoothly grounded on street with ZERO curb-snag pop or bounce!
+    ctrl.teleportTo({ x: plaza.maxX + 0.34, y: 0.01, z: plaza.maxZ - 2.0, yaw: Math.PI }, true);
+    ctrl.cameraYaw = 0;
+    ctrl.vel.z = -30;
+    let airbornePopTicks = 0;
+    for (let i = 0; i < 20; i++) {
+      ctrl.step(DT, { ...IDLE, moveY: 1 });
+      if (!ctrl.isGrounded || ctrl.pos.y > 0.1) airbornePopTicks++;
+    }
+    assert.equal(
+      airbornePopTicks,
+      0,
+      `Running parallel alongside a street curb must NOT pop airborne or snag (${airbornePopTicks} glitch ticks)`
+    );
   }
-  const headingAfterTurn = Math.atan2(ctrl.vel.x, ctrl.vel.z);
-  // Facing +X (east) is ~+PI/2 (1.57 rad), vs initial north PI (3.14 rad) -> turned cleanly right!
+
+  // Test B2: Razor-Sharp Turbo 90° Turning & Auto-Follow Camera Chase (Turbo sharper than non-turbo!)
+  const runCornerTest = (boostHeld) => {
+    ctrl.teleportTo({ x: 23, y: 0.01, z: 10, yaw: Math.PI }, true);
+    ctrl.cameraYaw = 0;
+    ctrl.step(DT, IDLE); // ground on street
+    ctrl.vel.z = boostHeld ? -80 : -45;
+    const startCamYaw = ctrl.cameraYaw;
+    let ticksTo90 = 999;
+    let peakVelX = 0;
+    for (let i = 1; i <= 18; i++) {
+      ctrl.step(DT, { ...IDLE, moveX: 0.707, moveY: 0.707, boostHeld });
+      if (ctrl.vel.x > peakVelX) peakVelX = ctrl.vel.x;
+      const headingDeg = (Math.atan2(ctrl.vel.x, -ctrl.vel.z) * 180) / Math.PI;
+      if (ticksTo90 === 999 && headingDeg >= 85) ticksTo90 = i;
+    }
+    return {
+      ticksTo90,
+      peakVelX,
+      heading: Math.atan2(ctrl.vel.x, ctrl.vel.z),
+      camDelta: Math.abs(ctrl.cameraYaw - startCamYaw),
+    };
+  };
+  const normalCorner = runCornerTest(false);
+  const turboCorner = runCornerTest(true);
+  const headingAfterTurn = turboCorner.heading;
   assert.ok(
-    ctrl.vel.x > 40,
-    `Sharp 90° right carve at 220+ km/h must rapidly redirect velocity eastward (vel.x=${ctrl.vel.x.toFixed(1)})`
+    turboCorner.ticksTo90 <= 10 && turboCorner.ticksTo90 < normalCorner.ticksTo90,
+    `Turbo 90° carve MUST complete faster than normal (turbo=${turboCorner.ticksTo90} ticks vs normal=${normalCorner.ticksTo90} ticks)`
   );
   assert.ok(
-    Math.abs(ctrl.cameraYaw - initialCamYaw) > 0.45,
-    `Auto-follow camera must chase sharp turns quickly (delta=${Math.abs(ctrl.cameraYaw - initialCamYaw).toFixed(2)} rad)`
+    turboCorner.peakVelX >= 70,
+    `Sharp 90° turbo right carve at 288 km/h must carry full velocity eastward (peakVelX=${turboCorner.peakVelX.toFixed(1)})`
+  );
+  assert.ok(
+    turboCorner.camDelta > normalCorner.camDelta + 0.25 && turboCorner.camDelta > 1.2,
+    `Turbo cornering camera chase MUST be significantly sharper than normal (turbo=${turboCorner.camDelta.toFixed(2)} rad vs normal=${normalCorner.camDelta.toFixed(2)} rad)`
   );
 
   // Test C: Climb the 78m Grand Solar Suspension Bridge Pylon Tower straight from the bridge deck!

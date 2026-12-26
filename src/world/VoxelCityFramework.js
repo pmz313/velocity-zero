@@ -837,92 +837,98 @@ export class VoxelCityWorld {
 
         if (zone === 'BRIDGE_PLAZA_SOUTH' || zone === 'BRIDGE_PLAZA_NORTH') {
           // Open waterfront bridgehead plaza flanking the 20m-wide Suspension Bridge approach ramp
+          const plazaTop = STREET_Y + 0.28;
           for (const side of [-1, 1]) {
             const px0 = side < 0 ? blockCenterX - swHalf : blockCenterX + 11.5;
             const px1 = side < 0 ? blockCenterX - 11.5 : blockCenterX + swHalf;
-            batcher.addBounds('sidewalk', px0, px1, STREET_Y, STREET_Y + 0.4, blockCenterZ - swHalf, blockCenterZ + swHalf);
-            batcher.add('trimGold', (px0 + px1) * 0.5, STREET_Y + 0.22, blockCenterZ, px1 - px0 + 0.24, 0.16, BLOCK_SIZE + 0.24);
-            registerSolid(`bridge_plaza_${bx}_${bz}_${side}`, px0, px1, STREET_Y, STREET_Y + 0.4, blockCenterZ - swHalf, blockCenterZ + swHalf, 'plaza', false);
-            addVoxelTree((px0 + px1) * 0.5, STREET_Y + 0.4, blockCenterZ - 9, bRng, `bp_${bx}_${bz}_${side}_a`);
-            addVoxelTree((px0 + px1) * 0.5, STREET_Y + 0.4, blockCenterZ + 9, bRng, `bp_${bx}_${bz}_${side}_b`);
+            batcher.addBounds('sidewalk', px0, px1, STREET_Y, plazaTop, blockCenterZ - swHalf, blockCenterZ + swHalf);
+            batcher.add('trimGold', (px0 + px1) * 0.5, STREET_Y + 0.14, blockCenterZ, px1 - px0 + 0.24, 0.12, BLOCK_SIZE + 0.24);
+            registerSolid(`bridge_plaza_${bx}_${bz}_${side}`, px0, px1, STREET_Y, plazaTop, blockCenterZ - swHalf, blockCenterZ + swHalf, 'plaza', false);
+            addVoxelTree((px0 + px1) * 0.5, plazaTop, blockCenterZ - 9, bRng, `bp_${bx}_${bz}_${side}_a`);
+            addVoxelTree((px0 + px1) * 0.5, plazaTop, blockCenterZ + 9, bRng, `bp_${bx}_${bz}_${side}_b`);
           }
-          localBlocks.push({ lx, lz, bx, bz, cx: blockCenterX, cz: blockCenterZ, topY: STREET_Y + 0.4, w: BLOCK_SIZE, d: BLOCK_SIZE, zone });
+          localBlocks.push({ lx, lz, bx, bz, cx: blockCenterX, cz: blockCenterZ, topY: plazaTop, w: BLOCK_SIZE, d: BLOCK_SIZE, zone });
           continue;
         }
 
         if (zone === 'GRAND_PLAZA') {
-          batcher.addBounds('sidewalk', -swHalf, swHalf, STREET_Y, STREET_Y + 0.4, -swHalf, swHalf);
-          batcher.add('trimGold', 0, STREET_Y + 0.22, 0, swHalf * 2 + 0.28, 0.16, swHalf * 2 + 0.28);
-          registerSolid('central_plaza_deck', -swHalf, swHalf, STREET_Y, STREET_Y + 0.4, -swHalf, swHalf, 'plaza', false);
+          const plazaTop = STREET_Y + 0.28;
+          batcher.addBounds('sidewalk', -swHalf, swHalf, STREET_Y, plazaTop, -swHalf, swHalf);
+          batcher.add('trimGold', 0, STREET_Y + 0.14, 0, swHalf * 2 + 0.28, 0.12, swHalf * 2 + 0.28);
+          registerSolid('central_plaza_deck', -swHalf, swHalf, STREET_Y, plazaTop, -swHalf, swHalf, 'plaza', false);
 
           // Climbable 24m Central Solar Obelisk (trims cleanly below roof plane -> zero Z-fighting!)
-          batcher.addBounds('concreteWhite', -3, 3, 0.4, 24.4, -12, -6);
-          batcher.add('trimCyan', 0, 12.4, -9, 6.4, 1.0, 6.4);
-          batcher.add('trimGold', 0, 23.85, -9, 6.4, 0.6, 6.4);
-          registerSolid('central_obelisk', -3, 3, 0.4, 24.4, -12, -6, 'roof', true);
+          batcher.addBounds('concreteWhite', -3, 3, plazaTop, plazaTop + 24, -12, -6);
+          batcher.add('trimCyan', 0, plazaTop + 12, -9, 6.4, 1.0, 6.4);
+          batcher.add('trimGold', 0, plazaTop + 23.45, -9, 6.4, 0.6, 6.4);
+          registerSolid('central_obelisk', -3, 3, plazaTop, plazaTop + 24, -12, -6, 'roof', true);
 
-          addVoxelTree(-12, 0.4, -12, bRng, 'plaza_nw');
-          addVoxelTree(12, 0.4, -12, bRng, 'plaza_ne');
-          addVoxelTree(-12, 0.4, 12, bRng, 'plaza_sw');
-          addVoxelTree(12, 0.4, 12, bRng, 'plaza_se');
+          addVoxelTree(-12, plazaTop, -12, bRng, 'plaza_nw');
+          addVoxelTree(12, plazaTop, -12, bRng, 'plaza_ne');
+          addVoxelTree(-12, plazaTop, 12, bRng, 'plaza_sw');
+          addVoxelTree(12, plazaTop, 12, bRng, 'plaza_se');
 
-          addJumpPadToChunk({ x: 9, y: 0.4, z: -2, upSpeed: 34, fwdSpeed: 14 });
-          addRampToChunk({ x: -8, y: 0.4, z: -4, w: 6, d: 10, rise: 3.6, dir: '-z' }, 'plaza_ramp');
+          addJumpPadToChunk({ x: 9, y: plazaTop, z: -2, upSpeed: 34, fwdSpeed: 14 });
+          addRampToChunk({ x: -8, y: plazaTop, z: -4, w: 6, d: 10, rise: 3.6, dir: '-z' }, 'plaza_ramp');
 
-          localBlocks.push({ lx, lz, bx, bz, cx: 0, cz: 0, topY: 0.4, w: BLOCK_SIZE, d: BLOCK_SIZE, zone });
+          localBlocks.push({ lx, lz, bx, bz, cx: 0, cz: 0, topY: plazaTop, w: BLOCK_SIZE, d: BLOCK_SIZE, zone });
           continue;
         }
 
         if (zone === 'CIVIC_PARK') {
-          batcher.addBounds('sidewalk', blockCenterX - swHalf, blockCenterX + swHalf, STREET_Y, STREET_Y + 0.35, blockCenterZ - swHalf, blockCenterZ + swHalf);
-          batcher.addBounds('parkGrass', blockCenterX - swHalf + 2, blockCenterX + swHalf - 2, STREET_Y + 0.35, STREET_Y + 0.55, blockCenterZ - swHalf + 2, blockCenterZ + swHalf - 2);
-          registerSolid(`park_${bx}_${bz}`, blockCenterX - swHalf, blockCenterX + swHalf, STREET_Y, STREET_Y + 0.55, blockCenterZ - swHalf, blockCenterZ + swHalf, 'plaza', false);
+          const swTop = STREET_Y + 0.24;
+          const parkTop = STREET_Y + 0.4;
+          batcher.addBounds('sidewalk', blockCenterX - swHalf, blockCenterX + swHalf, STREET_Y, swTop, blockCenterZ - swHalf, blockCenterZ + swHalf);
+          batcher.addBounds('parkGrass', blockCenterX - swHalf + 2, blockCenterX + swHalf - 2, swTop, parkTop, blockCenterZ - swHalf + 2, blockCenterZ + swHalf - 2);
+          registerSolid(`park_sw_${bx}_${bz}`, blockCenterX - swHalf, blockCenterX + swHalf, STREET_Y, swTop, blockCenterZ - swHalf, blockCenterZ + swHalf, 'plaza', false);
+          registerSolid(`park_${bx}_${bz}`, blockCenterX - swHalf + 2, blockCenterX + swHalf - 2, swTop, parkTop, blockCenterZ - swHalf + 2, blockCenterZ + swHalf - 2, 'plaza', false);
 
-          batcher.addBounds('concreteWhite', blockCenterX - 4, blockCenterX + 4, STREET_Y + 0.55, STREET_Y + 1.55, blockCenterZ - 4, blockCenterZ + 4);
-          batcher.addBounds('waterBlue', blockCenterX - 3.2, blockCenterX + 3.2, STREET_Y + 1.25, STREET_Y + 1.65, blockCenterZ - 3.2, blockCenterZ + 3.2);
-          registerSolid(`fountain_${bx}_${bz}`, blockCenterX - 4, blockCenterX + 4, STREET_Y + 0.55, STREET_Y + 1.6, blockCenterZ - 4, blockCenterZ + 4, 'wall', false);
+          batcher.addBounds('concreteWhite', blockCenterX - 4, blockCenterX + 4, parkTop, parkTop + 1.0, blockCenterZ - 4, blockCenterZ + 4);
+          batcher.addBounds('waterBlue', blockCenterX - 3.2, blockCenterX + 3.2, parkTop + 0.7, parkTop + 1.1, blockCenterZ - 3.2, blockCenterZ + 3.2);
+          registerSolid(`fountain_${bx}_${bz}`, blockCenterX - 4, blockCenterX + 4, parkTop, parkTop + 1.05, blockCenterZ - 4, blockCenterZ + 4, 'wall', false);
 
-          addVoxelTree(blockCenterX - 10, STREET_Y + 0.55, blockCenterZ - 10, bRng, `${bx}_${bz}_1`);
-          addVoxelTree(blockCenterX + 10, STREET_Y + 0.55, blockCenterZ - 10, bRng, `${bx}_${bz}_2`);
-          addVoxelTree(blockCenterX - 10, STREET_Y + 0.55, blockCenterZ + 10, bRng, `${bx}_${bz}_3`);
-          addVoxelTree(blockCenterX + 10, STREET_Y + 0.55, blockCenterZ + 10, bRng, `${bx}_${bz}_4`);
+          addVoxelTree(blockCenterX - 10, parkTop, blockCenterZ - 10, bRng, `${bx}_${bz}_1`);
+          addVoxelTree(blockCenterX + 10, parkTop, blockCenterZ - 10, bRng, `${bx}_${bz}_2`);
+          addVoxelTree(blockCenterX - 10, parkTop, blockCenterZ + 10, bRng, `${bx}_${bz}_3`);
+          addVoxelTree(blockCenterX + 10, parkTop, blockCenterZ + 10, bRng, `${bx}_${bz}_4`);
 
           if (bRng.chance(0.6)) {
-            addJumpPadToChunk({ x: blockCenterX, y: STREET_Y + 0.55, z: blockCenterZ + 9, upSpeed: 36, fwdSpeed: 16 });
+            addJumpPadToChunk({ x: blockCenterX, y: parkTop, z: blockCenterZ + 9, upSpeed: 36, fwdSpeed: 16 });
           }
           crowds.push(
-            { role: 'commuter', x: blockCenterX - 6, y: STREET_Y + 0.55, z: blockCenterZ + 2, patrolSpan: 3.5 },
-            { role: 'filmer', x: blockCenterX + 6, y: STREET_Y + 0.55, z: blockCenterZ - 3, patrolSpan: 3 }
+            { role: 'commuter', x: blockCenterX - 6, y: parkTop, z: blockCenterZ + 2, patrolSpan: 3.5 },
+            { role: 'filmer', x: blockCenterX + 6, y: parkTop, z: blockCenterZ - 3, patrolSpan: 3 }
           );
 
-          localBlocks.push({ lx, lz, bx, bz, cx: blockCenterX, cz: blockCenterZ, topY: STREET_Y + 0.55, w: BLOCK_SIZE, d: BLOCK_SIZE, zone });
+          localBlocks.push({ lx, lz, bx, bz, cx: blockCenterX, cz: blockCenterZ, topY: parkTop, w: BLOCK_SIZE, d: BLOCK_SIZE, zone });
           continue;
         }
 
         if (zone === 'INDUSTRIAL_METRO') {
-          batcher.addBounds('sidewalk', blockCenterX - swHalf, blockCenterX + swHalf, STREET_Y, STREET_Y + 0.35, blockCenterZ - swHalf, blockCenterZ + swHalf);
-          registerSolid(`ind_pad_${bx}_${bz}`, blockCenterX - swHalf, blockCenterX + swHalf, STREET_Y, STREET_Y + 0.35, blockCenterZ - swHalf, blockCenterZ + swHalf, 'pier', false);
+          const padTop = STREET_Y + 0.24;
+          batcher.addBounds('sidewalk', blockCenterX - swHalf, blockCenterX + swHalf, STREET_Y, padTop, blockCenterZ - swHalf, blockCenterZ + swHalf);
+          registerSolid(`ind_pad_${bx}_${bz}`, blockCenterX - swHalf, blockCenterX + swHalf, STREET_Y, padTop, blockCenterZ - swHalf, blockCenterZ + swHalf, 'pier', false);
 
           const h1 = bRng.int(5, 9) * 2;
           const w1 = bRng.int(9, 12) * 2;
           const d1 = bRng.int(8, 12) * 2;
           const mat = bRng.pick(['industrialOrange', 'concreteSlate', 'concreteBlue']);
-          batcher.addBounds(mat, blockCenterX - w1 * 0.5, blockCenterX + w1 * 0.5, 0.35, 0.35 + h1, blockCenterZ - d1 * 0.5, blockCenterZ + d1 * 0.5);
-          // Recessed below roof plane (top = 0.35 + h1 - 0.30) -> zero rooftop Z-fighting!
-          batcher.add('trimGold', blockCenterX, 0.35 + h1 - 0.58, blockCenterZ, w1 + 0.4, 0.56, d1 + 0.4);
+          batcher.addBounds(mat, blockCenterX - w1 * 0.5, blockCenterX + w1 * 0.5, padTop, padTop + h1, blockCenterZ - d1 * 0.5, blockCenterZ + d1 * 0.5);
+          // Recessed below roof plane (top = padTop + h1 - 0.30) -> zero rooftop Z-fighting!
+          batcher.add('trimGold', blockCenterX, padTop + h1 - 0.58, blockCenterZ, w1 + 0.4, 0.56, d1 + 0.4);
           registerSolid(
             `ind_hall_${bx}_${bz}`,
             blockCenterX - w1 * 0.5,
             blockCenterX + w1 * 0.5,
-            0.35,
-            0.35 + h1,
+            padTop,
+            padTop + h1,
             blockCenterZ - d1 * 0.5,
             blockCenterZ + d1 * 0.5,
             'container',
             true
           );
 
-          localBlocks.push({ lx, lz, bx, bz, cx: blockCenterX, cz: blockCenterZ, topY: 0.35 + h1, w: w1, d: d1, zone });
+          localBlocks.push({ lx, lz, bx, bz, cx: blockCenterX, cz: blockCenterZ, topY: padTop + h1, w: w1, d: d1, zone });
           continue;
         }
 
@@ -936,7 +942,7 @@ export class VoxelCityWorld {
             : bRng.pick(['NYC_BRICK', 'TOKYO_SHINJUKU', 'NYC_ART_DECO', 'SF_PYRAMID']);
 
         const trimPalette = bRng.pick(['trimCyan', 'trimGold', 'trimMagenta']);
-        const y0 = STREET_Y + 0.35;
+        const y0 = STREET_Y + 0.24;
 
         batcher.addBounds('sidewalk', blockCenterX - swHalf, blockCenterX + swHalf, STREET_Y, y0, blockCenterZ - swHalf, blockCenterZ + swHalf);
         registerSolid(`sidewalk_${bx}_${bz}`, blockCenterX - swHalf, blockCenterX + swHalf, STREET_Y, y0, blockCenterZ - swHalf, blockCenterZ + swHalf, 'plaza', false);

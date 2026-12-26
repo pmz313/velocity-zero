@@ -518,30 +518,42 @@ export class SpeedsterController {
           while (angDiff > Math.PI) angDiff -= Math.PI * 2;
           while (angDiff < -Math.PI) angDiff += Math.PI * 2;
 
-          // Ultra-snappy ground turn authority (rad/s)
-          const turnRate = this.isOnWater ? 14.0 : this.isBoosting ? 16.5 : 21.0;
+          // Ultra-snappy ground turn authority (rad/s) — turbo boost gets razor-sharp snap-carving!
+          const turnRate = this.isOnWater
+            ? this.isBoosting
+              ? 28.0
+              : 18.0
+            : this.isBoosting
+            ? 36.0
+            : 22.0;
           const maxStep = turnRate * dt;
           const nextAng = Math.abs(angDiff) <= maxStep ? wishAng : curAng + Math.sign(angDiff) * maxStep;
 
-          // Keep almost full speed through sharp 90° turns; quick snappy pivot on 180° hairpins
+          // Keep 100% speed through 90° turbo cuts; quick snappy pivot on true >130° hairpins
           const align = Math.cos(angDiff);
-          const turnSpeed = align < -0.55 ? Math.max(18, targetSpeed * (1 - 2.6 * dt)) : targetSpeed;
+          const hairpinCut = this.isBoosting ? -0.68 : -0.55;
+          const hairpinBleed = this.isBoosting ? 1.5 : 2.6;
+          const turnSpeed =
+            align < hairpinCut
+              ? Math.max(this.isBoosting ? 28 : 18, targetSpeed * (1 - hairpinBleed * dt))
+              : targetSpeed;
           this.vel.x = Math.sin(nextAng) * turnSpeed;
           this.vel.z = Math.cos(nextAng) * turnSpeed;
         }
       } else {
-        // Sharper carving during slides and airborne redirection
-        const accel = this.isSliding ? 46 : 58;
+        // Sharper carving during slides and airborne redirection (amplified during turbo!)
+        const accel = this.isSliding ? (this.isBoosting ? 74 : 46) : this.isBoosting ? 92 : 58;
         this.vel.x += wishX * accel * wishMag * dt;
         this.vel.z += wishZ * accel * wishMag * dt;
-        if (this.isSliding && curHoriz > 8) {
+        const carveRate = this.isSliding ? (this.isBoosting ? 26.0 : 13.0) : this.isBoosting ? 16.0 : 0;
+        if (carveRate > 0 && curHoriz > 6) {
           const curAng = Math.atan2(this.vel.x, this.vel.z);
           const wishAng = Math.atan2(wishX, wishZ);
           let angDiff = wishAng - curAng;
           while (angDiff > Math.PI) angDiff -= Math.PI * 2;
           while (angDiff < -Math.PI) angDiff += Math.PI * 2;
-          const slideStep = Math.sign(angDiff) * Math.min(Math.abs(angDiff), 12.0 * dt);
-          const nextAng = curAng + slideStep;
+          const carveStep = Math.sign(angDiff) * Math.min(Math.abs(angDiff), carveRate * dt);
+          const nextAng = curAng + carveStep;
           const sSpd = Math.hypot(this.vel.x, this.vel.z);
           this.vel.x = Math.sin(nextAng) * sSpd;
           this.vel.z = Math.cos(nextAng) * sSpd;
@@ -584,14 +596,14 @@ export class SpeedsterController {
       let diff = targetYaw - this.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.yaw += diff * Math.min(1, 24 * dt);
+      this.yaw += diff * Math.min(1, (this.isBoosting ? 36 : 24) * dt);
 
       // Expressive speedster banking into sharp turns!
-      const rawBank = -diff * 3.1 - input.moveX * 0.24;
-      const targetBank = Math.max(-0.66, Math.min(0.66, rawBank));
-      this.bankAngle += (targetBank - this.bankAngle) * Math.min(1, 16 * dt);
+      const rawBank = -diff * (this.isBoosting ? 3.5 : 3.1) - input.moveX * (this.isBoosting ? 0.3 : 0.24);
+      const targetBank = Math.max(-0.74, Math.min(0.74, rawBank));
+      this.bankAngle += (targetBank - this.bankAngle) * Math.min(1, 18 * dt);
 
-      // Responsive speed-scaled auto-follow camera: tracks sharp turns crisply without donut spin-out!
+      // Responsive speed-scaled auto-follow camera: whips around 90° turbo corners crisply without spin-out!
       if (this.config.autoFollowCamera && this._manualOrbitCooldown <= 0 && input.moveY >= -0.15) {
         const desiredCamYaw = Math.atan2(-this.vel.x, -this.vel.z);
         let camDiff = desiredCamYaw - this.cameraYaw;
@@ -600,10 +612,16 @@ export class SpeedsterController {
 
         const isPureStrafe = Math.abs(input.moveX) > 0.2 && Math.abs(input.moveY) < 0.15;
         const maxCamRate = isPureStrafe
-          ? 2.2
+          ? this.isBoosting
+            ? 4.4
+            : 2.6
           : Math.abs(input.moveX) > 0.12
-          ? Math.min(4.2, 2.4 + horizSpd * 0.022)
-          : 5.2;
+          ? this.isBoosting
+            ? Math.min(6.8, 4.8 + horizSpd * 0.026)
+            : Math.min(4.6, 2.8 + horizSpd * 0.02)
+          : this.isBoosting
+          ? 9.2
+          : 6.0;
         const camStep = Math.sign(camDiff) * Math.min(Math.abs(camDiff), maxCamRate * dt);
         this.cameraYaw += camStep;
       }
