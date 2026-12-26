@@ -1,15 +1,13 @@
 import * as THREE from 'three';
+import { getProceduralTextures } from './ProceduralTextures.js';
 
 /**
  * ============================================================================
- * VELOCITY // ZERO — INFINITE SEEDED VOXEL METROPOLIS ENGINE
+ * VELOCITY // ZERO — INFINITE SEEDED VOXEL METROPOLIS ENGINE (v5.0)
  * ============================================================================
- * Minecraft-style deterministic infinite chunk streaming:
- *  - Chunk size: 92m x 92m (2x2 city blocks @ 46m pitch)
- *  - Active sliding window: 5x5 chunks (460m x 460m) with unload hysteresis (radius > 3)
- *  - Frame-budgeted streaming (<= 2 chunks/frame during movement) -> zero frame spikes
- *  - Shared unit voxel geometry & palette across all chunks -> minimal GPU memory & low draw calls
- *  - Exact 1-to-1 PhysicsWorld solid colliders + clean per-chunk unloading (zero memory/collider leaks)
+ * Minecraft-style deterministic infinite chunk streaming + Grand Solar Lake &
+ * Monumental Suspension Bridge landmark with custom GLSL animated water shader
+ * and local-first procedural PBR textures shared across all infinite chunks.
  */
 
 export const DEFAULT_CITY_SEED = 'SOLAR-777';
@@ -22,6 +20,45 @@ export const CHUNK_SIZE = BLOCKS_PER_CHUNK * CELL_PITCH; // 92m
 const LOAD_RADIUS = 2; // 5x5 = 25 active chunks (~460m x 460m)
 const UNLOAD_RADIUS = 3; // Hysteresis prevents border load/unload thrashing
 const STREET_Y = 0;
+export const WATER_Y = -0.35;
+
+// Grand Solar Lake basin: bx in [-3..3] (322m wide), bz in [-6..-2] (230m long)
+// Open water inset by 7m on all 4 edges for continuous dry concrete seawall promenades.
+export const GRAND_LAKE_BOUNDS = {
+  minBx: -3,
+  maxBx: 3,
+  minBz: -6,
+  maxBz: -2,
+  basinMinX: -3 * CELL_PITCH - CELL_PITCH * 0.5, // -161
+  basinMaxX: 3 * CELL_PITCH + CELL_PITCH * 0.5, // +161
+  basinMinZ: -6 * CELL_PITCH - CELL_PITCH * 0.5, // -299
+  basinMaxZ: -2 * CELL_PITCH + CELL_PITCH * 0.5, // -69
+  waterMinX: -154,
+  waterMaxX: 154,
+  waterMinZ: -292,
+  waterMaxZ: -76,
+  surfaceY: WATER_Y,
+  floorY: -6.0,
+  bridgeDeckY: 14.0,
+};
+
+function isLakeBlock(bx, bz) {
+  return (
+    bx >= GRAND_LAKE_BOUNDS.minBx &&
+    bx <= GRAND_LAKE_BOUNDS.maxBx &&
+    bz >= GRAND_LAKE_BOUNDS.minBz &&
+    bz <= GRAND_LAKE_BOUNDS.maxBz
+  );
+}
+
+function isInsideLakeBasin(x, z, pad = 2) {
+  return (
+    x >= GRAND_LAKE_BOUNDS.basinMinX - pad &&
+    x <= GRAND_LAKE_BOUNDS.basinMaxX + pad &&
+    z >= GRAND_LAKE_BOUNDS.basinMinZ - pad &&
+    z <= GRAND_LAKE_BOUNDS.basinMaxZ + pad
+  );
+}
 
 export function hashSeedString(seedInput) {
   const str = String(seedInput ?? DEFAULT_CITY_SEED).trim() || DEFAULT_CITY_SEED;
@@ -98,46 +135,282 @@ function sampleDistrictNoise(seedInt, x, z) {
   return a + (b - a) * uz;
 }
 
+/**
+ * Custom GLSL Animated Water Shader for the Grand Solar Lake:
+ * - Multi-directional vertex & normal wave ripples
+ * - Fresnel sky reflection + sparkling directional sun glints
+ * - Depth-tinted turquoise shallows to deep sapphire center + animated shoreline foam
+ * - Live interactive runner hydro-wake rings at `uPlayerPos`!
+ */
+function createLakeWaterMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    uniforms: {
+      uTime: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(0.45, 0.72, -0.52).normalize() },
+      uSkyColor: { value: new THREE.Color(0x93d5ff) },
+      uShallowColor: { value: new THREE.Color(0x0ea5e9) },
+      uDeepColor: { value: new THREE.Color(0x073b66) },
+      uFogColor: { value: new THREE.Color(0xdbeafe) },
+      uFogNear: { value: 210 },
+      uFogFar: { value: 780 },
+      uPlayerPos: { value: new THREE.Vector3(0, 10, 0) },
+      uPlayerSpeed: { value: 0 },
+      uLakeBounds: {
+        value: new THREE.Vector4(
+          GRAND_LAKE_BOUNDS.waterMinX,
+          GRAND_LAKE_BOUNDS.waterMaxX,
+          GRAND_LAKE_BOUNDS.waterMinZ,
+          GRAND_LAKE_BOUNDS.waterMaxZ
+        ),
+      },
+    },
+    vertexShader: `
+      uniform float uTime;
+      uniform vec3 uPlayerPos;
+      uniform float uPlayerSpeed;
+      varying vec3 vWorldPos;
+      varying float vWaveH;
+
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        float w1 = sin(wp.x * 0.14 + uTime * 2.1) * cos(wp.z * 0.12 - uTime * 1.65) * 0.14;
+        float w2 = sin((wp.x * 0.27 - wp.z * 0.22) + uTime * 3.2) * 0.06;
+        float distP = length(wp.xz - uPlayerPos.xz);
+        float wake = 0.0;
+        if (uPlayerSpeed > 4.0 && abs(uPlayerPos.y - wp.y) < 3.5 && distP < 18.0) {
+          float falloff = smoothstep(18.0, 0.8, distP);
+          wake = sin(distP * 2.6 - uTime * 16.0) * 0.18 * falloff * min(1.0, uPlayerSpeed / 35.0);
+        }
+        float h = w1 + w2 + wake;
+        wp.y += h;
+        vWorldPos = wp.xyz;
+        vWaveH = h;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      uniform vec3 uSkyColor;
+      uniform vec3 uShallowColor;
+      uniform vec3 uDeepColor;
+      uniform vec3 uFogColor;
+      uniform float uFogNear;
+      uniform float uFogFar;
+      uniform vec3 uPlayerPos;
+      uniform float uPlayerSpeed;
+      uniform vec4 uLakeBounds;
+      varying vec3 vWorldPos;
+      varying float vWaveH;
+
+      void main() {
+        vec2 p = vWorldPos.xz;
+        // Analytical multi-octave ripple normal
+        float nx = cos(p.x * 0.19 + uTime * 2.2) * 0.11 + cos((p.x * 0.43 + p.y * 0.31) - uTime * 3.6) * 0.07;
+        float nz = sin(p.y * 0.17 - uTime * 1.9) * 0.11 + sin((p.y * 0.39 - p.x * 0.29) + uTime * 3.1) * 0.07;
+        vec3 N = normalize(vec3(nx, 1.0, nz));
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 L = normalize(uSunDir);
+
+        // Distance to nearest lake shore edge (for depth tint & foam)
+        float dx = min(p.x - uLakeBounds.x, uLakeBounds.y - p.x);
+        float dz = min(p.y - uLakeBounds.z, uLakeBounds.w - p.y);
+        float edgeDist = max(0.0, min(dx, dz));
+        float depthFactor = smoothstep(0.0, 26.0, edgeDist);
+
+        // Base turquoise-to-cobalt water tint
+        vec3 baseWater = mix(uShallowColor, uDeepColor, depthFactor);
+
+        // Fresnel sky & sun reflections
+        float ndotv = max(0.0, dot(N, V));
+        float fresnel = pow(1.0 - ndotv, 3.2);
+        vec3 col = mix(baseWater, uSkyColor * 1.08, clamp(fresnel * 0.85 + 0.12, 0.0, 0.92));
+
+        // Crisp sun specular sparkle + broad golden sheen
+        vec3 H = normalize(L + V);
+        float specTight = pow(max(0.0, dot(N, H)), 140.0) * 1.85;
+        float specBroad = pow(max(0.0, dot(N, H)), 18.0) * 0.28;
+        col += vec3(1.0, 0.97, 0.86) * (specTight + specBroad);
+
+        // Subtle cyan caustic shimmer on wave crests
+        col += vec3(0.0, 0.22, 0.32) * smoothstep(0.05, 0.22, vWaveH);
+
+        // Shoreline animated foam band
+        float foamWave = sin(p.x * 0.6 + p.y * 0.6 + uTime * 3.0) * 0.45 + 0.55;
+        float shoreFoam = smoothstep(3.6, 0.2, edgeDist) * (0.55 + 0.45 * foamWave);
+
+        // Runner hydro-wake foam ring on surface!
+        float distP = length(p - uPlayerPos.xz);
+        float wakeFoam = 0.0;
+        if (abs(uPlayerPos.y - vWorldPos.y) < 3.0 && distP < 12.0) {
+          float ring = smoothstep(0.45, 0.95, sin(distP * 2.8 - uTime * 18.0) * 0.5 + 0.5);
+          wakeFoam = smoothstep(12.0, 0.6, distP) * ring * min(1.0, (uPlayerSpeed + 4.0) / 26.0) * 0.88;
+        }
+        col = mix(col, vec3(0.92, 0.98, 1.0), clamp(shoreFoam + wakeFoam, 0.0, 0.92));
+
+        // Distance fog blend matching Three.js Fog
+        float camDist = length(cameraPosition - vWorldPos);
+        float fogAmt = smoothstep(uFogNear, uFogFar, camDist);
+        col = mix(col, uFogColor, fogAmt);
+
+        gl_FragColor = vec4(col, 0.93);
+      }
+    `,
+  });
+}
+
 function createVoxelPalette() {
+  const tex = getProceduralTextures();
   return {
-    asphalt: new THREE.MeshStandardMaterial({ color: 0x263143, roughness: 0.88, metalness: 0.05, flatShading: true }),
-    sidewalk: new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.78, metalness: 0.05, flatShading: true }),
-    roadLine: new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x94a3b8, emissiveIntensity: 0.16 }),
-    concreteWhite: new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.62, metalness: 0.08, flatShading: true }),
-    concreteCream: new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.65, metalness: 0.06, flatShading: true }),
-    concreteBlue: new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.62, metalness: 0.1, flatShading: true }),
-    concreteSlate: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.52, metalness: 0.25, flatShading: true }),
+    asphalt: new THREE.MeshStandardMaterial({
+      color: 0x3a485e,
+      map: tex.asphalt.map,
+      bumpMap: tex.asphalt.bumpMap,
+      bumpScale: 0.06,
+      roughness: 0.82,
+      metalness: 0.08,
+    }),
+    sidewalk: new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      map: tex.sidewalk.map,
+      bumpMap: tex.sidewalk.bumpMap,
+      bumpScale: 0.05,
+      roughness: 0.72,
+      metalness: 0.08,
+    }),
+    roadLine: new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x94a3b8, emissiveIntensity: 0.25 }),
+    concreteWhite: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: tex.concreteWhite.map,
+      bumpMap: tex.concreteWhite.bumpMap,
+      bumpScale: 0.07,
+      roughness: 0.55,
+      metalness: 0.12,
+    }),
+    concreteCream: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: tex.concreteCream.map,
+      bumpMap: tex.concreteCream.bumpMap,
+      bumpScale: 0.07,
+      roughness: 0.58,
+      metalness: 0.1,
+    }),
+    concreteBlue: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: tex.concreteBlue.map,
+      bumpMap: tex.concreteBlue.bumpMap,
+      bumpScale: 0.07,
+      roughness: 0.54,
+      metalness: 0.16,
+    }),
+    concreteSlate: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: tex.concreteSlate.map,
+      bumpMap: tex.concreteSlate.bumpMap,
+      bumpScale: 0.08,
+      roughness: 0.44,
+      metalness: 0.34,
+    }),
     glassCyan: new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0284c7,
-      emissiveIntensity: 0.3,
-      roughness: 0.15,
-      metalness: 0.45,
-      flatShading: true,
+      color: 0xe0f2fe,
+      map: tex.glassCyan.map,
+      emissive: 0x38bdf8,
+      emissiveMap: tex.glassCyan.emissiveMap,
+      emissiveIntensity: 0.55,
+      roughnessMap: tex.glassCyan.roughnessMap,
+      roughness: 0.14,
+      metalness: 0.72,
     }),
     glassDark: new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      emissive: 0x0f172a,
-      emissiveIntensity: 0.2,
-      roughness: 0.2,
-      metalness: 0.55,
-      flatShading: true,
+      color: 0xcbd5e1,
+      map: tex.glassDark.map,
+      emissive: 0x7dd3fc,
+      emissiveMap: tex.glassDark.emissiveMap,
+      emissiveIntensity: 0.45,
+      roughnessMap: tex.glassDark.roughnessMap,
+      roughness: 0.16,
+      metalness: 0.78,
     }),
-    trimCyan: new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00e5ff, emissiveIntensity: 1.35 }),
-    trimGold: new THREE.MeshStandardMaterial({ color: 0xffb703, emissive: 0xffb703, emissiveIntensity: 1.4 }),
-    trimMagenta: new THREE.MeshStandardMaterial({ color: 0xff2e97, emissive: 0xff2e97, emissiveIntensity: 1.45 }),
-    parkGrass: new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.85, flatShading: true }),
+    trimCyan: new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00e5ff, emissiveIntensity: 1.55 }),
+    trimGold: new THREE.MeshStandardMaterial({ color: 0xffb703, emissive: 0xffb703, emissiveIntensity: 1.55 }),
+    trimMagenta: new THREE.MeshStandardMaterial({ color: 0xff2e97, emissive: 0xff2e97, emissiveIntensity: 1.6 }),
+    parkGrass: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: tex.parkGrass.map,
+      bumpMap: tex.parkGrass.bumpMap,
+      bumpScale: 0.08,
+      roughness: 0.84,
+    }),
     treeBark: new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9, flatShading: true }),
-    treeLeaves: new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.78, flatShading: true }),
+    treeLeaves: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: tex.treeLeaves.map,
+      bumpMap: tex.treeLeaves.bumpMap,
+      bumpScale: 0.08,
+      roughness: 0.72,
+    }),
     waterBlue: new THREE.MeshStandardMaterial({
       color: 0x0ea5e9,
       emissive: 0x0369a1,
-      emissiveIntensity: 0.25,
-      roughness: 0.16,
-      metalness: 0.4,
+      emissiveIntensity: 0.3,
+      roughness: 0.1,
+      metalness: 0.65,
     }),
-    industrialOrange: new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.58, metalness: 0.22, flatShading: true }),
-    ramp: new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.38, metalness: 0.32, flatShading: true }),
+    industrialOrange: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: tex.industrialOrange.map,
+      bumpMap: tex.industrialOrange.bumpMap,
+      bumpScale: 0.1,
+      roughness: 0.5,
+      metalness: 0.32,
+    }),
+    ramp: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: tex.ramp.map,
+      bumpMap: tex.ramp.bumpMap,
+      bumpScale: 0.08,
+      roughness: 0.34,
+      metalness: 0.38,
+    }),
+    bridgeSteel: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: tex.bridgeSteel.map,
+      bumpMap: tex.bridgeSteel.bumpMap,
+      bumpScale: 0.09,
+      roughness: 0.36,
+      metalness: 0.48,
+    }),
+    bridgeDeck: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: tex.bridgeDeck.map,
+      bumpMap: tex.bridgeDeck.bumpMap,
+      bumpScale: 0.06,
+      roughness: 0.72,
+      metalness: 0.12,
+    }),
+    cableSteel: new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.24,
+      metalness: 0.85,
+    }),
+    terracottaBrick: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: tex.terracottaBrick.map,
+      bumpMap: tex.terracottaBrick.bumpMap,
+      bumpScale: 0.09,
+      roughness: 0.78,
+      metalness: 0.06,
+    }),
+    tokyoSign: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: tex.tokyoSign.map,
+      emissive: 0xffffff,
+      emissiveMap: tex.tokyoSign.emissiveMap,
+      emissiveIntensity: 1.35,
+      roughness: 0.2,
+      metalness: 0.15,
+    }),
   };
 }
 
@@ -210,14 +483,17 @@ export class VoxelCityWorld {
     this.crowds = crowds;
 
     this.worldGroup = new THREE.Group();
+    this.lakeGroup = new THREE.Group();
     this.circuitGroup = new THREE.Group();
     this.dynamicGroup = new THREE.Group();
     this.scene.add(this.worldGroup);
+    this.scene.add(this.lakeGroup);
     this.scene.add(this.circuitGroup);
     this.scene.add(this.dynamicGroup);
 
     // Shared GPU geometries & materials across ALL infinite chunks (zero leak!)
     this.palette = createVoxelPalette();
+    this.waterMaterial = createLakeWaterMaterial();
     this._unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
     this._ringGeo = new THREE.TorusGeometry(2.8, 0.24, 8, 22);
     this._jumpPadGeo = new THREE.CylinderGeometry(1.85, 2.15, 0.34, 14);
@@ -233,6 +509,7 @@ export class VoxelCityWorld {
     this.animatedRings = [];
     this.checkpointMeshes = [];
     this.solidAuditManifest = [];
+    this._lakeDisposables = { geos: [], mats: [] };
     this._circuitDisposables = { geos: [], mats: [] };
     this._dynamicDisposables = { geos: [], mats: [] };
 
@@ -245,11 +522,12 @@ export class VoxelCityWorld {
 
     this.spawn = { x: 0, y: 0.6, z: 10, yaw: Math.PI };
     this.fallResetY = -18;
+    // Ranked Circuit routes directly across the Grand Solar Suspension Bridge & lakeside avenues!
     this.checkpoints = [
-      { x: -CELL_PITCH * 0.5, y: STREET_Y, z: -CELL_PITCH, yaw: Math.PI },
-      { x: -CELL_PITCH * 0.5, y: STREET_Y, z: -CELL_PITCH * 3, yaw: Math.PI },
-      { x: CELL_PITCH * 0.5, y: STREET_Y, z: -CELL_PITCH * 3, yaw: 0 },
-      { x: CELL_PITCH * 0.5, y: STREET_Y, z: -CELL_PITCH, yaw: 0 },
+      { x: 0, y: GRAND_LAKE_BOUNDS.bridgeDeckY, z: -138, yaw: Math.PI },
+      { x: 0, y: GRAND_LAKE_BOUNDS.bridgeDeckY, z: -230, yaw: Math.PI },
+      { x: 161, y: STREET_Y, z: -299, yaw: 0 },
+      { x: 161, y: STREET_Y, z: -69, yaw: -Math.PI * 0.5 },
     ];
     this.finish = { x: CELL_PITCH * 0.5, y: STREET_Y, z: CELL_PITCH * 1.4 };
   }
@@ -266,7 +544,8 @@ export class VoxelCityWorld {
   }
 
   /**
-   * Initializes a brand-new infinite Voxel Metropolis for `seed` and preloads the 5x5 grid around spawn.
+   * Initializes a brand-new infinite Voxel Metropolis for `seed`, builds the Grand Solar Lake
+   * & Monumental Suspension Bridge landmark, and preloads the 5x5 grid around spawn.
    */
   initWorld(seed = DEFAULT_CITY_SEED) {
     this.clearWorld();
@@ -276,6 +555,7 @@ export class VoxelCityWorld {
     this.totalChunksUnloaded = 0;
     this.activeVoxelCount = 0;
 
+    this._buildGrandLakeAndBridge();
     this._buildRankedCircuitLandmarks();
     // Synchronously preload initial 5x5 chunks around spawn (0, 0)
     this.updateStreaming(this.spawn.x, this.spawn.z, Infinity);
@@ -341,7 +621,10 @@ export class VoxelCityWorld {
   }
 
   _classifyBlockZone(bx, bz, rng) {
+    if (isLakeBlock(bx, bz)) return 'GRAND_LAKE';
     if (bx === 0 && bz === 0) return 'GRAND_PLAZA';
+    if (bx === 0 && bz === -1) return 'BRIDGE_PLAZA_SOUTH';
+    if (bx === 0 && bz === -7) return 'BRIDGE_PLAZA_NORTH';
     const distFromCenter = Math.hypot(bx, bz);
     if (distFromCenter <= 2.3) {
       return rng.chance(0.14) ? 'CIVIC_PARK' : 'DOWNTOWN_CORE';
@@ -505,18 +788,24 @@ export class VoxelCityWorld {
       batcher.addBounds('treeLeaves', tx - 1.6, tx + 1.6, ty + trunkH + 2.0, ty + trunkH + 3.6, tz - 1.6, tz + 1.6);
     };
 
-    // 1. Chunk Street Asphalt Foundation Slab (exact 92m x 92m seamless tile!)
-    batcher.addBounds('asphalt', minWorldX, maxWorldX, STREET_Y - 4, STREET_Y, minWorldZ, maxWorldZ);
-    registerSolid(`street_${key}`, minWorldX, maxWorldX, STREET_Y - 4, STREET_Y, minWorldZ, maxWorldZ, 'street', false);
+    // 1. Per-block Street Asphalt Foundation Slabs (skipping Grand Solar Lake basin blocks!)
+    for (let lx = 0; lx < BLOCKS_PER_CHUNK; lx++) {
+      for (let lz = 0; lz < BLOCKS_PER_CHUNK; lz++) {
+        const bx = startBx + lx;
+        const bz = startBz + lz;
+        if (isLakeBlock(bx, bz)) continue;
+        const bMinX = bx * CELL_PITCH - CELL_PITCH * 0.5;
+        const bMaxX = bMinX + CELL_PITCH;
+        const bMinZ = bz * CELL_PITCH - CELL_PITCH * 0.5;
+        const bMaxZ = bMinZ + CELL_PITCH;
+        batcher.addBounds('asphalt', bMinX, bMaxX, STREET_Y - 4, STREET_Y, bMinZ, bMaxZ);
+        registerSolid(`street_${bx}_${bz}`, bMinX, bMaxX, STREET_Y - 4, STREET_Y, bMinZ, bMaxZ, 'street', false);
 
-    // Road lane dividers along chunk avenues
-    for (let i = 0; i < BLOCKS_PER_CHUNK; i++) {
-      const roadX = minWorldX + i * CELL_PITCH;
-      const roadZ = minWorldZ + i * CELL_PITCH;
-      const isGrandX = Math.abs(roadX) < CELL_PITCH;
-      const isGrandZ = Math.abs(roadZ) < CELL_PITCH;
-      batcher.add(isGrandX ? 'trimCyan' : 'roadLine', roadX, STREET_Y + 0.04, (minWorldZ + maxWorldZ) * 0.5, isGrandX ? 0.5 : 0.28, 0.08, CHUNK_SIZE);
-      batcher.add(isGrandZ ? 'trimCyan' : 'roadLine', (minWorldX + maxWorldX) * 0.5, STREET_Y + 0.04, roadZ, CHUNK_SIZE, 0.08, isGrandZ ? 0.5 : 0.28);
+        const isGrandX = Math.abs(bMinX) < CELL_PITCH;
+        const isGrandZ = Math.abs(bMinZ) < CELL_PITCH;
+        batcher.add(isGrandX ? 'trimCyan' : 'roadLine', bMinX, STREET_Y + 0.04, (bMinZ + bMaxZ) * 0.5, isGrandX ? 0.5 : 0.28, 0.08, CELL_PITCH);
+        batcher.add(isGrandZ ? 'trimCyan' : 'roadLine', (bMinX + bMaxX) * 0.5, STREET_Y + 0.04, bMinZ, CELL_PITCH, 0.08, isGrandZ ? 0.5 : 0.28);
+      }
     }
 
     // 2. Build all 2x2 blocks inside this chunk deterministically
@@ -530,6 +819,25 @@ export class VoxelCityWorld {
         const blockCenterZ = bz * CELL_PITCH;
         const zone = this._classifyBlockZone(bx, bz, bRng);
         const swHalf = BLOCK_SIZE * 0.5;
+
+        if (zone === 'GRAND_LAKE') {
+          continue;
+        }
+
+        if (zone === 'BRIDGE_PLAZA_SOUTH' || zone === 'BRIDGE_PLAZA_NORTH') {
+          // Open waterfront bridgehead plaza flanking the 20m-wide Suspension Bridge approach ramp
+          for (const side of [-1, 1]) {
+            const px0 = side < 0 ? blockCenterX - swHalf : blockCenterX + 11.5;
+            const px1 = side < 0 ? blockCenterX - 11.5 : blockCenterX + swHalf;
+            batcher.addBounds('sidewalk', px0, px1, STREET_Y, STREET_Y + 0.4, blockCenterZ - swHalf, blockCenterZ + swHalf);
+            batcher.add('trimGold', (px0 + px1) * 0.5, STREET_Y + 0.44, blockCenterZ, px1 - px0, 0.14, BLOCK_SIZE);
+            registerSolid(`bridge_plaza_${bx}_${bz}_${side}`, px0, px1, STREET_Y, STREET_Y + 0.4, blockCenterZ - swHalf, blockCenterZ + swHalf, 'plaza', false);
+            addVoxelTree((px0 + px1) * 0.5, STREET_Y + 0.4, blockCenterZ - 9, bRng, `bp_${bx}_${bz}_${side}_a`);
+            addVoxelTree((px0 + px1) * 0.5, STREET_Y + 0.4, blockCenterZ + 9, bRng, `bp_${bx}_${bz}_${side}_b`);
+          }
+          localBlocks.push({ lx, lz, bx, bz, cx: blockCenterX, cz: blockCenterZ, topY: STREET_Y + 0.4, w: BLOCK_SIZE, d: BLOCK_SIZE, zone });
+          continue;
+        }
 
         if (zone === 'GRAND_PLAZA') {
           batcher.addBounds('sidewalk', -swHalf, swHalf, STREET_Y, STREET_Y + 0.4, -swHalf, swHalf);
@@ -606,52 +914,202 @@ export class VoxelCityWorld {
           continue;
         }
 
-        // DOWNTOWN_CORE or MIDTOWN Voxel Skyscraper
-        const wallPalette = bRng.pick(['concreteWhite', 'concreteCream', 'concreteBlue', 'concreteSlate']);
+        // DOWNTOWN_CORE or MIDTOWN — Real-World Architectural Archetypes:
+        // Inspired by New York (Art Deco setbacks, vertical pilasters, spires, brick water towers),
+        // San Francisco (Transamerica tapered quartz pyramids with twin side wings),
+        // and Tokyo (Shinjuku/Shibuya glass curtain towers with vertical neon signage blades & twin crowns).
+        const archStyle =
+          zone === 'DOWNTOWN_CORE'
+            ? bRng.pick(['NYC_ART_DECO', 'SF_PYRAMID', 'TOKYO_SHINJUKU', 'NYC_ART_DECO'])
+            : bRng.pick(['NYC_BRICK', 'TOKYO_SHINJUKU', 'NYC_ART_DECO', 'SF_PYRAMID']);
+
         const trimPalette = bRng.pick(['trimCyan', 'trimGold', 'trimMagenta']);
-        const glassPalette = wallPalette === 'concreteSlate' ? 'glassCyan' : bRng.pick(['glassDark', 'glassCyan']);
-
-        batcher.addBounds('sidewalk', blockCenterX - swHalf, blockCenterX + swHalf, STREET_Y, STREET_Y + 0.35, blockCenterZ - swHalf, blockCenterZ + swHalf);
-        registerSolid(`sidewalk_${bx}_${bz}`, blockCenterX - swHalf, blockCenterX + swHalf, STREET_Y, STREET_Y + 0.35, blockCenterZ - swHalf, blockCenterZ + swHalf, 'plaza', false);
-
-        const baseW = bRng.int(9, 13) * 2;
-        const baseD = bRng.int(9, 13) * 2;
-        const baseH = zone === 'DOWNTOWN_CORE' ? bRng.int(14, 24) * 2 : bRng.int(9, 16) * 2;
         const y0 = STREET_Y + 0.35;
-        const y1 = y0 + baseH;
 
-        batcher.addBounds(wallPalette, blockCenterX - baseW * 0.5, blockCenterX + baseW * 0.5, y0, y1, blockCenterZ - baseD * 0.5, blockCenterZ + baseD * 0.5);
-        for (let wy = y0 + 4; wy < y1 - 3; wy += 6) {
-          batcher.add(glassPalette, blockCenterX, wy, blockCenterZ, baseW + 0.35, 2.2, baseD - 1.6);
-          batcher.add(glassPalette, blockCenterX, wy, blockCenterZ, baseW - 1.6, 2.2, baseD + 0.35);
-        }
-        batcher.add(trimPalette, blockCenterX, y1 - 0.35, blockCenterZ, baseW + 0.5, 0.7, baseD + 0.5);
-        registerSolid(
-          `tower_base_${bx}_${bz}`,
-          blockCenterX - baseW * 0.5,
-          blockCenterX + baseW * 0.5,
-          y0,
-          y1,
-          blockCenterZ - baseD * 0.5,
-          blockCenterZ + baseD * 0.5,
-          'roof',
-          true
-        );
+        batcher.addBounds('sidewalk', blockCenterX - swHalf, blockCenterX + swHalf, STREET_Y, y0, blockCenterZ - swHalf, blockCenterZ + swHalf);
+        registerSolid(`sidewalk_${bx}_${bz}`, blockCenterX - swHalf, blockCenterX + swHalf, STREET_Y, y0, blockCenterZ - swHalf, blockCenterZ + swHalf, 'plaza', false);
 
-        let topY = y1;
+        const baseW = bRng.int(10, 13) * 2;
+        const baseD = bRng.int(10, 13) * 2;
+        let topY = y0;
         let topW = baseW;
         let topD = baseD;
 
-        if (zone === 'DOWNTOWN_CORE' || bRng.chance(0.68)) {
+        if (archStyle === 'SF_PYRAMID') {
+          // SAN FRANCISCO TRANSAMERICA-INSPIRED TAPERED QUARTZ PYRAMID + TWIN SIDE WINGS
+          const stages = zone === 'DOWNTOWN_CORE' ? 4 : 3;
+          let curY = y0;
+          let curW = baseW;
+          let curD = baseD;
+          for (let s = 0; s < stages; s++) {
+            const sh = s === 0 ? bRng.int(9, 13) * 2 : bRng.int(7, 11) * 2;
+            const nextY = curY + sh;
+            batcher.addBounds('concreteWhite', blockCenterX - curW * 0.5, blockCenterX + curW * 0.5, curY, nextY, blockCenterZ - curD * 0.5, blockCenterZ + curD * 0.5);
+            for (let wy = curY + 3.5; wy < nextY - 2; wy += 5) {
+              batcher.add('glassDark', blockCenterX, wy, blockCenterZ, curW + 0.3, 2.0, curD - 1.6);
+              batcher.add('glassDark', blockCenterX, wy, blockCenterZ, curW - 1.6, 2.0, curD + 0.3);
+            }
+            registerSolid(
+              `sf_pyr_${bx}_${bz}_s${s}`,
+              blockCenterX - curW * 0.5,
+              blockCenterX + curW * 0.5,
+              curY,
+              nextY,
+              blockCenterZ - curD * 0.5,
+              blockCenterZ + curD * 0.5,
+              'roof',
+              true
+            );
+            // Iconic east/west elevator shaft wings on mid-levels (decorative trim)
+            if (s === 1) {
+              batcher.addBounds('concreteWhite', blockCenterX - curW * 0.5 - 1.4, blockCenterX - curW * 0.5, curY, nextY - 2, blockCenterZ - 2.4, blockCenterZ + 2.4);
+              batcher.addBounds('concreteWhite', blockCenterX + curW * 0.5, blockCenterX + curW * 0.5 + 1.4, curY, nextY - 2, blockCenterZ - 2.4, blockCenterZ + 2.4);
+            }
+            curY = nextY;
+            topY = nextY;
+            topW = curW;
+            topD = curD;
+            curW = Math.max(6, curW - 4);
+            curD = Math.max(6, curD - 4);
+          }
+          // Illuminated aluminum Crown Jewel spire tip
+          batcher.addBounds('cableSteel', blockCenterX - 2.2, blockCenterX + 2.2, topY, topY + 10, blockCenterZ - 2.2, blockCenterZ + 2.2);
+          batcher.add('trimGold', blockCenterX, topY + 10.6, blockCenterZ, 2.6, 1.4, 2.6);
+          batcher.addBounds('cableSteel', blockCenterX - 0.3, blockCenterX + 0.3, topY + 11.2, topY + 18, blockCenterZ - 0.3, blockCenterZ + 0.3);
+        } else if (archStyle === 'TOKYO_SHINJUKU') {
+          // TOKYO SHINJUKU / SHIBUYA GLASS CURTAIN TOWER + VERTICAL NEON BLADE SIGNAGE + TWIN CROWN
+          const baseH = zone === 'DOWNTOWN_CORE' ? bRng.int(16, 24) * 2 : bRng.int(10, 16) * 2;
+          const y1 = y0 + baseH;
+          const glassMat = bRng.pick(['glassCyan', 'glassDark']);
+          const frameMat = bRng.pick(['concreteSlate', 'concreteBlue']);
+
+          batcher.addBounds(glassMat, blockCenterX - baseW * 0.5, blockCenterX + baseW * 0.5, y0, y1, blockCenterZ - baseD * 0.5, blockCenterZ + baseD * 0.5);
+          // Crisp architectural steel spandrel frame corners
+          for (const sx of [-1, 1]) {
+            for (const sz of [-1, 1]) {
+              batcher.addBounds(frameMat, blockCenterX + sx * (baseW * 0.5 - 0.8) - 0.9, blockCenterX + sx * (baseW * 0.5 - 0.8) + 0.9, y0, y1, blockCenterZ + sz * (baseD * 0.5 - 0.8) - 0.9, blockCenterZ + sz * (baseD * 0.5 - 0.8) + 0.9);
+            }
+          }
+          // Iconic Tokyo vertical neon signage blades projecting off the corners/sides!
+          const signH = Math.min(baseH - 6, bRng.int(12, 22));
+          const signY = y0 + 5 + signH * 0.5;
+          batcher.add('tokyoSign', blockCenterX + baseW * 0.5 + 0.65, signY, blockCenterZ + baseD * 0.25, 0.7, signH, 3.2);
+          batcher.add('tokyoSign', blockCenterX - baseW * 0.5 - 0.65, signY, blockCenterZ - baseD * 0.25, 0.7, signH, 3.2);
+          batcher.add('tokyoSign', blockCenterX - baseW * 0.22, signY, blockCenterZ + baseD * 0.5 + 0.65, 3.4, signH * 0.85, 0.7);
+          batcher.add(trimPalette, blockCenterX, y1 - 0.35, blockCenterZ, baseW + 0.5, 0.7, baseD + 0.5);
+          registerSolid(
+            `tokyo_base_${bx}_${bz}`,
+            blockCenterX - baseW * 0.5,
+            blockCenterX + baseW * 0.5,
+            y0,
+            y1,
+            blockCenterZ - baseD * 0.5,
+            blockCenterZ + baseD * 0.5,
+            'roof',
+            true
+          );
+          topY = y1;
+
+          // Tokyo Metropolitan Government / Shinjuku twin split-crown towers on Downtown Core blocks
+          if (zone === 'DOWNTOWN_CORE') {
+            const subH = bRng.int(10, 18) * 2;
+            const y2 = y1 + subH;
+            const subW = Math.max(6, Math.floor(baseW * 0.34));
+            const subD = Math.max(8, baseD - 4);
+            const offX = baseW * 0.26;
+            for (const side of [-1, 1]) {
+              const cxSub = blockCenterX + side * offX;
+              batcher.addBounds(glassMat, cxSub - subW * 0.5, cxSub + subW * 0.5, y1, y2, blockCenterZ - subD * 0.5, blockCenterZ + subD * 0.5);
+              batcher.add(trimPalette, cxSub, y2 - 0.35, blockCenterZ, subW + 0.4, 0.7, subD + 0.4);
+              registerSolid(
+                `tokyo_twin_${bx}_${bz}_${side}`,
+                cxSub - subW * 0.5,
+                cxSub + subW * 0.5,
+                y1,
+                y2,
+                blockCenterZ - subD * 0.5,
+                blockCenterZ + subD * 0.5,
+                'roof',
+                true
+              );
+            }
+            topY = y2;
+            topW = subW;
+            topD = subD;
+          } else {
+            // Shibuya rooftop illuminated billboard frame
+            batcher.add('tokyoSign', blockCenterX, y1 + 3.2, blockCenterZ + baseD * 0.35, baseW * 0.65, 5.2, 0.8);
+          }
+        } else if (archStyle === 'NYC_BRICK') {
+          // MANHATTAN TERRACOTTA BRICK MID-RISE + CLASSIC ROOFTOP WATER TOWER ON STILTS!
+          const baseH = bRng.int(9, 15) * 2;
+          const y1 = y0 + baseH;
+          batcher.addBounds('terracottaBrick', blockCenterX - baseW * 0.5, blockCenterX + baseW * 0.5, y0, y1, blockCenterZ - baseD * 0.5, blockCenterZ + baseD * 0.5);
+          // Limestone base podium & rooftop cornice band
+          batcher.add('concreteCream', blockCenterX, y0 + 1.8, blockCenterZ, baseW + 0.3, 3.6, baseD + 0.3);
+          batcher.add('concreteCream', blockCenterX, y1 - 0.5, blockCenterZ, baseW + 0.9, 1.0, baseD + 0.9);
+          for (let wy = y0 + 5.5; wy < y1 - 2.5; wy += 4.5) {
+            batcher.add('glassDark', blockCenterX, wy, blockCenterZ, baseW + 0.25, 1.8, baseD - 2.2);
+            batcher.add('glassDark', blockCenterX, wy, blockCenterZ, baseW - 2.2, 1.8, baseD + 0.25);
+          }
+          registerSolid(
+            `nyc_brick_${bx}_${bz}`,
+            blockCenterX - baseW * 0.5,
+            blockCenterX + baseW * 0.5,
+            y0,
+            y1,
+            blockCenterZ - baseD * 0.5,
+            blockCenterZ + baseD * 0.5,
+            'roof',
+            true
+          );
+          topY = y1;
+          // Iconic NYC wooden barrel rooftop water tower on steel stilts!
+          const wtX = blockCenterX + baseW * 0.22;
+          const wtZ = blockCenterZ - baseD * 0.22;
+          batcher.addBounds('concreteSlate', wtX - 1.1, wtX - 0.8, y1, y1 + 2.4, wtZ - 1.1, wtZ - 0.8);
+          batcher.addBounds('concreteSlate', wtX + 0.8, wtX + 1.1, y1, y1 + 2.4, wtZ + 0.8, wtZ + 1.1);
+          batcher.addBounds('treeBark', wtX - 1.4, wtX + 1.4, y1 + 2.4, y1 + 5.6, wtZ - 1.4, wtZ + 1.4);
+          batcher.addBounds('concreteSlate', wtX - 1.6, wtX + 1.6, y1 + 5.6, y1 + 6.4, wtZ - 1.6, wtZ + 1.6);
+        } else {
+          // NYC ART DECO SETBACK SKYSCRAPER (Empire State / Chrysler / Rockefeller vertical ribs + spire!)
+          const wallPalette = bRng.pick(['concreteCream', 'concreteWhite', 'concreteSlate', 'concreteBlue']);
+          const glassPalette = wallPalette === 'concreteSlate' ? 'glassCyan' : 'glassDark';
+          const baseH = zone === 'DOWNTOWN_CORE' ? bRng.int(14, 22) * 2 : bRng.int(10, 15) * 2;
+          const y1 = y0 + baseH;
+
+          batcher.addBounds(wallPalette, blockCenterX - baseW * 0.5, blockCenterX + baseW * 0.5, y0, y1, blockCenterZ - baseD * 0.5, blockCenterZ + baseD * 0.5);
+          // Vertical Art Deco limestone pilasters accentuating upward propulsion
+          for (let px = -baseW * 0.35; px <= baseW * 0.35; px += baseW * 0.35) {
+            batcher.add(wallPalette, blockCenterX + px, (y0 + y1) * 0.5, blockCenterZ, 1.3, baseH, baseD + 0.55);
+          }
+          for (let wy = y0 + 4.5; wy < y1 - 3; wy += 6) {
+            batcher.add(glassPalette, blockCenterX, wy, blockCenterZ, baseW + 0.28, 2.3, baseD - 1.8);
+            batcher.add(glassPalette, blockCenterX, wy, blockCenterZ, baseW - 1.8, 2.3, baseD + 0.28);
+          }
+          batcher.add(trimPalette, blockCenterX, y1 - 0.35, blockCenterZ, baseW + 0.5, 0.7, baseD + 0.5);
+          registerSolid(
+            `tower_base_${bx}_${bz}`,
+            blockCenterX - baseW * 0.5,
+            blockCenterX + baseW * 0.5,
+            y0,
+            y1,
+            blockCenterZ - baseD * 0.5,
+            blockCenterZ + baseD * 0.5,
+            'roof',
+            true
+          );
+          topY = y1;
+
+          // Tier 2 Art Deco Setback
           const t2W = Math.max(10, baseW - bRng.int(2, 4) * 2);
           const t2D = Math.max(10, baseD - bRng.int(2, 4) * 2);
-          const t2H = zone === 'DOWNTOWN_CORE' ? bRng.int(10, 20) * 2 : bRng.int(5, 11) * 2;
+          const t2H = zone === 'DOWNTOWN_CORE' ? bRng.int(11, 20) * 2 : bRng.int(6, 11) * 2;
           const y2 = y1 + t2H;
-
           batcher.addBounds(wallPalette, blockCenterX - t2W * 0.5, blockCenterX + t2W * 0.5, y1, y2, blockCenterZ - t2D * 0.5, blockCenterZ + t2D * 0.5);
           for (let wy = y1 + 4; wy < y2 - 3; wy += 6) {
-            batcher.add(glassPalette, blockCenterX, wy, blockCenterZ, t2W + 0.35, 2.2, t2D - 1.6);
-            batcher.add(glassPalette, blockCenterX, wy, blockCenterZ, t2W - 1.6, 2.2, t2D + 0.35);
+            batcher.add(glassPalette, blockCenterX, wy, blockCenterZ, t2W + 0.32, 2.2, t2D - 1.6);
+            batcher.add(glassPalette, blockCenterX, wy, blockCenterZ, t2W - 1.6, 2.2, t2D + 0.32);
           }
           batcher.add(trimPalette, blockCenterX, y2 - 0.35, blockCenterZ, t2W + 0.5, 0.7, t2D + 0.5);
           registerSolid(
@@ -669,13 +1127,14 @@ export class VoxelCityWorld {
           topW = t2W;
           topD = t2D;
 
-          if (zone === 'DOWNTOWN_CORE' && bRng.chance(0.5)) {
+          // Tier 3 Art Deco Stepped Stainless Crown + Empire/Chrysler Spire Needle!
+          if (zone === 'DOWNTOWN_CORE') {
             const t3W = Math.max(6, t2W - 4);
             const t3D = Math.max(6, t2D - 4);
-            const t3H = bRng.int(4, 8) * 2;
+            const t3H = bRng.int(5, 9) * 2;
             const y3 = y2 + t3H;
             batcher.addBounds('concreteSlate', blockCenterX - t3W * 0.5, blockCenterX + t3W * 0.5, y2, y3, blockCenterZ - t3D * 0.5, blockCenterZ + t3D * 0.5);
-            batcher.add(trimPalette, blockCenterX, y3 - 0.3, blockCenterZ, t3W + 0.4, 0.6, t3D + 0.4);
+            batcher.add(trimPalette, blockCenterX, y3 - 0.3, blockCenterZ, t3W + 0.5, 0.7, t3D + 0.5);
             registerSolid(
               `tower_crown_${bx}_${bz}`,
               blockCenterX - t3W * 0.5,
@@ -687,6 +1146,11 @@ export class VoxelCityWorld {
               'roof',
               true
             );
+            // Illuminated steel needle spire
+            const spireH = bRng.int(12, 20);
+            batcher.addBounds('cableSteel', blockCenterX - 1.2, blockCenterX + 1.2, y3, y3 + 4.5, blockCenterZ - 1.2, blockCenterZ + 1.2);
+            batcher.addBounds('cableSteel', blockCenterX - 0.35, blockCenterX + 0.35, y3 + 4.5, y3 + spireH, blockCenterZ - 0.35, blockCenterZ + 0.35);
+            batcher.add(trimPalette, blockCenterX, y3 + spireH + 0.4, blockCenterZ, 0.9, 0.9, 0.9);
             topY = y3;
             topW = t3W;
             topD = t3D;
@@ -695,7 +1159,7 @@ export class VoxelCityWorld {
 
         // Rooftop parkour features (never overlapping HVAC vs Ramp)
         let hasHvac = false;
-        if (topW >= 12 && topD >= 12 && bRng.chance(0.35)) {
+        if (archStyle !== 'SF_PYRAMID' && archStyle !== 'NYC_BRICK' && topW >= 12 && topD >= 12 && bRng.chance(0.32)) {
           hasHvac = true;
           const ox = bRng.range(-topW * 0.2, topW * 0.2);
           const oz = bRng.range(-topD * 0.2, topD * 0.2);
@@ -711,7 +1175,7 @@ export class VoxelCityWorld {
             'wall',
             false
           );
-        } else if (!hasHvac && topW >= 12 && topD >= 14 && bRng.chance(0.28)) {
+        } else if (!hasHvac && archStyle !== 'SF_PYRAMID' && topW >= 12 && topD >= 14 && bRng.chance(0.28)) {
           addRampToChunk({ x: blockCenterX, y: topY, z: blockCenterZ - 1.5, w: 6, d: 8, rise: 3.2, dir: '-z' }, `roof_ramp_${bx}_${bz}`);
         }
 
@@ -739,41 +1203,46 @@ export class VoxelCityWorld {
       }
     }
 
-    // 4. Boulevard Hyper-Boost Pads, Aerial Rings, Props, Crowds & Dispatches per chunk
+    // 4. Boulevard Hyper-Boost Pads, Aerial Rings, Props, Crowds & Dispatches per chunk (dry avenues only)
     const aveX = minWorldX + CELL_PITCH;
     const aveZ = minWorldZ + CELL_PITCH;
-    if (chunkRng.chance(0.72)) {
-      addBoostToChunk({ x: aveX, y: STREET_Y, z: aveZ - 14, w: 5.5, d: 9.0, speed: 84, dirX: 0, dirZ: -1 });
+    const inLake = isInsideLakeBasin(aveX, aveZ, 8);
+    if (!inLake) {
+      if (chunkRng.chance(0.72)) {
+        addBoostToChunk({ x: aveX, y: STREET_Y, z: aveZ - 14, w: 5.5, d: 9.0, speed: 84, dirX: 0, dirZ: -1 });
+      }
+      if (chunkRng.chance(0.45)) {
+        addSpeedRingToChunk({ x: aveX, y: STREET_Y + 5.5, z: aveZ + 12 });
+      }
+      if (chunkRng.chance(0.48)) {
+        const tier = chunkRng.chance(0.22) ? 3 : chunkRng.chance(0.45) ? 2 : 1;
+        const kind = tier === 3 ? 'pylon' : tier === 2 ? chunkRng.pick(['glass', 'van']) : chunkRng.pick(['crate', 'barrier']);
+        props.push({ tier, kind, x: aveX, y: STREET_Y, z: aveZ });
+      }
+      if (crowds.length < 2 && chunkRng.chance(0.45)) {
+        crowds.push({
+          role: chunkRng.pick(['commuter', 'filmer', 'vendor', 'civilian']),
+          x: aveX - 6,
+          y: STREET_Y,
+          z: aveZ + 4,
+          patrolSpan: 3.5,
+        });
+      }
     }
-    if (chunkRng.chance(0.45)) {
-      addSpeedRingToChunk({ x: aveX, y: STREET_Y + 5.5, z: aveZ + 12 });
-    }
-    if (chunkRng.chance(0.48)) {
-      const tier = chunkRng.chance(0.22) ? 3 : chunkRng.chance(0.45) ? 2 : 1;
-      const kind = tier === 3 ? 'pylon' : tier === 2 ? chunkRng.pick(['glass', 'van']) : chunkRng.pick(['crate', 'barrier']);
-      props.push({ tier, kind, x: aveX, y: STREET_Y, z: aveZ });
-    }
-    if (crowds.length < 2 && chunkRng.chance(0.45)) {
-      crowds.push({
-        role: chunkRng.pick(['commuter', 'filmer', 'vendor', 'civilian']),
-        x: aveX - 6,
-        y: STREET_Y,
-        z: aveZ + 4,
-        patrolSpan: 3.5,
-      });
-    }
-    if ((cx !== 0 || cz !== 0) && chunkRng.chance(0.32)) {
+    if ((cx !== 0 || cz !== 0) && localBlocks.length > 0 && chunkRng.chance(0.32)) {
       const targetBlk = chunkRng.pick(localBlocks);
       const type = chunkRng.pick(['ledge', 'hazard', 'pursuit', 'heist', 'escort', 'standoff']);
       const onRoof = targetBlk.topY > 6 && type !== 'pursuit';
-      dispatches.push({
-        type,
-        x: onRoof ? targetBlk.cx : aveX,
-        y: onRoof ? targetBlk.topY : STREET_Y,
-        z: onRoof ? targetBlk.cz : aveZ,
-        radius: 7.0,
-        speed: type === 'pursuit' ? 14 : 0,
-      });
+      if (onRoof || !inLake) {
+        dispatches.push({
+          type,
+          x: onRoof ? targetBlk.cx : aveX,
+          y: onRoof ? targetBlk.topY : STREET_Y,
+          z: onRoof ? targetBlk.cz : aveZ,
+          radius: 7.0,
+          speed: type === 'pursuit' ? 14 : 0,
+        });
+      }
     }
 
     // Flush instanced voxels for this chunk
@@ -1044,9 +1513,350 @@ export class VoxelCityWorld {
     }
   }
 
-  update(timeSec) {
+  /**
+   * Builds the landmark Grand Solar Lake (308m x 216m animated GLSL water body) and the
+   * Monumental Twin-Tower Solar Suspension Bridge spanning straight north-south along x = 0.
+   */
+  _buildGrandLakeAndBridge() {
+    const B = GRAND_LAKE_BOUNDS;
+    const trackGeo = (g) => {
+      this._lakeDisposables.geos.push(g);
+      return g;
+    };
+    const trackMat = (m) => {
+      this._lakeDisposables.mats.push(m);
+      return m;
+    };
+    const batcher = new VoxelBatcher();
+
+    const registerLakeSolid = (name, minX, maxX, minY, maxY, minZ, maxZ, tag = 'bridge', wallRunnable = false) => {
+      const col = this.physics.addBox({
+        minX,
+        maxX,
+        minY,
+        maxY,
+        minZ,
+        maxZ,
+        tag,
+        wallRunnable,
+        dynamic: false,
+        chunkKey: null,
+      });
+      this.solidAuditManifest.push({
+        name,
+        kind: 'box',
+        minX,
+        maxX,
+        minY,
+        maxY,
+        minZ,
+        maxZ,
+        colliderId: col.id,
+        chunkKey: null,
+      });
+      return col;
+    };
+
+    // 1. Register physics water zone for high-speed water-running & sinking!
+    this.physics.addWaterZone({
+      minX: B.waterMinX,
+      maxX: B.waterMaxX,
+      minZ: B.waterMinZ,
+      maxZ: B.waterMaxZ,
+      surfaceY: B.surfaceY,
+      floorY: B.floorY,
+      shoreY: STREET_Y,
+      chunkKey: null,
+    });
+
+    // 2. Animated GLSL Lake Surface Plane (subdivided for smooth vertex waves + runner wake)
+    const waterW = B.waterMaxX - B.waterMinX; // 308m
+    const waterD = B.waterMaxZ - B.waterMinZ; // 216m
+    const waterGeo = trackGeo(new THREE.PlaneGeometry(waterW, waterD, 64, 48));
+    waterGeo.rotateX(-Math.PI / 2);
+    const waterMesh = new THREE.Mesh(waterGeo, this.waterMaterial);
+    waterMesh.position.set((B.waterMinX + B.waterMaxX) * 0.5, B.surfaceY, (B.waterMinZ + B.waterMaxZ) * 0.5);
+    waterMesh.receiveShadow = true;
+    this.lakeGroup.add(waterMesh);
+
+    // Solid underwater lakebed basin floor
+    const bedGeo = trackGeo(new THREE.BoxGeometry(waterW + 8, 1.0, waterD + 8));
+    const bedMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x082f49, roughness: 0.95 }));
+    const bedMesh = new THREE.Mesh(bedGeo, bedMat);
+    bedMesh.position.set((B.waterMinX + B.waterMaxX) * 0.5, B.floorY - 0.5, (B.waterMinZ + B.waterMaxZ) * 0.5);
+    this.lakeGroup.add(bedMesh);
+
+    // 3. Four Solid Lakeside Seawall Promenades framing the basin cleanly (7m wide at y = 0)
+    // South promenade: z in [-76, -69]
+    batcher.addBounds('sidewalk', B.basinMinX, B.basinMaxX, B.floorY, STREET_Y, B.waterMaxZ, B.basinMaxZ);
+    batcher.add('trimCyan', 0, STREET_Y + 0.04, B.waterMaxZ + 0.25, waterW, 0.12, 0.5);
+    registerLakeSolid('lake_seawall_south', B.basinMinX, B.basinMaxX, B.floorY, STREET_Y, B.waterMaxZ, B.basinMaxZ, 'plaza', false);
+
+    // North promenade: z in [-299, -292]
+    batcher.addBounds('sidewalk', B.basinMinX, B.basinMaxX, B.floorY, STREET_Y, B.basinMinZ, B.waterMinZ);
+    batcher.add('trimCyan', 0, STREET_Y + 0.04, B.waterMinZ - 0.25, waterW, 0.12, 0.5);
+    registerLakeSolid('lake_seawall_north', B.basinMinX, B.basinMaxX, B.floorY, STREET_Y, B.basinMinZ, B.waterMinZ, 'plaza', false);
+
+    // West promenade: x in [-161, -154]
+    batcher.addBounds('sidewalk', B.basinMinX, B.waterMinX, B.floorY, STREET_Y, B.waterMinZ, B.waterMaxZ);
+    batcher.add('trimCyan', B.waterMinX - 0.25, STREET_Y + 0.04, (B.waterMinZ + B.waterMaxZ) * 0.5, 0.5, 0.12, waterD);
+    registerLakeSolid('lake_seawall_west', B.basinMinX, B.waterMinX, B.floorY, STREET_Y, B.waterMinZ, B.waterMaxZ, 'plaza', false);
+
+    // East promenade: x in [154, 161]
+    batcher.addBounds('sidewalk', B.waterMaxX, B.basinMaxX, B.floorY, STREET_Y, B.waterMinZ, B.waterMaxZ);
+    batcher.add('trimCyan', B.waterMaxX + 0.25, STREET_Y + 0.04, (B.waterMinZ + B.waterMaxZ) * 0.5, 0.5, 0.12, waterD);
+    registerLakeSolid('lake_seawall_east', B.waterMaxX, B.basinMaxX, B.floorY, STREET_Y, B.waterMinZ, B.waterMaxZ, 'plaza', false);
+
+    // Scenic lakeside waterfront launch ramps (jump straight out onto the lake at speed!)
+    const addBridgeRamp = (r, name) => {
+      const shape = new THREE.Shape();
+      shape.moveTo(0, 0);
+      shape.lineTo(r.d, 0);
+      shape.lineTo(r.d, r.rise);
+      shape.closePath();
+      const geo = trackGeo(new THREE.ExtrudeGeometry(shape, { depth: r.w, bevelEnabled: false }));
+      geo.translate(-r.d * 0.5, 0, -r.w * 0.5);
+      geo.rotateY(r.dir === '+z' ? -Math.PI / 2 : Math.PI / 2);
+
+      const mesh = new THREE.Mesh(geo, r.mat || this.palette.ramp);
+      mesh.position.set(r.x, r.y, r.z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.lakeGroup.add(mesh);
+
+      const col = this.physics.addRamp({
+        minX: r.x - r.w * 0.5,
+        maxX: r.x + r.w * 0.5,
+        minZ: r.z - r.d * 0.5,
+        maxZ: r.z + r.d * 0.5,
+        baseY: r.y,
+        topY: r.y + r.rise,
+        dir: r.dir,
+        tag: 'ramp',
+        chunkKey: null,
+      });
+      this.solidAuditManifest.push({
+        name,
+        kind: 'ramp',
+        minX: col.minX,
+        maxX: col.maxX,
+        baseY: col.baseY,
+        topY: col.topY,
+        minZ: col.minZ,
+        maxZ: col.maxZ,
+        dir: col.dir,
+        colliderId: col.id,
+        chunkKey: null,
+      });
+    };
+
+    // 4. MONUMENTAL GRAND SOLAR SUSPENSION BRIDGE (South-North along x = 0)
+    const deckW = 20; // x in [-10, +10]
+    const deckY = B.bridgeDeckY; // 14.0m above street
+    const deckZSouth = -99;
+    const deckZNorth = -269;
+    const deckLen = deckZSouth - deckZNorth; // 170m suspended highway span
+
+    // South Approach Ramp (z: -51 -> -99, y: 0 -> 14)
+    addBridgeRamp(
+      { x: 0, y: STREET_Y, z: -75, w: deckW, d: 48, rise: deckY, dir: '-z', mat: this.palette.concreteSlate },
+      'bridge_approach_south'
+    );
+    // North Approach Ramp (z: -317 -> -269, y: 0 -> 14)
+    addBridgeRamp(
+      { x: 0, y: STREET_Y, z: -293, w: deckW, d: 48, rise: deckY, dir: '+z', mat: this.palette.concreteSlate },
+      'bridge_approach_north'
+    );
+
+    // Main Textured Highway Suspension Deck (solid roadbed + under-truss steel girder)
+    const deckGeo = trackGeo(new THREE.BoxGeometry(deckW, 1.4, deckLen));
+    const deckMesh = new THREE.Mesh(deckGeo, this.palette.bridgeDeck);
+    deckMesh.position.set(0, deckY - 0.7, (deckZSouth + deckZNorth) * 0.5);
+    deckMesh.castShadow = true;
+    deckMesh.receiveShadow = true;
+    this.lakeGroup.add(deckMesh);
+
+    // Glowing deck edge trims + steel under-trusses
+    batcher.addBounds('concreteSlate', -deckW * 0.5 - 0.8, -deckW * 0.5, deckY - 2.0, deckY + 0.85, deckZNorth, deckZSouth);
+    batcher.addBounds('concreteSlate', deckW * 0.5, deckW * 0.5 + 0.8, deckY - 2.0, deckY + 0.85, deckZNorth, deckZSouth);
+    batcher.add('trimGold', -deckW * 0.5 - 0.4, deckY + 0.92, (deckZSouth + deckZNorth) * 0.5, 0.35, 0.2, deckLen);
+    batcher.add('trimGold', deckW * 0.5 + 0.4, deckY + 0.92, (deckZSouth + deckZNorth) * 0.5, 0.35, 0.2, deckLen);
+    registerLakeSolid('bridge_main_deck', -deckW * 0.5, deckW * 0.5, deckY - 1.6, deckY, deckZNorth, deckZSouth, 'bridge', false);
+
+    // Twin Monumental 78m-Tall Climbable H-Frame Suspension Pylon Towers (z = -138 and z = -230)
+    const towerZs = [-138, -230];
+    const towerTopY = 78;
+    const legOffsetX = 11.0;
+
+    for (let tIdx = 0; tIdx < towerZs.length; tIdx++) {
+      const tz = towerZs[tIdx];
+      // Concrete marine pier footings rising from the lakebed
+      for (const side of [-1, 1]) {
+        const lx = side * legOffsetX;
+        batcher.addBounds('concreteWhite', lx - 2.7, lx + 2.7, B.floorY, deckY, tz - 3.7, tz + 3.7);
+        registerLakeSolid(
+          `bridge_pier_${tIdx}_${side}`,
+          lx - 2.7,
+          lx + 2.7,
+          B.floorY,
+          deckY,
+          tz - 3.7,
+          tz + 3.7,
+          'roof',
+          true
+        );
+
+        // Tall 64m Solar-Vermilion steel pylon shaft (100% 90° wall-climbable!)
+        batcher.addBounds('bridgeSteel', lx - 1.9, lx + 1.9, deckY, towerTopY, tz - 2.3, tz + 2.3);
+        batcher.add('trimGold', lx, towerTopY + 0.4, tz, 4.4, 0.8, 5.0);
+        // Spire beacon antenna
+        batcher.addBounds('cableSteel', lx - 0.28, lx + 0.28, towerTopY + 0.8, towerTopY + 7.5, tz - 0.28, tz + 0.28);
+        batcher.add('trimMagenta', lx, towerTopY + 7.8, tz, 0.9, 0.9, 0.9);
+        registerLakeSolid(
+          `bridge_pylon_${tIdx}_${side}`,
+          lx - 1.9,
+          lx + 1.9,
+          deckY,
+          towerTopY,
+          tz - 2.3,
+          tz + 2.3,
+          'roof',
+          true
+        );
+      }
+
+      // Three solid architectural H-frame portal crossbeams connecting the twin legs
+      for (const [bIdx, beamY] of [
+        [0, 32],
+        [1, 52],
+        [2, 72],
+      ]) {
+        batcher.addBounds('bridgeSteel', -legOffsetX + 1.8, legOffsetX - 1.8, beamY, beamY + 3.6, tz - 1.6, tz + 1.6);
+        batcher.add('trimCyan', 0, beamY + 3.7, tz, (legOffsetX - 1.8) * 2, 0.35, 3.4);
+        registerLakeSolid(
+          `bridge_crossbeam_${tIdx}_${bIdx}`,
+          -legOffsetX + 1.8,
+          legOffsetX - 1.8,
+          beamY,
+          beamY + 3.6,
+          tz - 1.6,
+          tz + 1.6,
+          'roof',
+          false
+        );
+      }
+    }
+
+    // 5. Sweeping Parabolic Catenary Main Suspension Cables & Vertical Suspender Hangers!
+    const evalCableY = (z) => {
+      if (z >= -138) {
+        // South span: z = -69 (y=14.5) up to z = -138 (y=75.5)
+        const u = Math.max(0, Math.min(1, (-69 - z) / (-69 - -138)));
+        return 14.5 + 61.0 * Math.pow(u, 1.55);
+      }
+      if (z <= -230) {
+        // North span: z = -230 (y=75.5) down to z = -299 (y=14.5)
+        const u = Math.max(0, Math.min(1, (z - -299) / (-230 - -299)));
+        return 14.5 + 61.0 * Math.pow(u, 1.55);
+      }
+      // Central main span parabola: z = -138.. -230, dips to y = 20.5 at midspan (-184)
+      const t = (z - -138) / (-230 - -138); // 0..1
+      const c = 2 * t - 1; // -1..1
+      return 20.5 + 55.0 * c * c;
+    };
+
+    for (const side of [-1, 1]) {
+      const cx = side * (deckW * 0.5 + 1.6);
+      const pts = [];
+      for (let z = -69; z >= -299; z -= 5) {
+        pts.push(new THREE.Vector3(cx, evalCableY(z), z));
+      }
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const cableGeo = trackGeo(new THREE.TubeGeometry(curve, 72, 0.42, 8, false));
+      const cableMesh = new THREE.Mesh(cableGeo, this.palette.cableSteel);
+      cableMesh.castShadow = true;
+      this.lakeGroup.add(cableMesh);
+
+      // Vertical suspender cables connecting main cable down to bridge deck every 7m
+      for (let z = -98; z >= -270; z -= 7) {
+        if (Math.abs(z - -138) < 4 || Math.abs(z - -230) < 4) continue;
+        const topY = evalCableY(z);
+        if (topY > deckY + 1.5) {
+          batcher.addBounds('cableSteel', cx - 0.14, cx + 0.14, deckY + 0.4, topY, z - 0.14, z + 0.14);
+        }
+      }
+    }
+
+    // 6. Bridge Kinetic Boost Pads & Aerial Speed Rings for exhilarating lake crossings!
+    for (const bz of [-116, -184, -252]) {
+      batcher.add('trimCyan', 0, deckY + 0.08, bz, 6.5, 0.14, 11.0);
+      this.physics.addTrigger({
+        type: 'boost',
+        x: 0,
+        y: deckY + 0.6,
+        z: bz,
+        rx: 3.25,
+        ry: 1.4,
+        rz: 5.5,
+        data: { speed: 92, dirX: 0, dirZ: -1 },
+        chunkKey: null,
+      });
+    }
+    for (const rz of [-158, -210]) {
+      const ring = new THREE.Mesh(this._ringGeo, this.palette.trimGold);
+      ring.position.set(0, deckY + 4.4, rz);
+      this.lakeGroup.add(ring);
+      this.animatedRings.push({ mesh: ring, chunkKey: null, dynamic: false });
+      this.physics.addTrigger({
+        type: 'ring',
+        x: 0,
+        y: deckY + 4.4,
+        z: rz,
+        rx: 3.0,
+        ry: 3.0,
+        rz: 1.5,
+        chunkKey: null,
+      });
+    }
+
+    // Waterfront speed-launch ramps on South Shore East & West sides for direct lake water-running!
+    addBridgeRamp({ x: 46, y: STREET_Y, z: -72, w: 8, d: 8, rise: 2.6, dir: '-z' }, 'lake_south_launch_e');
+    addBridgeRamp({ x: -46, y: STREET_Y, z: -72, w: 8, d: 8, rise: 2.6, dir: '-z' }, 'lake_south_launch_w');
+
+    // Scenic floating solar marker buoys across the open lake surface
+    for (const [bx, bz] of [
+      [-65, -135],
+      [65, -135],
+      [-95, -210],
+      [95, -210],
+      [-55, -250],
+      [55, -250],
+    ]) {
+      batcher.addBounds('industrialOrange', bx - 1.2, bx + 1.2, B.surfaceY - 0.5, B.surfaceY + 1.4, bz - 1.2, bz + 1.2);
+      batcher.add('trimCyan', bx, B.surfaceY + 1.6, bz, 1.5, 0.4, 1.5);
+    }
+
+    batcher.flush(this.lakeGroup, this._unitBoxGeo, this.palette, this._dummy);
+  }
+
+  syncWaterEnvironment(fogHex, skyHex, fogNear, fogFar) {
+    if (!this.waterMaterial) return;
+    this.waterMaterial.uniforms.uFogColor.value.setHex(fogHex);
+    this.waterMaterial.uniforms.uSkyColor.value.setHex(skyHex);
+    this.waterMaterial.uniforms.uFogNear.value = fogNear;
+    this.waterMaterial.uniforms.uFogFar.value = fogFar;
+  }
+
+  update(timeSec, playerPos = null, playerSpeed = 0) {
     for (let i = 0; i < this.animatedRings.length; i++) {
       this.animatedRings[i].mesh.rotation.z = timeSec * 2.2 + i;
+    }
+    if (this.waterMaterial) {
+      this.waterMaterial.uniforms.uTime.value = timeSec;
+      if (playerPos) {
+        this.waterMaterial.uniforms.uPlayerPos.value.set(playerPos.x, playerPos.y, playerPos.z);
+        this.waterMaterial.uniforms.uPlayerSpeed.value = playerSpeed;
+      }
     }
   }
 
@@ -1068,6 +1878,18 @@ export class VoxelCityWorld {
       this._unloadChunk(key, chunk);
     }
     this.loadedChunks.clear();
+
+    this.lakeGroup.traverse((obj) => {
+      if (obj.isInstancedMesh) obj.dispose();
+    });
+    while (this.lakeGroup.children.length > 0) {
+      this.lakeGroup.remove(this.lakeGroup.children[0]);
+    }
+    for (const g of this._lakeDisposables.geos) g.dispose();
+    for (const m of this._lakeDisposables.mats) m.dispose();
+    this._lakeDisposables.geos.length = 0;
+    this._lakeDisposables.mats.length = 0;
+
     while (this.circuitGroup.children.length > 0) {
       this.circuitGroup.remove(this.circuitGroup.children[0]);
     }
@@ -1093,8 +1915,10 @@ export class VoxelCityWorld {
     this._ringGeo.dispose();
     this._jumpPadGeo.dispose();
     this._jumpHaloGeo.dispose();
+    this.waterMaterial.dispose();
     for (const m of Object.values(this.palette)) m.dispose();
     this.scene.remove(this.worldGroup);
+    this.scene.remove(this.lakeGroup);
     this.scene.remove(this.circuitGroup);
     this.scene.remove(this.dynamicGroup);
   }

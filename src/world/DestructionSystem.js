@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getProceduralTextures } from './ProceduralTextures.js';
 
 const MAX_DEBRIS = 160;
 
@@ -39,26 +40,51 @@ export class DestructionSystem {
       debrisCube: new THREE.BoxGeometry(0.42, 0.42, 0.42),
     };
 
+    const tex = getProceduralTextures();
     this._mats = {
-      t1Crate: new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.42, flatShading: true }),
-      t1Barrier: new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.46, flatShading: true }),
+      t1Crate: new THREE.MeshStandardMaterial({
+        color: 0xf97316,
+        map: tex.crate.map,
+        bumpMap: tex.crate.bumpMap,
+        bumpScale: 0.06,
+        roughness: 0.44,
+        metalness: 0.14,
+      }),
+      t1Barrier: new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        map: tex.crate.map,
+        bumpMap: tex.crate.bumpMap,
+        bumpScale: 0.05,
+        roughness: 0.42,
+        metalness: 0.18,
+      }),
       t2Glass: new THREE.MeshStandardMaterial({
         color: 0x38bdf8,
+        map: tex.glassCyan.map,
         emissive: 0x0284c7,
-        emissiveIntensity: 0.4,
-        roughness: 0.12,
-        metalness: 0.25,
+        emissiveIntensity: 0.55,
+        roughness: 0.08,
+        metalness: 0.55,
         transparent: true,
-        opacity: 0.76,
+        opacity: 0.78,
       }),
-      t2Van: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.32, metalness: 0.35, flatShading: true }),
+      t2Van: new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        map: tex.runnerArmor.map,
+        bumpMap: tex.runnerArmor.bumpMap,
+        bumpScale: 0.03,
+        roughness: 0.28,
+        metalness: 0.45,
+      }),
       t3Pylon: new THREE.MeshStandardMaterial({
         color: 0xff2e97,
+        map: tex.industrialOrange.map,
+        bumpMap: tex.industrialOrange.bumpMap,
+        bumpScale: 0.06,
         emissive: 0x9d174d,
-        emissiveIntensity: 0.55,
-        roughness: 0.28,
-        metalness: 0.48,
-        flatShading: true,
+        emissiveIntensity: 0.65,
+        roughness: 0.24,
+        metalness: 0.52,
       }),
     };
 

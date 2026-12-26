@@ -21,6 +21,8 @@ export class PhysicsWorld {
     this.triggers = [];
     /** @type {Array<object>} */
     this.propColliders = [];
+    /** @type {Array<object>} */
+    this.waterZones = [];
 
     /** @type {Map<string, Array<object>>} */
     this._solidGrid = new Map();
@@ -35,6 +37,7 @@ export class PhysicsWorld {
     this.ramps.length = 0;
     this.triggers.length = 0;
     this.propColliders.length = 0;
+    this.waterZones.length = 0;
     this._solidGrid.clear();
     this._largeSolids.length = 0;
     this._nextId = 1;
@@ -152,8 +155,58 @@ export class PhysicsWorld {
     return trig;
   }
 
+  addWaterZone({ minX, maxX, minZ, maxZ, surfaceY = -0.35, floorY = -6.0, shoreY = 0.0, chunkKey = null }) {
+    const id = this._nextId++;
+    const wz = { id, kind: 'water', minX, maxX, minZ, maxZ, surfaceY, floorY, shoreY, chunkKey };
+    this.waterZones.push(wz);
+    return wz;
+  }
+
+  sampleWaterAt(x, z) {
+    for (let i = 0; i < this.waterZones.length; i++) {
+      const w = this.waterZones[i];
+      if (x >= w.minX && x <= w.maxX && z >= w.minZ && z <= w.maxZ) {
+        return w;
+      }
+    }
+    return null;
+  }
+
   /**
-   * Unloads all solids, ramps, triggers, and prop colliders owned by a streaming chunk.
+   * Computes the closest dry lakeside promenade / shore point outside `waterZone`
+   * so a runner who sinks in the lake respawns right on the nearest shoreline!
+   */
+  findNearestDryShore(x, z, waterZone) {
+    if (!waterZone) return null;
+    const pad = 4.2;
+    const clampX = Math.max(waterZone.minX + 6, Math.min(waterZone.maxX - 6, x));
+    const clampZ = Math.max(waterZone.minZ + 6, Math.min(waterZone.maxZ - 6, z));
+
+    const candidates = [
+      // South shore (facing North into lake)
+      { x: clampX, y: waterZone.shoreY + 0.5, z: waterZone.maxZ + pad, yaw: Math.PI },
+      // North shore (facing South into lake)
+      { x: clampX, y: waterZone.shoreY + 0.5, z: waterZone.minZ - pad, yaw: 0 },
+      // West shore (facing East into lake)
+      { x: waterZone.minX - pad, y: waterZone.shoreY + 0.5, z: clampZ, yaw: Math.PI * 0.5 },
+      // East shore (facing West into lake)
+      { x: waterZone.maxX + pad, y: waterZone.shoreY + 0.5, z: clampZ, yaw: -Math.PI * 0.5 },
+    ];
+
+    let best = candidates[0];
+    let bestDistSq = Infinity;
+    for (const c of candidates) {
+      const dSq = (c.x - x) * (c.x - x) + (c.z - z) * (c.z - z);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Unloads all solids, ramps, triggers, prop colliders, and water zones owned by a streaming chunk.
    */
   removeChunk(chunkKey) {
     const prevSolids = this.solids.length;
@@ -161,6 +214,7 @@ export class PhysicsWorld {
     this.ramps = this.ramps.filter((r) => r.chunkKey !== chunkKey);
     this.triggers = this.triggers.filter((t) => t.chunkKey !== chunkKey);
     this.propColliders = this.propColliders.filter((pc) => pc.chunkKey !== chunkKey);
+    this.waterZones = this.waterZones.filter((w) => w.chunkKey !== chunkKey);
     if (this.solids.length !== prevSolids) {
       this._rebuildSolidGrid();
     }

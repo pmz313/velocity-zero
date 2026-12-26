@@ -175,9 +175,30 @@ export class SoundEngine {
     src.start(now, Math.random() * 1.2, duration + 0.02);
   }
 
-  playFootstep(speed) {
+  playFootstep(speed, onWater = false) {
+    if (onWater) {
+      this._playNoiseBurst({ freq: 1450 + Math.min(1200, speed * 14), duration: 0.08, gain: 0.11 });
+      this._playTone({ freqStart: 220, freqEnd: 110, duration: 0.05, type: 'sine', gain: 0.05 });
+      return;
+    }
     const pitch = 115 + Math.min(95, speed * 1.85);
     this._playTone({ freqStart: pitch, freqEnd: 52, duration: 0.055, type: 'triangle', gain: 0.068 });
+  }
+
+  playWaterSplash(heavy = true) {
+    this._playNoiseBurst({ freq: heavy ? 620 : 1200, duration: heavy ? 0.42 : 0.22, gain: heavy ? 0.22 : 0.14 });
+    this._playTone({
+      freqStart: heavy ? 190 : 280,
+      freqEnd: heavy ? 52 : 120,
+      duration: heavy ? 0.32 : 0.14,
+      type: 'sine',
+      gain: heavy ? 0.16 : 0.09,
+    });
+  }
+
+  playWaterRespawn() {
+    this._playTone({ freqStart: 320, freqEnd: 640, duration: 0.18, type: 'triangle', gain: 0.11 });
+    this._playTone({ freqStart: 480, freqEnd: 880, duration: 0.16, type: 'sine', gain: 0.08, delay: 0.06 });
   }
 
   playSlide(airborne = false) {

@@ -17,6 +17,8 @@ export const VELOCITY_TIERS = {
   HYPER: 'HYPER',
 };
 
+export const WATER_RUN_MIN_SPEED = 20; // m/s (~72 km/h) minimum speed to hydroplane on water
+
 export function createDefaultSimConfig() {
   return {
     mode: 'freeroam', // 'ranked' | 'freeroam' | 'sandbox'
@@ -53,6 +55,13 @@ export class SpeedsterController {
     this.wasGrounded = false;
     this.isSliding = false;
     this.isBoosting = false;
+
+    // Water-running & sinking state
+    this.isOnWater = false;
+    this.isSinking = false;
+    this.sinkTimer = 0;
+    this.activeWaterZone = null;
+    this.lastDrySafePos = { x: 0, y: 0.6, z: 10, yaw: Math.PI };
 
     // Lateral wall-run & true 90° vertical wall-climbing state
     this.isWallRunning = false;
@@ -104,6 +113,7 @@ export class SpeedsterController {
       this.spawnPoint = { x: spawn.x, y: spawn.y, z: spawn.z, yaw: spawn.yaw ?? Math.PI };
     }
     this.lastCheckpoint = { ...this.spawnPoint, index: -1 };
+    this.lastDrySafePos = { ...this.spawnPoint };
     this._passedCheckpoints.clear();
     this._triggerCooldowns.clear();
     this.practiceGraceUsedInRun = false;
@@ -134,6 +144,10 @@ export class SpeedsterController {
     this.isGrounded = false;
     this.wasGrounded = false;
     this.isSliding = false;
+    this.isOnWater = false;
+    this.isSinking = false;
+    this.sinkTimer = 0;
+    this.activeWaterZone = null;
     this.isWallRunning = false;
     this.isWallClimbing = false;
     this.wallNormal = null;
@@ -413,7 +427,46 @@ export class SpeedsterController {
       return;
     }
 
+    // 2b. If currently sinking in deep water, apply heavy water drag & submerge, then respawn nearby!
+    if (this.isSinking) {
+      this.sinkTimer += dt;
+      this.isGrounded = false;
+      this.isOnWater = false;
+      this.isSliding = false;
+      this.isBoosting = false;
+      const waterDrag = Math.max(0, 1 - 6.8 * dt);
+      this.vel.x *= waterDrag;
+      this.vel.z *= waterDrag;
+      this.vel.y = Math.max(-4.8, this.vel.y - 9.5 * dt);
+      this.pos.x += this.vel.x * dt;
+      this.pos.y += this.vel.y * dt;
+      this.pos.z += this.vel.z * dt;
+      this.horizontalSpeed = Math.hypot(this.vel.x, this.vel.z);
+      this.speed = Math.hypot(this.vel.x, this.vel.y, this.vel.z);
+      this._updateTier();
+
+      const wz = this.activeWaterZone || this.physics.sampleWaterAt(this.pos.x, this.pos.z);
+      const depthReached = wz ? this.pos.y <= wz.surfaceY - 2.35 : true;
+      if (depthReached || this.sinkTimer >= 0.85) {
+        const shore = wz ? this.physics.findNearestDryShore(this.pos.x, this.pos.z, wz) : null;
+        let respawn = shore || this.lastDrySafePos || this.lastCheckpoint;
+        // Prefer lastDrySafePos if it is even closer than the shoreline edge (e.g., bridge pier/ramp)
+        if (shore && this.lastDrySafePos) {
+          const dShore = Math.hypot(shore.x - this.pos.x, shore.z - this.pos.z);
+          const dDry = Math.hypot(this.lastDrySafePos.x - this.pos.x, this.lastDrySafePos.z - this.pos.z);
+          if (dDry < dShore && dDry < 55) {
+            respawn = this.lastDrySafePos;
+          }
+        }
+        const sinkPos = { ...this.pos };
+        this.teleportTo(respawn, true);
+        this.eventBus.emit('player:waterRespawn', { from: sinkPos, to: { ...respawn } });
+      }
+      return;
+    }
+
     this.wasGrounded = this.isGrounded;
+    this.wasOnWater = this.isOnWater;
 
     // 3. Slide / Dive state
     const wantsSlide = Boolean(input.slideHeld);
@@ -445,45 +498,58 @@ export class SpeedsterController {
       wishZ /= wishMag;
     }
 
-    // 5. SUPER-FAST SPEEDSTER ACCELERATION & CRISP TRACTION
-    const baseMax = this.isBoosting ? 78 : 44;
+    // 5. SUPER-FAST SPEEDSTER ACCELERATION & RAZOR-SHARP ANGULAR TURNING
+    const baseMax = this.isBoosting ? 80 : 45;
     const maxSpeed = this.isSliding ? baseMax * 1.12 : baseMax;
     const curHoriz = Math.hypot(this.vel.x, this.vel.z);
 
     if (wishMag > 0.05) {
       if (this.isGrounded && !this.isSliding) {
-        const accelRate = this.isBoosting ? 105 : 74;
+        const accelRate = this.isBoosting ? 112 : 80;
         const targetSpeed = Math.max(curHoriz, Math.min(maxSpeed * wishMag, curHoriz + accelRate * dt));
-        if (curHoriz < 1.0) {
+        if (curHoriz < 1.2) {
           this.vel.x = wishX * targetSpeed;
           this.vel.z = wishZ * targetSpeed;
         } else {
-          const curDirX = this.vel.x / curHoriz;
-          const curDirZ = this.vel.z / curHoriz;
-          const steerBlend = Math.min(1, 15.5 * dt);
-          let nx = curDirX + (wishX - curDirX) * steerBlend;
-          let nz = curDirZ + (wishZ - curDirZ) * steerBlend;
-          const nLen = Math.hypot(nx, nz);
-          if (nLen > 0.001) {
-            nx /= nLen;
-            nz /= nLen;
-          } else {
-            nx = wishX;
-            nz = wishZ;
-          }
-          const align = curDirX * wishX + curDirZ * wishZ;
-          const turnSpeed = align < -0.35 ? Math.max(12, targetSpeed * (1 - 4.5 * dt)) : targetSpeed;
-          this.vel.x = nx * turnSpeed;
-          this.vel.z = nz * turnSpeed;
+          // True angular velocity redirection: razor-sharp 90° and 180° carving even at Hyper speed!
+          const curAng = Math.atan2(this.vel.x, this.vel.z);
+          const wishAng = Math.atan2(wishX, wishZ);
+          let angDiff = wishAng - curAng;
+          while (angDiff > Math.PI) angDiff -= Math.PI * 2;
+          while (angDiff < -Math.PI) angDiff += Math.PI * 2;
+
+          // Ultra-snappy ground turn authority (rad/s)
+          const turnRate = this.isOnWater ? 14.0 : this.isBoosting ? 16.5 : 21.0;
+          const maxStep = turnRate * dt;
+          const nextAng = Math.abs(angDiff) <= maxStep ? wishAng : curAng + Math.sign(angDiff) * maxStep;
+
+          // Keep almost full speed through sharp 90° turns; quick snappy pivot on 180° hairpins
+          const align = Math.cos(angDiff);
+          const turnSpeed = align < -0.55 ? Math.max(18, targetSpeed * (1 - 2.6 * dt)) : targetSpeed;
+          this.vel.x = Math.sin(nextAng) * turnSpeed;
+          this.vel.z = Math.cos(nextAng) * turnSpeed;
         }
       } else {
-        const accel = this.isSliding ? 30 : 38;
+        // Sharper carving during slides and airborne redirection
+        const accel = this.isSliding ? 46 : 58;
         this.vel.x += wishX * accel * wishMag * dt;
         this.vel.z += wishZ * accel * wishMag * dt;
+        if (this.isSliding && curHoriz > 8) {
+          const curAng = Math.atan2(this.vel.x, this.vel.z);
+          const wishAng = Math.atan2(wishX, wishZ);
+          let angDiff = wishAng - curAng;
+          while (angDiff > Math.PI) angDiff -= Math.PI * 2;
+          while (angDiff < -Math.PI) angDiff += Math.PI * 2;
+          const slideStep = Math.sign(angDiff) * Math.min(Math.abs(angDiff), 12.0 * dt);
+          const nextAng = curAng + slideStep;
+          const sSpd = Math.hypot(this.vel.x, this.vel.z);
+          this.vel.x = Math.sin(nextAng) * sSpd;
+          this.vel.z = Math.cos(nextAng) * sSpd;
+        }
       }
 
       const newHoriz = Math.hypot(this.vel.x, this.vel.z);
-      const hardCap = 112; // ~403 km/h Mach burst cap!
+      const hardCap = 114; // ~410 km/h Mach burst cap!
       if (newHoriz > hardCap) {
         const s = hardCap / newHoriz;
         this.vel.x *= s;
@@ -496,7 +562,13 @@ export class SpeedsterController {
         this.vel.z *= s;
       }
     } else {
-      const decel = this.isGrounded ? (this.isSliding ? 1.8 : 14.5) : 0.8 * this.config.airDragScale;
+      const decel = this.isGrounded
+        ? this.isSliding
+          ? 1.8
+          : this.isOnWater
+          ? 22.0 // releasing throttle on water rapidly sheds speed -> triggers sinking!
+          : 15.5
+        : 0.8 * this.config.airDragScale;
       const factor = Math.max(0, 1 - decel * dt);
       this.vel.x *= factor;
       this.vel.z *= factor;
@@ -512,25 +584,34 @@ export class SpeedsterController {
       let diff = targetYaw - this.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.yaw += diff * Math.min(1, 16 * dt);
-      const targetBank = Math.max(-0.55, Math.min(0.55, -diff * 2.5));
-      this.bankAngle += (targetBank - this.bankAngle) * Math.min(1, 12 * dt);
+      this.yaw += diff * Math.min(1, 24 * dt);
 
-      if (
-        this.config.autoFollowCamera &&
-        this._manualOrbitCooldown <= 0 &&
-        Math.abs(input.moveX) > 0.25 &&
-        input.moveY >= -0.1
-      ) {
-        this.cameraYaw -= input.moveX * 0.85 * dt;
+      // Expressive speedster banking into sharp turns!
+      const rawBank = -diff * 3.1 - input.moveX * 0.24;
+      const targetBank = Math.max(-0.66, Math.min(0.66, rawBank));
+      this.bankAngle += (targetBank - this.bankAngle) * Math.min(1, 16 * dt);
+
+      // Responsive speed-scaled auto-follow camera: tracks sharp turns crisply without donut spin-out!
+      if (this.config.autoFollowCamera && this._manualOrbitCooldown <= 0 && input.moveY >= -0.15) {
+        const desiredCamYaw = Math.atan2(-this.vel.x, -this.vel.z);
+        let camDiff = desiredCamYaw - this.cameraYaw;
+        while (camDiff > Math.PI) camDiff -= Math.PI * 2;
+        while (camDiff < -Math.PI) camDiff += Math.PI * 2;
+
+        const isPureStrafe = Math.abs(input.moveX) > 0.2 && Math.abs(input.moveY) < 0.15;
+        const maxCamRate = isPureStrafe
+          ? 2.2
+          : Math.abs(input.moveX) > 0.12
+          ? Math.min(4.2, 2.4 + horizSpd * 0.022)
+          : 5.2;
+        const camStep = Math.sign(camDiff) * Math.min(Math.abs(camDiff), maxCamRate * dt);
+        this.cameraYaw += camStep;
       }
     } else {
-      this.bankAngle *= Math.max(0, 1 - 12 * dt);
+      this.bankAngle *= Math.max(0, 1 - 14 * dt);
     }
 
     // 6. CHECK FOR 90° VERTICAL WALL-CLIMB ENGAGEMENT BEFORE SOLID BLOCK!
-    // When sprinting fast (>= 16 m/s) or boosting directly into a tall wall, pivot 90° straight up
-    // preserving 100% kinetic speed and diagonal entry direction!
     if (
       this._wallCooldown <= 0 &&
       !this.isSliding &&
@@ -543,9 +624,9 @@ export class SpeedsterController {
         this.isWallClimbing = true;
         this.isWallRunning = false;
         this.isGrounded = false;
+        this.isOnWater = false;
         this.wallNormal = wallHit.normal;
         this.wallBox = wallHit.box;
-        // Convert horizontal sprint momentum 1:1 into vertical climb + preserved tangential diagonal speed!
         const tangX = wallHit.normal.z;
         const tangZ = -wallHit.normal.x;
         const alongWall = this.vel.x * tangX + this.vel.z * tangZ;
@@ -559,15 +640,35 @@ export class SpeedsterController {
       }
     }
 
-    // 7. STRICT ZERO-COYOTE-TIME GROUND VERIFICATION BEFORE JUMP
+    // 7. STRICT ZERO-COYOTE-TIME GROUND VERIFICATION BEFORE JUMP (includes water hydroplane!)
     const preGround = this.physics.raycastDown(this.pos.x, this.pos.y + 0.16, this.pos.z, 0.34);
+    const preWater = this.physics.sampleWaterAt(this.pos.x, this.pos.z);
     if (this.vel.y <= 0.15 && preGround && preGround.distance <= 0.24) {
       this.isGrounded = true;
+      this.isOnWater = false;
       this.groundHit = preGround;
+      this.airTime = 0;
+      this.groundedTicks++;
+    } else if (
+      this.vel.y <= 0.15 &&
+      preWater &&
+      Math.abs(this.pos.y - preWater.surfaceY) <= 0.28 &&
+      horizSpd >= WATER_RUN_MIN_SPEED
+    ) {
+      this.isGrounded = true;
+      this.isOnWater = true;
+      this.groundHit = {
+        y: preWater.surfaceY,
+        distance: Math.max(0, this.pos.y - preWater.surfaceY),
+        normal: { x: 0, y: 1, z: 0 },
+        tag: 'water',
+        id: preWater.id,
+      };
       this.airTime = 0;
       this.groundedTicks++;
     } else if (this.vel.y > 0.15) {
       this.isGrounded = false;
+      this.isOnWater = false;
       this.groundHit = preGround;
     }
 
@@ -607,6 +708,7 @@ export class SpeedsterController {
           this.bumpCombo('WALL-KICK');
         }
         this.isGrounded = false;
+        this.isOnWater = false;
         this.groundedTicks = 0;
         this.landingSquash = -0.26;
         this.eventBus.emit('player:jump', {
@@ -664,11 +766,12 @@ export class SpeedsterController {
       }
     }
 
-    // 11. Post-move ground raycast & landing resolution
+    // 11. Post-move ground & WATER-SURFACE HYDROPLANE / SINKING resolution
     const prevGroundTag = this.groundHit?.tag || null;
     const probeDist = this.isGrounded ? 0.72 : Math.max(0.45, Math.abs(this.vel.y) * dt + 0.34);
     const ground = this.physics.raycastDown(this.pos.x, this.pos.y + 0.42, this.pos.z, probeDist);
-    this.groundHit = ground;
+    const waterZone = this.physics.sampleWaterAt(this.pos.x, this.pos.z);
+    const postHorizSpd = Math.hypot(this.vel.x, this.vel.z);
 
     if (ground && this.vel.y <= 0.15 && this.pos.y <= ground.y + 0.3) {
       const impactVel = -this.vel.y;
@@ -676,10 +779,17 @@ export class SpeedsterController {
       this.pos.y = ground.y;
       this.vel.y = 0;
       this.isGrounded = true;
+      this.isOnWater = false;
+      this.groundHit = ground;
       this.isWallRunning = false;
       this.wallNormal = null;
       this.airTime = 0;
       this.groundedTicks++;
+
+      // Remember latest dry solid ground for nearby respawn!
+      if (!waterZone || ground.y >= waterZone.surfaceY + 1.5) {
+        this.lastDrySafePos = { x: this.pos.x, y: this.pos.y + 0.4, z: this.pos.z, yaw: this.yaw };
+      }
 
       if (wasAirborne && impactVel > 4.5) {
         this.landingSquash = Math.min(0.45, impactVel * 0.018);
@@ -698,11 +808,51 @@ export class SpeedsterController {
           diveConverted,
         });
       }
+    } else if (waterZone && this.vel.y <= 0.35 && this.pos.y <= waterZone.surfaceY + 0.32) {
+      // Over the Grand Solar Lake at surface level!
+      if (postHorizSpd >= WATER_RUN_MIN_SPEED) {
+        const impactVel = -this.vel.y;
+        this.pos.y = waterZone.surfaceY;
+        this.vel.y = 0;
+        this.isGrounded = true;
+        this.isOnWater = true;
+        this.activeWaterZone = waterZone;
+        this.groundHit = {
+          y: waterZone.surfaceY,
+          distance: 0,
+          normal: { x: 0, y: 1, z: 0 },
+          tag: 'water',
+          id: waterZone.id,
+        };
+        this.isWallRunning = false;
+        this.wallNormal = null;
+        this.airTime = 0;
+        this.groundedTicks++;
+        if (!this.wasOnWater) {
+          this.bumpCombo('HYDRO-RUN');
+          this.eventBus.emit('player:waterRunStart', { pos: { ...this.pos }, speed: postHorizSpd, impactVel });
+        }
+      } else {
+        // Too slow or stopped on water -> surface tension breaks and runner sinks!
+        this.isSinking = true;
+        this.isOnWater = false;
+        this.isGrounded = false;
+        this.isSliding = false;
+        this.sinkTimer = 0;
+        this.activeWaterZone = waterZone;
+        this.groundHit = null;
+        this.vel.x *= 0.35;
+        this.vel.z *= 0.35;
+        this.vel.y = Math.min(this.vel.y, -2.4);
+        this.eventBus.emit('player:waterSinkStart', { pos: { ...this.pos }, speed: postHorizSpd });
+      }
     } else {
+      this.groundHit = ground;
       if (this.wasGrounded && prevGroundTag === 'ramp' && horizSpd > 14 && this.vel.y <= 0.5) {
         this.vel.y = Math.min(18.5, horizSpd * 0.36);
       }
       this.isGrounded = false;
+      this.isOnWater = false;
       this.groundedTicks = 0;
       if (latestWall && this._wallCooldown <= 0 && horizSpd > 14 && this.vel.y > -16) {
         if (!this.isWallRunning) {
@@ -722,7 +872,7 @@ export class SpeedsterController {
     }
 
     if (this.pos.y < this.fallResetY) {
-      this.teleportTo(this.lastCheckpoint, true);
+      this.teleportTo(this.lastDrySafePos || this.lastCheckpoint, true);
       this.eventBus.emit('player:fell', { checkpoint: this.lastCheckpoint.index });
     }
 
@@ -745,6 +895,7 @@ export class SpeedsterController {
           pos: { ...this.pos },
           speed: this.horizontalSpeed,
           tier: this.tier,
+          onWater: this.isOnWater,
         });
       }
     } else if (this.isWallRunning) {

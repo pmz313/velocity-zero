@@ -27,8 +27,8 @@ const html = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
-  <meta name="description" content="VELOCITY // ZERO v4.0 — Local-first Three.js Infinite Chunk-Streamed Voxel Metropolis speedster free-runner & sandbox with 90-degree skyscraper running and strict zero-coyote-time physics." />
-  <title>VELOCITY // ZERO — v4.0 Infinite Voxel Metropolis</title>
+  <meta name="description" content="VELOCITY // ZERO v5.0 — Local-first Three.js Infinite Voxel Metropolis with NYC/SF/Tokyo architecture, Grand Solar Lake & Suspension Bridge, water-running physics, 90-degree skyscraper climbing, and speedster lightning VFX." />
+  <title>VELOCITY // ZERO — v5.0 Infinite Voxel Metropolis</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0f1c'/%3E%3Cpath d='M5 7h6l5 13 5-13h6L18.5 26h-5L5 7z' fill='%2300e5ff'/%3E%3C/svg%3E" />
   <style>${css}</style>
 </head>
@@ -175,11 +175,11 @@ const html = `<!DOCTYPE html>
       <div class="title-card" style="max-width: 720px;">
         <div class="brand-header">
           <div>
-            <div class="brand-eyebrow">Infinite Chunk-Streamed Voxel Metropolis · 90° Skyscraper Running</div>
+            <div class="brand-eyebrow">Infinite Voxel Metropolis · Grand Solar Lake &amp; Suspension Bridge</div>
             <h1 class="brand-title">VELOCITY <span class="brand-slash">//</span> ZERO</h1>
-            <p class="brand-sub">Sprint infinitely across Minecraft-seeded voxel districts at 380+ km/h with seamless chunk streaming, 90° vertical skyscraper running, peripheral hyper-blur, strict zero-coyote-time jumps, and Velocity Playground.</p>
+            <p class="brand-sub">Tear across NYC Art Deco spires, SF quartz pyramids, and Tokyo neon towers at 400 km/h—climb 90° skyscrapers and suspension pylons, carve sharp lightning-streaked turns, and hydro-run across the sunlit lake without stopping.</p>
           </div>
-          <span class="hud-badge is-ranked">v4.0 INFINITE</span>
+          <span class="hud-badge is-ranked">v5.0 GRAND</span>
         </div>
 
         <div class="seed-panel" aria-label="Infinite Metropolis World Seed">

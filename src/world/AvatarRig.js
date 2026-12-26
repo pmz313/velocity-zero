@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { VELOCITY_TIERS } from '../sim/SpeedsterController.js';
+import { getProceduralTextures } from './ProceduralTextures.js';
 
 export const TIER_COLORS = {
   [VELOCITY_TIERS.CRUISE]: 0x00e5ff,
@@ -19,15 +20,19 @@ export class AvatarRig {
     this.bodyPivot = new THREE.Group();
     this.root.add(this.bodyPivot);
 
-    const flat = true;
+    const tex = ghost ? null : getProceduralTextures();
+    const flat = false;
     const suitColor = ghost ? 0x38bdf8 : 0xf4f7fb;
     const darkColor = ghost ? 0x0ea5e9 : 0x1b2434;
     const accentColor = ghost ? 0x7dd3fc : TIER_COLORS.CRUISE;
 
     this.suitMat = new THREE.MeshStandardMaterial({
       color: suitColor,
-      roughness: 0.35,
-      metalness: 0.25,
+      map: tex?.runnerArmor?.map || null,
+      bumpMap: tex?.runnerArmor?.bumpMap || null,
+      bumpScale: 0.03,
+      roughness: 0.28,
+      metalness: 0.42,
       flatShading: flat,
       transparent: ghost,
       opacity: ghost ? 0.36 : 1,
@@ -35,8 +40,10 @@ export class AvatarRig {
 
     this.darkMat = new THREE.MeshStandardMaterial({
       color: darkColor,
-      roughness: 0.55,
-      metalness: 0.3,
+      bumpMap: tex?.runnerArmor?.bumpMap || null,
+      bumpScale: 0.025,
+      roughness: 0.42,
+      metalness: 0.48,
       flatShading: flat,
       transparent: ghost,
       opacity: ghost ? 0.3 : 1,
@@ -45,9 +52,9 @@ export class AvatarRig {
     this.emissiveMat = new THREE.MeshStandardMaterial({
       color: accentColor,
       emissive: new THREE.Color(accentColor),
-      emissiveIntensity: ghost ? 1.1 : 1.7,
-      roughness: 0.2,
-      metalness: 0.1,
+      emissiveIntensity: ghost ? 1.1 : 2.0,
+      roughness: 0.16,
+      metalness: 0.15,
       flatShading: flat,
       transparent: ghost,
       opacity: ghost ? 0.55 : 1,
@@ -194,7 +201,13 @@ export class AvatarRig {
     this.emissiveMat.color.copy(this._tmpColor);
     this.emissiveMat.emissive.copy(this._tmpColor);
     this.emissiveMat.emissiveIntensity =
-      tier === VELOCITY_TIERS.SUPERSONIC ? 2.6 : tier === VELOCITY_TIERS.OVERDRIVE ? 2.1 : 1.6;
+      tier === VELOCITY_TIERS.HYPER
+        ? 3.1
+        : tier === VELOCITY_TIERS.SUPERSONIC
+        ? 2.6
+        : tier === VELOCITY_TIERS.OVERDRIVE
+        ? 2.1
+        : 1.7;
     if (this.contactRingMat) {
       this.contactRingMat.color.copy(this._tmpColor);
     }
@@ -233,7 +246,20 @@ export class AvatarRig {
     const spd = ctrl.isWallClimbing ? ctrl.speed : ctrl.horizontalSpeed;
     const phase = ctrl.stridePhase;
 
-    if (ctrl.isWallClimbing) {
+    if (ctrl.isSinking) {
+      const t = performance.now() * 0.018;
+      this.pelvis.position.y = 0.85;
+      this.torso.rotation.x = -0.18;
+      this.head.rotation.x = -0.25;
+      this.leftArm.pivot.rotation.x = -2.2 + Math.sin(t) * 0.45;
+      this.leftArm.knee.rotation.x = -0.5;
+      this.rightArm.pivot.rotation.x = -2.2 - Math.sin(t) * 0.45;
+      this.rightArm.knee.rotation.x = -0.5;
+      this.leftLeg.pivot.rotation.x = Math.sin(t * 1.4) * 0.5;
+      this.leftLeg.knee.rotation.x = 0.6;
+      this.rightLeg.pivot.rotation.x = -Math.sin(t * 1.4) * 0.5;
+      this.rightLeg.knee.rotation.x = 0.6;
+    } else if (ctrl.isWallClimbing) {
       // High-octane 90-degree vertical skyscraper sprint!
       const amp = Math.min(1.38, 0.55 + spd * 0.018);
       const s = Math.sin(phase);

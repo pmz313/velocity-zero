@@ -1,59 +1,48 @@
-# VELOCITY // ZERO — Infinite Seeded Voxel City Framework (`v4.0`)
+# VELOCITY // ZERO — Infinite Seeded Voxel City Framework (`v5.0`)
 
-A deterministic, Minecraft-style infinite chunk-streaming procedural city engine built for high-speed 3D traversal, 90° vertical skyscraper running, strictly bounded memory, and 60 FPS instanced WebGL rendering.
+A deterministic, Minecraft-style infinite chunk-streaming procedural metropolis engine inspired by **New York, San Francisco, and Tokyo** architecture — combining procedural PBR textures, custom GLSL sky/water shaders, a landmark **Grand Solar Lake & 78 m Suspension Bridge**, 90° vertical skyscraper running, and bounded 60 FPS WebGL performance.
 
-## 1. Architecture Pipeline (`src/world/VoxelCityFramework.js`)
+## 1. Architecture Pipeline (`src/world/VoxelCityFramework.js` + `src/world/ProceduralTextures.js`)
 
 ```
 Seed String ("SOLAR-777")
   │
   ▼
-[1] Deterministic Coordinate Hashing (`hashSeedString` + `hashCoords` + `SeededRNG`)
-  │   • FNV-1a 32-bit string hash -> per-chunk/per-block 32-bit coordinate hash -> Mulberry32 PRNG.
-  │   • Guarantees any chunk (cx, cz) generates bit-for-bit identically regardless of visit order.
+[1] Procedural PBR & Environment Library (`ProceduralTextures.js`)
+  │   • Generates shared tileable CanvasTexture PBR maps (albedo, bump, roughness, emissive):
+  │     asphalt, sidewalk pavers, concrete courses, curtain-wall glass, NYC terracotta brick,
+  │     Tokyo neon signage blades, Golden-Gate riveted steel, bridge deck, grass, foliage, armor.
+  │   • Generates a procedural PMREM sky-and-sun reflection cubemap (`scene.environment`).
   │
   ▼
-[2] Minecraft-Style Infinite Chunk Streamer (`VoxelCityWorld.updateStreaming`)
-  │   • Chunk Size:     92m × 92m (2×2 city blocks @ 46m pitch: 32m block + 14m avenue)
-  │   • Load Radius:    LOAD_RADIUS = 2  -> 5×5 = 25 active chunks (~460m × 460m live window)
-  │   • Unload Radius:  UNLOAD_RADIUS = 3 (hysteresis prevents border load/unload thrashing)
-  │   • Frame Budget:   Nearest-first queue capped at <= 2 chunk generations/frame during movement
+[2] Landmark Layer: Grand Solar Lake & Monumental Suspension Bridge (`_buildGrandLakeAndBridge`)
+  │   • 308m × 216m open lake (x ∈ [-154, 154], z ∈ [-292, -76], WATER_Y = -0.35m) with custom
+  │     GLSL animated ripple/Fresnel/foam/runner-wake water shader + PhysicsWorld waterZone.
+  │   • 7m concrete seawall promenades + South/North waterfront bridgehead plazas.
+  │   • Twin 78m climbable Solar-Vermilion H-frame pylons, parabolic catenary TubeGeometry cables,
+  │     vertical steel hangers, 170m elevated deck (y=14m), and 48m South/North approach ramps.
   │
   ▼
-[3] Continuous 2D District Biome Noise (`sampleDistrictNoise`)
-  │   • (0, 0) Origin:     GRAND_PLAZA (Central Solar Obelisk + Ranked Circuit landmarks)
-  │   • n > 0.63:          DOWNTOWN_CORE (2–3 tier setback skyscrapers up to 106m+, neon crowns)
-  │   • 0.39 <= n <= 0.63: MIDTOWN (stepped offices, elevated skybridges, rooftop launch ramps)
-  │   • 0.24 <= n < 0.39:  INDUSTRIAL_METRO (warehouses, shipping voxel stacks, hyper boost lanes)
-  │   • n < 0.24:          CIVIC_PARK (grass plazas, water fountains, multi-tier voxel trees)
+[3] Minecraft-Style Infinite Chunk Streamer (`VoxelCityWorld.updateStreaming`)
+  │   • 92m × 92m chunks (2×2 city blocks @ 46m pitch), LOAD_RADIUS = 2 (25 active chunks),
+  │     UNLOAD_RADIUS = 3 hysteresis, nearest-first queue capped at <= 2 chunks/frame.
+  │   • Smooth 2D biome noise blends DOWNTOWN_CORE, MIDTOWN, CIVIC_PARK, and INDUSTRIAL_METRO.
   │
   ▼
-[4] Shared GPU Geometry & Instanced Batching (`VoxelBatcher`)
-  │   • Every chunk shares ONE unit BoxGeometry(1,1,1), shared ring/pad geometries, and ONE
-  │     shared Solar-Cyber material palette — zero shader/texture duplication across infinite travel.
-  │   • Each chunk flushes its hundreds of voxel primitives into 1 `THREE.InstancedMesh` per
-  │     used palette material and disposes its chunk-local instance matrices cleanly on unload.
+[4] Real-World Architectural Archetypes (`_loadChunk`)
+  │   • NYC_ART_DECO: Stepped setbacks, vertical pilasters, stainless crowns & needle spires.
+  │   • NYC_BRICK: Terracotta masonry mid-rises with wooden barrel rooftop water towers on stilts.
+  │   • SF_PYRAMID: 4-step tapered quartz pyramids with twin elevator wings & Crown Jewel spire.
+  │   • TOKYO_SHINJUKU: Reflective glass towers with cantilevered vertical neon signage blades
+  │     and twin split-crown towers.
   │
   ▼
 [5] 1-to-1 Chunk-Tagged Spatial Hash Physics (`PhysicsWorld`)
-  │   • Every structural building tier, skybridge, 3D wedge ramp, tree trunk, and intact Tier 2–3
-  │     prop is tagged with `chunkKey` and indexed in a 24m 2D spatial hash grid (O(1) query).
-  │   • Tall facades set `wallRunnable: true` for seamless 90° vertical wall-climbing and rooftop
-  │     setback chaining.
-  │   • Unloading a chunk calls `physics.removeChunk(key)`, `destruction.removeChunkProps(key)`,
-  │     and `crowds.removeChunkEntities(key)` — zero collider, entity, or GPU memory leaks.
+      • 24m 2D spatial hash grid for solid boxes, 3D wedge ramps, triggers, and water zones.
+      • Clean O(chunk) unload via `removeChunk(key)` -> zero memory or collider leaks.
 ```
 
-## 2. Verified Performance & Memory Guarantees
-
-Measured via `npm run audit` (`scripts/audit-game.mjs`) over a `1,358 m` Hyper-velocity sprint across 15+ chunks:
-- **Chunks Streamed:** `+130` generated, `-100` unloaded (`active = 30`, peak `maxActive = 35`)
-- **Bounded Colliders:** `475` active solid boxes (strictly bounded, zero leak)
-- **Batched Crowds:** `<= 64` pedestrians rendered in `2` `THREE.InstancedMesh` draw calls
-- **Simulation + Streaming Cost:** `~0.24 ms/tick` (vs `16.67 ms` 60 FPS frame budget)
-
-## 3. Extending the Framework
-
-- **New District Biomes:** Add a biome classifier branch in `VoxelCityWorld._classifyBlockZone` and a matching block builder method emitting into `batcher.addBounds(...)` and `registerSolid(...)`.
-- **Custom Landmarks:** Pin deterministic special structures at specific `(bx, bz)` or periodic mega-grid coordinates (`bx % 12 === 0 && bz % 12 === 0`) without breaking chunk independence.
-- **Day/Night or Biome Palettes:** Swap or animate `createVoxelPalette()` materials globally across all active chunks in O(1) without rebuilding chunk meshes.
+## 2. Verified Performance (`npm run audit`)
+- **Streamed Distance:** `994 m` (`+100` chunks generated / `-66` unloaded, `active = 34`)
+- **Simulation + Streaming Cost:** `0.1449 ms/tick` (`115×` faster than 16.67 ms 60 FPS frame budget)
+- **Live Browser Render Budget:** `102–237` draw calls, `16k–28k` triangles, `0` console errors

@@ -7,6 +7,7 @@ import { PhysicsWorld } from './sim/PhysicsWorld.js';
 import { SpeedsterController, createDefaultSimConfig, VELOCITY_TIERS } from './sim/SpeedsterController.js';
 import { ReplaySystem } from './sim/ReplaySystem.js';
 import { VoxelCityWorld } from './world/VoxelCityFramework.js';
+import { createProceduralEnvMap } from './world/ProceduralTextures.js';
 import { AvatarRig, TIER_COLORS } from './world/AvatarRig.js';
 import { DestructionSystem } from './world/DestructionSystem.js';
 import { CrowdAndDispatchSystem } from './world/CrowdAndDispatchSystem.js';
@@ -37,10 +38,16 @@ class GameApp {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / Math.max(1, window.innerHeight), 0.15, 1200);
+    const envMap = createProceduralEnvMap(this.renderer);
+    if (envMap) {
+      this.scene.environment = envMap;
+      this.scene.environmentIntensity = 0.72;
+    }
+    this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / Math.max(1, window.innerHeight), 0.15, 1300);
 
     this.physics = new PhysicsWorld();
     this.controller = new SpeedsterController({
@@ -100,7 +107,10 @@ class GameApp {
         onRestart: () => this.restartRun(),
         onReturnToTitle: () => this.enterTitleScreen(),
         onSettingsChanged: () => this.applyRuntimeSettings(),
-        onWeatherChange: (w) => this.vfx.applyWeather(w),
+        onWeatherChange: (w) => {
+          const p = this.vfx.applyWeather(w);
+          this.world.syncWaterEnvironment(p.fog, p.skyMid, p.fogNear, p.fogFar);
+        },
         onToggleMute: () => this.sound.setMuted(!this.sound.muted),
         onTriggerAct: () => {
           this.input.actionState.actJustPressed = true;
@@ -225,11 +235,32 @@ class GameApp {
       }
     });
 
-    this.eventBus.on('player:footstep', ({ pos, speed, tier }) => {
-      this.sound.playFootstep(speed);
-      if (tier !== VELOCITY_TIERS.CRUISE && pos) {
+    this.eventBus.on('player:footstep', ({ pos, speed, tier, onWater }) => {
+      this.sound.playFootstep(speed, Boolean(onWater));
+      if (onWater && pos) {
+        this.vfx.spawnSparkBurst(pos, 0xe0f2fe, 3, 6.0, 4.2);
+      } else if (tier !== VELOCITY_TIERS.CRUISE && pos) {
         this.vfx.spawnSparkBurst(pos, TIER_COLORS[tier], 2, 4.5, 2.5);
       }
+    });
+    this.eventBus.on('player:waterRunStart', ({ pos }) => {
+      this.sound.playWaterSplash(false);
+      this.vfx.spawnWaterSplash(pos, false);
+      this.hud.pushToast('HYDRO-RUN · KEEP RUNNING OR SINK!', '#38bdf8');
+    });
+    this.eventBus.on('player:waterSinkStart', ({ pos }) => {
+      this.sound.playWaterSplash(true);
+      this.vfx.spawnWaterSplash(pos, true);
+      this.vfx.triggerScreenFlash(0x0ea5e9, 0.34);
+      this._camShake = Math.max(this._camShake, 0.25);
+      this.hud.pushToast('SPEED TOO LOW — SINKING!', '#ef4444');
+    });
+    this.eventBus.on('player:waterRespawn', ({ to }) => {
+      this.world.updateStreaming(to.x, to.z, Infinity);
+      this.sound.playWaterRespawn();
+      this.vfx.resetTrails(this.avatar);
+      this.vfx.spawnShockwave(to, 0x00e5ff, 5.5, 0.36);
+      this.hud.pushToast('RESPAWNED AT NEARBY SHORE', '#38bdf8');
     });
     this.eventBus.on('player:slideStart', ({ pos, airborne }) => {
       this.sound.playSlide(airborne);
@@ -596,7 +627,8 @@ class GameApp {
     const idx = (keys.indexOf(this.vfx.currentWeather) + 1) % keys.length;
     const next = keys[idx];
     this.storage.updateSettings({ weather: next });
-    this.vfx.applyWeather(next);
+    const p = this.vfx.applyWeather(next);
+    this.world.syncWaterEnvironment(p.fog, p.skyMid, p.fogNear, p.fogFar);
     this.hud.applySettingsToUi();
     this.hud.pushToast(`Weather: ${WEATHER_PRESETS[next].label}`, '#ffb703');
   }
@@ -679,8 +711,12 @@ class GameApp {
     return {
       FPS: `${Math.round(this.fps)} (${this.lastFrameMs.toFixed(1)} ms)`,
       'Sim Mode': `${this.simConfig.mode.toUpperCase()} @ ${this.simConfig.timeScale.toFixed(2)}x`,
-      State: this.controller.isWallClimbing
+      State: this.controller.isSinking
+        ? 'SINKING (WATER)'
+        : this.controller.isWallClimbing
         ? '90° WALL-CLIMB'
+        : this.controller.isOnWater
+        ? 'HYDRO-RUN (WATER)'
         : this.controller.isGrounded
         ? 'GROUNDED (0ms coyote)'
         : 'AIRBORNE',
@@ -691,11 +727,11 @@ class GameApp {
       Position: `${this.controller.pos.x.toFixed(1)}, ${this.controller.pos.y.toFixed(1)}, ${this.controller.pos.z.toFixed(1)}`,
       'Chunk Coords': `(${ch.cx}, ${ch.cz}) · ${this.world.loadedChunks.size} live (+${this.world.totalChunksGenerated}/-${this.world.totalChunksUnloaded})`,
       'Active Voxels': `${this.world.activeVoxelCount} (${this.world.seedString})`,
-      Colliders: `${this.physics.solids.length} box · ${this.physics.ramps.length} ramp · ${this.physics.propColliders.filter((p) => p.active).length} prop`,
+      Colliders: `${this.physics.solids.length} box · ${this.physics.ramps.length} ramp · ${this.physics.waterZones.length} water`,
       'Draw Calls': String(info.render.calls),
       Triangles: String(info.render.triangles),
       'Debris Pool': `${this.destruction.getActiveDebrisCount()}/${this.destruction.getMaxDebrisCount()}`,
-      'VFX Pools': `SW ${vfxStats.shockwaves} · AI ${vfxStats.afterimages} · SP ${vfxStats.sparks}`,
+      'VFX Pools': `LT ${vfxStats.lightning} · SW ${vfxStats.shockwaves} · SP ${vfxStats.sparks}`,
       'Audio Voices': String(this.sound.getActiveVoiceCount()),
     };
   }
@@ -711,16 +747,18 @@ class GameApp {
   }
 
   _updateCameraAndRender(frameDt) {
-    this.world.update(this.totalTimeSec);
+    const activeSpd = this.controller.isWallClimbing ? this.controller.speed : this.controller.horizontalSpeed;
+    this.world.update(this.totalTimeSec, this.controller.pos, activeSpd);
 
     if (this.mode === 'TITLE') {
-      const a = this.totalTimeSec * 0.16;
-      const radius = 108;
-      this.camera.fov += (64 - this.camera.fov) * 0.08;
+      const a = this.totalTimeSec * 0.14;
+      const radius = 148;
+      this.camera.fov += (62 - this.camera.fov) * 0.08;
       this.camera.updateProjectionMatrix();
       this.camera.up.set(0, 1, 0);
-      this.camera.position.set(Math.sin(a) * radius, 54 + Math.sin(a * 1.3) * 6, -20 + Math.cos(a) * radius);
-      this.camera.lookAt(0, 18, -45);
+      // Showcase the sunlit Grand Solar Lake, Monumental Suspension Bridge, and NYC/SF/Tokyo skyline!
+      this.camera.position.set(Math.sin(a) * radius, 64 + Math.sin(a * 1.4) * 7, -145 + Math.cos(a) * radius);
+      this.camera.lookAt(0, 26, -175);
       this.avatar.updateFromController(this.controller);
       this.vfx._updatePeripheralMotionBlur(0, false);
     } else {
@@ -734,36 +772,36 @@ class GameApp {
       const ghostSample = this.replay.sampleGhost(this.runElapsedMs);
       this.ghostRig.updateFromGhostSample(ghostSample, this.totalTimeSec);
 
-      const activeSpd = this.controller.isWallClimbing ? this.controller.speed : this.controller.horizontalSpeed;
-
       this._fovKick *= Math.max(0, 1 - 7.5 * frameDt);
       const targetFov = Math.min(
         108,
         68 + Math.min(34, activeSpd * 0.44) + (this.controller.isBoosting ? 5 : 0) + this._fovKick
       );
-      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, 9 * frameDt);
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, 11 * frameDt);
       this.camera.updateProjectionMatrix();
 
       const ox = this.controller.pos.x;
       const oy = this.controller.pos.y + (this.controller.isSliding ? 1.08 : 1.65) - this.controller.cameraDip;
       const oz = this.controller.pos.z;
 
-      const idealDist = 6.2 + Math.min(3.2, activeSpd * 0.038);
+      // Speed- & turn-responsive camera distance so the runner NEVER outruns or leaves frame during sharp turns!
+      const bankPull = Math.abs(this.controller.bankAngle) * 1.5;
+      const idealDist = 6.2 + Math.min(3.6, activeSpd * 0.04) + bankPull;
       const camYaw = this.controller.cameraYaw;
       const camPitch = this.controller.cameraPitch;
       const horizDist = Math.cos(camPitch) * idealDist;
       const normalX = ox + Math.sin(camYaw) * horizDist;
-      const normalY = oy + Math.sin(camPitch) * idealDist + 0.55;
+      const normalY = oy + Math.sin(camPitch) * idealDist + 0.58;
       const normalZ = oz + Math.cos(camYaw) * horizDist;
-      const normalLookX = ox - Math.sin(camYaw) * 4.5;
-      const normalLookY = oy + 0.24;
-      const normalLookZ = oz - Math.cos(camYaw) * 4.5;
+      const normalLookX = ox - Math.sin(camYaw) * 5.2;
+      const normalLookY = oy + 0.28;
+      const normalLookZ = oz - Math.cos(camYaw) * 5.2;
 
       if (this.controller.isWallClimbing && this.controller.wallNormal) {
         this._lastWallNormal = { ...this.controller.wallNormal };
       }
       const targetWallBlend = this.controller.isWallClimbing ? 1 : 0;
-      this._wallCamBlend += (targetWallBlend - this._wallCamBlend) * Math.min(1, 9.5 * frameDt);
+      this._wallCamBlend += (targetWallBlend - this._wallCamBlend) * Math.min(1, 10.5 * frameDt);
 
       let desiredX = normalX;
       let desiredY = normalY;
@@ -795,16 +833,17 @@ class GameApp {
         this._camShake *= Math.max(0, 1 - 12 * frameDt);
       }
 
-      let targetRoll = this.controller.bankAngle * 0.15;
+      let targetRoll = this.controller.bankAngle * 0.18;
       if (this.controller.isWallRunning && this.controller.wallNormal) {
         const rightX = Math.cos(camYaw);
         const rightZ = -Math.sin(camYaw);
         const side = this.controller.wallNormal.x * rightX + this.controller.wallNormal.z * rightZ;
-        targetRoll = side > 0 ? -0.16 : 0.16;
+        targetRoll = side > 0 ? -0.18 : 0.18;
       }
-      this._camRoll += (targetRoll - this._camRoll) * Math.min(1, 10 * frameDt);
+      this._camRoll += (targetRoll - this._camRoll) * Math.min(1, 13 * frameDt);
       this.camera.up.set(Math.sin(this._camRoll), Math.cos(this._camRoll), 0);
 
+      // Zero-lag hard-locked camera position & smooth lookAt so high-speed whip turns stay razor-centered!
       this.camera.position.set(finalX, finalY, finalZ);
       this._camLookAt.set(lookX, lookY, lookZ);
       this.camera.lookAt(this._camLookAt);
@@ -828,6 +867,8 @@ class GameApp {
         checkpointsTotal: this.world.checkpoints.length,
         cleanRating: this.destruction.getCleanChaosRating(),
         isGrounded: this.controller.isGrounded,
+        isOnWater: this.controller.isOnWater,
+        isSinking: this.controller.isSinking,
         isWallRunning: this.controller.isWallRunning,
         isWallClimbing: this.controller.isWallClimbing,
         dispatchesCleared: this.crowds.stats.dispatchesCleared,

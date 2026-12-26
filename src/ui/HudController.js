@@ -589,12 +589,26 @@ export class HudController {
       this.el.cleanValue.textContent = t.cleanRating;
     }
 
-    const groundKey = t.isWallClimbing ? 'C' : t.isGrounded ? 'G' : t.isWallRunning ? 'W' : 'A';
+    const groundKey = t.isSinking
+      ? 'S'
+      : t.isWallClimbing
+      ? 'C'
+      : t.isOnWater
+      ? 'H'
+      : t.isGrounded
+      ? 'G'
+      : t.isWallRunning
+      ? 'W'
+      : 'A';
     if (prev.groundKey !== groundKey) {
       prev.groundKey = groundKey;
-      this.el.groundDot.classList.toggle('is-air', !t.isGrounded && !t.isWallRunning && !t.isWallClimbing);
-      this.el.groundLabel.textContent = t.isWallClimbing
+      this.el.groundDot.classList.toggle('is-air', t.isSinking || (!t.isGrounded && !t.isWallRunning && !t.isWallClimbing));
+      this.el.groundLabel.textContent = t.isSinking
+        ? 'SINKING · RESPAWNING NEARBY'
+        : t.isWallClimbing
         ? '90° WALL-CLIMB ACTIVE'
+        : t.isOnWater
+        ? 'HYDRO-RUN · KEEP MOVING!'
         : t.isGrounded
         ? 'GROUNDED · JUMP LIVE'
         : t.isWallRunning
