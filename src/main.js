@@ -1,0 +1,891 @@
+import * as THREE from 'three';
+import { EventBus } from './core/EventBus.js';
+import { StorageManager } from './core/Storage.js';
+import { InputManager } from './core/InputManager.js';
+import { DebugGizmos } from './core/DebugGizmos.js';
+import { PhysicsWorld } from './sim/PhysicsWorld.js';
+import { SpeedsterController, createDefaultSimConfig, VELOCITY_TIERS } from './sim/SpeedsterController.js';
+import { ReplaySystem } from './sim/ReplaySystem.js';
+import { VoxelCityWorld } from './world/VoxelCityFramework.js';
+import { AvatarRig, TIER_COLORS } from './world/AvatarRig.js';
+import { DestructionSystem } from './world/DestructionSystem.js';
+import { CrowdAndDispatchSystem } from './world/CrowdAndDispatchSystem.js';
+import { VfxPool, WEATHER_PRESETS } from './vfx/VfxPool.js';
+import { SoundEngine } from './audio/SoundEngine.js';
+import { HudController } from './ui/HudController.js';
+
+const FIXED_DT = 1 / 60;
+const MAX_FRAME_DT = 0.05;
+const MAX_SUBSTEPS = 5;
+
+class GameApp {
+  constructor() {
+    this.canvas = document.getElementById('game-canvas');
+    this.speedLinesCanvas = document.getElementById('speedlines-canvas');
+    this.speedBlurOverlay = document.getElementById('speed-blur-overlay');
+    this.viewportShell = document.getElementById('viewport-shell');
+
+    this.eventBus = new EventBus();
+    this.storage = new StorageManager();
+    this.simConfig = createDefaultSimConfig();
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / Math.max(1, window.innerHeight), 0.15, 1200);
+
+    this.physics = new PhysicsWorld();
+    this.controller = new SpeedsterController({
+      physics: this.physics,
+      eventBus: this.eventBus,
+      simConfig: this.simConfig,
+    });
+    this.replay = new ReplaySystem({ storage: this.storage });
+    this.sound = new SoundEngine({ storage: this.storage });
+    this.vfx = new VfxPool({
+      scene: this.scene,
+      speedLinesCanvas: this.speedLinesCanvas,
+      speedBlurOverlay: this.speedBlurOverlay,
+    });
+    this.destruction = new DestructionSystem({
+      scene: this.scene,
+      physics: this.physics,
+      eventBus: this.eventBus,
+    });
+    this.crowds = new CrowdAndDispatchSystem({
+      scene: this.scene,
+      eventBus: this.eventBus,
+      simConfig: this.simConfig,
+      destruction: this.destruction,
+    });
+    this.world = new VoxelCityWorld({
+      scene: this.scene,
+      physics: this.physics,
+      destruction: this.destruction,
+      crowds: this.crowds,
+    });
+
+    this.avatar = new AvatarRig({ ghost: false });
+    this.ghostRig = new AvatarRig({ ghost: true });
+    this.ghostRig.root.visible = false;
+    this.scene.add(this.avatar.root);
+    this.scene.add(this.ghostRig.root);
+
+    this.gizmos = new DebugGizmos({ scene: this.scene, physics: this.physics });
+
+    this.input = new InputManager({
+      canvas: this.canvas,
+      hudRoot: document.getElementById('hud-root'),
+      storage: this.storage,
+      eventBus: this.eventBus,
+    });
+
+    this.hud = new HudController({
+      storage: this.storage,
+      simConfig: this.simConfig,
+      callbacks: {
+        onSeedChanged: (seed) => {
+          this.initMetropolis(seed, this.mode === 'PLAYING');
+          this.hud.pushToast(`Infinite Voxel City · Seed ${seed}`, '#00e5ff');
+        },
+        onStartRun: (mode) => this.startRun(mode),
+        onRestart: () => this.restartRun(),
+        onReturnToTitle: () => this.enterTitleScreen(),
+        onSettingsChanged: () => this.applyRuntimeSettings(),
+        onWeatherChange: (w) => this.vfx.applyWeather(w),
+        onToggleMute: () => this.sound.setMuted(!this.sound.muted),
+        onTriggerAct: () => {
+          this.input.actionState.actJustPressed = true;
+        },
+        onDrawerStateChange: ({ open, shouldPauseSim }) => {
+          this.drawerPaused = Boolean(open && shouldPauseSim);
+          this.input.setGameplayActive(this.mode === 'PLAYING' && !open);
+          this.sound.setPaused(this.drawerPaused || this.tabHidden);
+          if (open) this.hud.syncSandboxUi(this._describeGhostStatus());
+        },
+        onSwitchMode: (mode) => this.setRunMode(mode),
+        onSandboxSpawn: (kind) => this.handleSandboxSpawn(kind),
+        onSandboxResetWorld: () => this.handleSandboxResetWorld(),
+        onCycleWeather: () => this.cycleWeather(),
+        onDropMarker: () => {
+          const m = this.replay.setRouteMarker(this.controller);
+          this.gizmos.setRouteMarker(m);
+          this.hud.pushToast('Route marker dropped', '#38bdf8');
+        },
+        onWarpMarker: () => {
+          if (!this.replay.routeMarker) {
+            this.hud.pushToast('Drop a route marker first', '#facc15');
+            return;
+          }
+          this.world.updateStreaming(this.replay.routeMarker.x, this.replay.routeMarker.z, Infinity);
+          this.controller.teleportTo(this.replay.routeMarker, true);
+          this.vfx.resetTrails(this.avatar);
+          this.hud.pushToast('Warped to route marker', '#38bdf8');
+        },
+        onWarpCheckpoint: (idx) => this.warpToCheckpoint(idx),
+        onSaveGhost: () => {
+          const ok = this.replay.saveCurrentAsGhost(
+            this.world.seedString,
+            this.simConfig.isSandbox,
+            this.runElapsedMs
+          );
+          this.hud.pushToast(ok ? 'Replay Ghost saved locally' : 'Run a few seconds first', '#38bdf8');
+          this.hud.syncSandboxUi(this._describeGhostStatus());
+        },
+        onToggleGhost: () => {
+          this.replay.ghostPlaybackEnabled = !this.replay.ghostPlaybackEnabled;
+          this.ghostRig.root.visible = false;
+          this.hud.syncSandboxUi(this._describeGhostStatus());
+        },
+        onClearGhost: () => {
+          this.replay.clearGhost();
+          this.ghostRig.root.visible = false;
+          this.hud.syncSandboxUi(this._describeGhostStatus());
+          this.hud.pushToast('Replay Ghost cleared', '#94a3b8');
+        },
+        onToggleGizmos: (enabled) => this.gizmos.setEnabled(enabled),
+        onToggleDebugStepPause: () => {
+          this.debugFrozen = !this.debugFrozen;
+          return this.debugFrozen;
+        },
+        onDebugStepSingleTick: () => {
+          this.debugFrozen = true;
+          this._stepSimulationTick(FIXED_DT);
+          this._updateCameraAndRender(FIXED_DT);
+        },
+        onExportDiagnostics: () => this.exportDiagnostics(),
+        onResetSaves: () => {
+          this.storage.resetAll();
+          this.applyRuntimeSettings();
+        },
+      },
+    });
+
+    this.input.bindTouchControls(this.hud.getTouchElements());
+
+    this.mode = 'TITLE';
+    this.drawerPaused = false;
+    this.debugFrozen = false;
+    this.tabHidden = false;
+    this.contextLost = false;
+
+    this.runElapsedMs = 0;
+    this.totalTimeSec = 0;
+    this._accumulator = 0;
+    this._lastRafTime = performance.now();
+    this._rafId = null;
+
+    this._fpsFrames = 0;
+    this._fpsTimer = 0;
+    this.fps = 60;
+    this.lastFrameMs = 16.6;
+    this._camOrigin = new THREE.Vector3();
+    this._camActual = new THREE.Vector3();
+    this._camLookAt = new THREE.Vector3();
+    this._camShake = 0;
+    this._camRoll = 0;
+    this._fovKick = 0;
+    this._wallCamBlend = 0;
+    this._lastWallNormal = null;
+    this._debugUiTimer = 0;
+
+    this._wireCrossCuttingEvents();
+    this._wireResilienceGuards();
+    this.applyRuntimeSettings();
+    this.handleResize();
+
+    this.initMetropolis(this.storage.state.settings.citySeed || 'SOLAR-777', false);
+    this.enterTitleScreen();
+    this._startLoop();
+  }
+
+  _wireCrossCuttingEvents() {
+    this.eventBus.on('ui:togglePause', () => {
+      if (this.mode === 'PLAYING') this.hud.toggleDrawer('pause');
+    });
+    this.eventBus.on('ui:toggleSandbox', () => {
+      if (this.mode === 'PLAYING') this.hud.toggleDrawer('sandbox');
+    });
+    this.eventBus.on('ui:toggleDebug', () => {
+      this.hud.toggleDrawer('debug');
+    });
+    this.eventBus.on('game:restart', () => {
+      if (this.mode === 'PLAYING' || this.mode === 'FINISHED') {
+        this.hud.hideFinish();
+        this.hud.closeAllDrawers(false);
+        this.restartRun();
+      }
+    });
+
+    this.eventBus.on('player:footstep', ({ pos, speed, tier }) => {
+      this.sound.playFootstep(speed);
+      if (tier !== VELOCITY_TIERS.CRUISE && pos) {
+        this.vfx.spawnSparkBurst(pos, TIER_COLORS[tier], 2, 4.5, 2.5);
+      }
+    });
+    this.eventBus.on('player:slideStart', ({ pos, airborne }) => {
+      this.sound.playSlide(airborne);
+      this.vfx.spawnSparkBurst(pos, airborne ? 0xff2e97 : 0xffb703, 7, 7, 3.5);
+    });
+    this.eventBus.on('player:wallRunStart', ({ pos }) => {
+      this.sound.playWallRun();
+      this.vfx.spawnSparkBurst(pos, 0xff2e97, 8, 6.5, 4);
+    });
+    this.eventBus.on('player:wallClimbStart', ({ pos }) => {
+      this.sound.playBoostSurge();
+      this.vfx.spawnShockwave(pos, 0x00e5ff, 5.2, 0.34);
+      this.vfx.spawnSparkBurst(pos, 0x00e5ff, 12, 9, 5);
+      this._fovKick = Math.max(this._fovKick, 6);
+    });
+    this.eventBus.on('player:rooftopCrest', ({ pos }) => {
+      this.sound.playJump(true);
+      this.vfx.spawnShockwave(pos, 0xffb703, 6.4, 0.38);
+      this.vfx.spawnSparkBurst(pos, 0xffb703, 14, 10, 5);
+      this._fovKick = Math.max(this._fovKick, 7);
+    });
+    this.eventBus.on('player:combo', ({ count, label }) => {
+      this.sound.playCombo(count);
+      if (count >= 2) this.hud.pushToast(`${label} · FLOW x${count}`, '#ff2e97');
+    });
+    this.eventBus.on('player:jump', ({ pos, wallJump, slideJump }) => {
+      this.sound.playJump(wallJump);
+      const col = wallJump ? 0xff2e97 : slideJump ? 0xffb703 : TIER_COLORS[this.controller.tier];
+      this.vfx.spawnShockwave(pos, col, wallJump ? 4.4 : 3.4, 0.28);
+      this.vfx.spawnSparkBurst(pos, col, wallJump || slideJump ? 10 : 6, 7.5, 4.5);
+      if (slideJump) this._fovKick = Math.max(this._fovKick, 6);
+    });
+    this.eventBus.on('player:jumpMissed', ({ airTimeMs }) => {
+      this.sound.playJumpMissed();
+      if (airTimeMs <= 160) {
+        this.hud.pushToast(`LATE JUMP REJECTED (+${airTimeMs}ms · 0ms coyote)`, '#ef4444');
+      }
+    });
+    this.eventBus.on('player:land', ({ pos, impactVel, diveConverted }) => {
+      this.sound.playLand(impactVel);
+      if (impactVel > 11 || diveConverted) {
+        const col = diveConverted ? 0xffb703 : 0x00e5ff;
+        this.vfx.spawnShockwave(pos, col, diveConverted ? 6.8 : 4.8, 0.36);
+        this.vfx.spawnSparkBurst(pos, col, diveConverted ? 16 : 9, 9.5, 4.5);
+        this._camShake = Math.max(this._camShake, diveConverted ? 0.28 : 0.16);
+      }
+      if (diveConverted) {
+        this._fovKick = Math.max(this._fovKick, 8);
+        this.vfx.triggerScreenFlash(0xffb703, 0.24);
+        this.hud.pushToast('DIVE SLIDE SURGE!', '#ffb703');
+      }
+    });
+    this.eventBus.on('player:tierChange', ({ to }) => {
+      if (to === VELOCITY_TIERS.OVERDRIVE) {
+        this.sound.playBoostSurge();
+        this._fovKick = Math.max(this._fovKick, 5);
+        this.vfx.triggerScreenFlash(0xffb703, 0.16);
+        this.hud.pushToast('OVERDRIVE ENGAGED', '#ffb703');
+      } else if (to === VELOCITY_TIERS.SUPERSONIC) {
+        this.sound.playBoostSurge();
+        this.vfx.spawnShockwave(this.controller.pos, 0xff2e97, 9.5, 0.5);
+        this.vfx.spawnSparkBurst(this.controller.pos, 0xff2e97, 18, 12, 5.5);
+        this.vfx.triggerScreenFlash(0xff2e97, 0.3);
+        this._camShake = Math.max(this._camShake, 0.28);
+        this._fovKick = Math.max(this._fovKick, 10);
+        this.hud.pushToast('SUPERSONIC VELOCITY!', '#ff2e97');
+      } else if (to === VELOCITY_TIERS.HYPER) {
+        this.sound.playBoostSurge();
+        this.vfx.spawnShockwave(this.controller.pos, 0xffffff, 12.5, 0.58);
+        this.vfx.spawnSparkBurst(this.controller.pos, 0xffffff, 22, 14, 6);
+        this.vfx.triggerScreenFlash(0xffffff, 0.36);
+        this._camShake = Math.max(this._camShake, 0.34);
+        this._fovKick = Math.max(this._fovKick, 13);
+        this.hud.pushToast('HYPER MACH VELOCITY!!', '#ffffff');
+      }
+    });
+    this.eventBus.on('player:fell', () => {
+      this.world.updateStreaming(this.controller.pos.x, this.controller.pos.z, Infinity);
+      this.vfx.resetTrails(this.avatar);
+      this.hud.pushToast('Reset to last safe point', '#94a3b8');
+    });
+
+    this.eventBus.on('trigger:boostPad', ({ pos }) => {
+      this.sound.playBoostSurge();
+      this.vfx.spawnShockwave(pos, 0x00e5ff, 7.2, 0.36);
+      this.vfx.spawnSparkBurst(pos, 0x00e5ff, 12, 10, 4.5);
+      this.vfx.triggerScreenFlash(0x00e5ff, 0.22);
+      this._fovKick = Math.max(this._fovKick, 8);
+    });
+    this.eventBus.on('trigger:jumpPad', ({ pos }) => {
+      this.sound.playJump(true);
+      this.vfx.spawnShockwave(pos, 0xff2e97, 7.5, 0.42);
+      this.vfx.spawnSparkBurst(pos, 0xff2e97, 14, 9, 8.5);
+      this.vfx.triggerScreenFlash(0xff2e97, 0.2);
+    });
+    this.eventBus.on('trigger:speedRing', ({ pos }) => {
+      this.sound.playBoostSurge();
+      this.vfx.spawnShockwave(pos, 0xffb703, 8.5, 0.42);
+      this.vfx.spawnSparkBurst(pos, 0xffb703, 16, 12, 5);
+      this.vfx.triggerScreenFlash(0xffb703, 0.25);
+      this._fovKick = Math.max(this._fovKick, 9);
+      this.hud.pushToast('SPEED RING +OVERDRIVE', '#ffb703');
+    });
+    this.eventBus.on('trigger:checkpoint', ({ index, total, pos }) => {
+      this.sound.playCheckpoint();
+      this.world.markCheckpointPassed(index);
+      this.vfx.spawnShockwave(pos, 0x22c55e, 7.4, 0.42);
+      this.vfx.spawnSparkBurst(pos, 0x22c55e, 10, 8, 5);
+      this.hud.pushToast(`CHECKPOINT ${index + 1}/${total}`, '#22c55e');
+    });
+    this.eventBus.on('trigger:finish', () => this._handleCircuitFinish());
+
+    this.eventBus.on('destruction:shatter', ({ tier, kind, pos, colorHex }) => {
+      this.sound.playShatter(tier, kind);
+      this.vfx.spawnShockwave(pos, colorHex, 3.8 + tier * 2.8, 0.34 + tier * 0.08);
+      if (tier >= 2) {
+        this.vfx.spawnShockwave(pos, 0xffffff, 2.5 + tier * 1.8, 0.26);
+        this.vfx.spawnSparkBurst(pos, colorHex, 10 + tier * 6, 12, 6);
+        this.vfx.triggerScreenFlash(colorHex, tier === 3 ? 0.3 : 0.16);
+        this._camShake = Math.max(this._camShake, tier === 3 ? 0.38 : 0.22);
+        this.hud.pushToast(`TIER ${tier} SHATTER!`, tier === 3 ? '#ff2e97' : '#38bdf8');
+      } else {
+        this.vfx.spawnSparkBurst(pos, colorHex, 7, 8, 4);
+      }
+      if (this.gizmos.enabled) this.gizmos.rebuildStaticWireframes();
+    });
+
+    this.eventBus.on('crowd:nearMiss', ({ pos }) => {
+      this.sound.playNearMiss();
+      if (pos) this.vfx.spawnSparkBurst(pos, 0x00e5ff, 6, 6, 3.5);
+      this.hud.pushToast('NEAR MISS +OVERDRIVE', '#00e5ff');
+    });
+
+    this.eventBus.on('dispatch:resolved', ({ label, pos, colorHex }) => {
+      this.sound.playDispatchResolved();
+      this.vfx.spawnShockwave(pos, colorHex, 10.5, 0.55);
+      this.vfx.spawnSparkBurst(pos, colorHex, 20, 12, 6.5);
+      this.vfx.triggerScreenFlash(colorHex, 0.26);
+      this._camShake = Math.max(this._camShake, 0.26);
+      this.hud.pushToast(`${label} CLEARED!`, '#22c55e');
+    });
+  }
+
+  _wireResilienceGuards() {
+    window.addEventListener('resize', () => this.handleResize());
+    window.addEventListener('error', (event) => {
+      this.hud.showError(`Runtime error caught safely: ${event.message || 'Unknown error'}`);
+    });
+    window.addEventListener('unhandledrejection', (event) => {
+      const msg = event.reason?.message || String(event.reason || 'Unhandled promise rejection');
+      this.hud.showError(`Async error caught safely: ${msg}`);
+    });
+
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+      this.sound.setPaused(true);
+      this.hud.showError('WebGL context lost. Simulation paused — waiting for GPU restore.');
+    });
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false;
+      this.hud.pushToast('WebGL context restored', '#22c55e');
+      this.sound.setPaused(this.drawerPaused || this.tabHidden);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      this.tabHidden = document.hidden;
+      this.sound.setPaused(this.tabHidden || this.drawerPaused);
+      if (!this.tabHidden) this._lastRafTime = performance.now();
+    });
+
+    if (this.viewportShell) {
+      if ('contentVisibility' in document.documentElement.style) {
+        this.viewportShell.addEventListener('contentvisibilityautostatechange', (e) => {
+          this.tabHidden = Boolean(e.skipped) || document.hidden;
+          this.sound.setPaused(this.tabHidden || this.drawerPaused);
+        });
+      } else if ('IntersectionObserver' in window) {
+        const io = new IntersectionObserver((entries) => {
+          const visible = entries.at(-1)?.isIntersecting ?? true;
+          this.tabHidden = !visible || document.hidden;
+          this.sound.setPaused(this.tabHidden || this.drawerPaused);
+        });
+        io.observe(this.viewportShell);
+      }
+    }
+
+    const unlock = () => this.sound.ensureUnlocked();
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+  }
+
+  applyRuntimeSettings() {
+    const s = this.storage.state.settings;
+    const rawDpr = window.devicePixelRatio || 1;
+    const cap = s.dprCap === 'auto' ? 2.0 : Number(s.dprCap) || 2.0;
+    this.renderer.setPixelRatio(Math.min(rawDpr, cap));
+    this.crowds.setBypassDispatches(s.profile === 'time-trial');
+    this.vfx.applyWeather(s.weather);
+    this.hud.applySettingsToUi();
+  }
+
+  handleResize() {
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h, false);
+    this.vfx.resizeOverlay(w, h);
+  }
+
+  initMetropolis(seed, startImmediately = false) {
+    try {
+      const summary = this.world.initWorld(seed);
+      this.controller.fallResetY = summary.fallResetY;
+      this.controller.resetToSpawn(summary.spawn);
+      this.avatar.updateFromController(this.controller);
+      this.vfx.resetTrails(this.avatar);
+      this.replay.routeMarker = null;
+      this.gizmos.setRouteMarker(null);
+      if (this.gizmos.enabled) this.gizmos.rebuildStaticWireframes();
+      this.hud.syncSeedUi(summary.seed);
+      this.hud.populateCheckpointWarps(summary.checkpoints);
+      if (startImmediately) this.restartRun();
+    } catch (err) {
+      this.hud.showError(`Failed to initialize Voxel Metropolis: ${err?.message || err}`);
+    }
+  }
+
+  setRunMode(mode) {
+    const cleanMode = ['ranked', 'freeroam', 'sandbox'].includes(mode) ? mode : 'freeroam';
+    this.simConfig.mode = cleanMode;
+    this.simConfig.isSandbox = cleanMode === 'sandbox';
+    this.simConfig.isFreeRoam = cleanMode === 'freeroam';
+
+    if (cleanMode === 'ranked') {
+      this.simConfig.infiniteOverdrive = false;
+      this.simConfig.gravityScale = 1.0;
+      this.simConfig.airDragScale = 1.0;
+      this.simConfig.practiceGrace = false;
+      this.simConfig.crowdMode = 'reactive';
+      this.simConfig.timeScale = 1.0;
+      this.world.clearDynamicSpawns();
+      this.restartRun();
+    } else if (cleanMode === 'freeroam') {
+      this.simConfig.infiniteOverdrive = false;
+      this.simConfig.gravityScale = 1.0;
+      this.simConfig.airDragScale = 1.0;
+      this.simConfig.practiceGrace = false;
+      this.simConfig.crowdMode = 'chaos';
+      this.simConfig.timeScale = 1.0;
+    }
+    this.hud.syncSandboxUi(this._describeGhostStatus());
+  }
+
+  startRun(mode = 'freeroam') {
+    this.sound.ensureUnlocked();
+    const cleanMode = ['ranked', 'freeroam', 'sandbox'].includes(mode) ? mode : 'freeroam';
+    this.simConfig.mode = cleanMode;
+    this.simConfig.isSandbox = cleanMode === 'sandbox';
+    this.simConfig.isFreeRoam = cleanMode === 'freeroam';
+
+    if (cleanMode !== 'sandbox') {
+      this.simConfig.infiniteOverdrive = false;
+      this.simConfig.gravityScale = 1.0;
+      this.simConfig.airDragScale = 1.0;
+      this.simConfig.practiceGrace = false;
+      this.simConfig.crowdMode = cleanMode === 'freeroam' ? 'chaos' : 'reactive';
+      this.simConfig.timeScale = 1.0;
+    }
+    this.mode = 'PLAYING';
+    this.drawerPaused = false;
+    this.debugFrozen = false;
+    this.hud.showGameplay();
+    this.hud.syncSandboxUi(this._describeGhostStatus());
+    this.restartRun();
+    this.input.setGameplayActive(true);
+  }
+
+  restartRun() {
+    try {
+      this.mode = 'PLAYING';
+      this.runElapsedMs = 0;
+      this._accumulator = 0;
+      this.world.resetCheckpointVisuals();
+      this.world.clearDynamicSpawns();
+      this.world.updateStreaming(this.world.spawn.x, this.world.spawn.z, Infinity);
+      this.destruction.resetAllIntact();
+      this.crowds.resetLiveEntities();
+      this.controller.resetToSpawn(this.world.spawn);
+      this.avatar.updateFromController(this.controller);
+      this.vfx.resetTrails(this.avatar);
+      this.replay.startRun();
+      this.ghostRig.root.visible = false;
+      if (this.gizmos.enabled) this.gizmos.rebuildStaticWireframes();
+      this.input.setGameplayActive(!this.hud.isAnyDrawerOpen());
+    } catch (err) {
+      this.hud.showError(`Restart recovery triggered: ${err?.message || err}`);
+    } finally {
+      this._lastRafTime = performance.now();
+    }
+  }
+
+  enterTitleScreen() {
+    this.mode = 'TITLE';
+    this.drawerPaused = false;
+    this.debugFrozen = false;
+    this.input.setGameplayActive(false);
+    this.hud.closeAllDrawers(false);
+    this.hud.showTitle();
+  }
+
+  warpToCheckpoint(idx) {
+    const pt =
+      idx < 0
+        ? this.world.spawn
+        : this.world.checkpoints[idx]
+        ? {
+            x: this.world.checkpoints[idx].x,
+            y: this.world.checkpoints[idx].y + 0.3,
+            z: this.world.checkpoints[idx].z,
+            yaw: this.world.checkpoints[idx].yaw ?? Math.PI,
+          }
+        : this.world.spawn;
+
+    this.world.updateStreaming(pt.x, pt.z, Infinity);
+    this.controller.teleportTo(pt, true);
+    this.vfx.resetTrails(this.avatar);
+    this.hud.pushToast(idx < 0 ? 'Warped to Grand Plaza' : `Warped to Checkpoint ${idx + 1}`, '#38bdf8');
+  }
+
+  handleSandboxSpawn(kind) {
+    const dist = 6.5;
+    const x = this.controller.pos.x + Math.sin(this.controller.yaw) * dist;
+    const z = this.controller.pos.z + Math.cos(this.controller.yaw) * dist;
+    const hit = this.physics.raycastDown(x, this.controller.pos.y + 4, z, 22);
+    const y = hit ? hit.y : this.controller.pos.y;
+    const pos = { x, y, z };
+
+    if (kind === 't1') this.destruction.spawnProp(1, pos, this.controller.yaw);
+    else if (kind === 't2') this.destruction.spawnProp(2, pos, this.controller.yaw);
+    else if (kind === 't3') this.destruction.spawnProp(3, pos, this.controller.yaw);
+    else if (kind === 'ramp') this.world.spawnLaunchRamp(pos);
+    else if (kind === 'boost') this.world.spawnBoostPad(pos, this.controller.yaw);
+    else if (kind === 'ring') this.world.spawnSpeedRing(pos);
+    else if (kind === 'getaway') this.crowds.spawnGetawayAt(pos);
+    else if (kind === 'civilian') this.crowds.spawnCivilianAt(pos);
+
+    if (this.gizmos.enabled) this.gizmos.rebuildStaticWireframes();
+    this.vfx.spawnShockwave(pos, 0x38bdf8, 4.4, 0.32);
+    this.hud.pushToast(`Spawned ${kind.toUpperCase()} ahead`, '#ffb703');
+  }
+
+  handleSandboxResetWorld() {
+    this.world.clearDynamicSpawns();
+    this.destruction.resetAllIntact();
+    this.crowds.resetLiveEntities();
+    if (this.gizmos.enabled) this.gizmos.rebuildStaticWireframes();
+    this.hud.pushToast('Props, spawns & crowds reset', '#38bdf8');
+  }
+
+  cycleWeather() {
+    const keys = Object.keys(WEATHER_PRESETS);
+    const idx = (keys.indexOf(this.vfx.currentWeather) + 1) % keys.length;
+    const next = keys[idx];
+    this.storage.updateSettings({ weather: next });
+    this.vfx.applyWeather(next);
+    this.hud.applySettingsToUi();
+    this.hud.pushToast(`Weather: ${WEATHER_PRESETS[next].label}`, '#ffb703');
+  }
+
+  _describeGhostStatus() {
+    const g = this.replay.activeGhost;
+    if (!g) return 'No ghost saved yet';
+    return `${g.frames.length} frames (${(g.durationMs / 1000).toFixed(2)}s) · ${
+      this.replay.ghostPlaybackEnabled ? 'ON' : 'OFF'
+    }`;
+  }
+
+  _handleCircuitFinish() {
+    if (this.mode !== 'PLAYING') return;
+    this.mode = 'FINISHED';
+    this.sound.playFinish();
+    this.vfx.spawnShockwave(this.controller.pos, 0xffb703, 13, 0.65);
+    this.vfx.spawnSparkBurst(this.controller.pos, 0xffb703, 24, 14, 8);
+    this.vfx.triggerScreenFlash(0xffb703, 0.32);
+    this.input.setGameplayActive(false);
+
+    const cleanRating = this.destruction.getCleanChaosRating();
+    const res = this.storage.recordRunResult(
+      {
+        timeMs: this.runElapsedMs,
+        maxSpeed: this.controller.maxSpeedReached,
+        cleanRating,
+        rescues: this.crowds.stats.dispatchesCleared,
+        seed: this.world.seedString,
+      },
+      {
+        isSandbox: this.simConfig.isSandbox || this.simConfig.isFreeRoam,
+        practiceGraceUsed: this.controller.practiceGraceUsedInRun,
+      }
+    );
+
+    if (res.isNewPB) {
+      this.replay.saveCurrentAsGhost(this.world.seedString, false, this.runElapsedMs);
+    }
+
+    this.hud.showFinish({
+      seed: this.world.seedString,
+      timeMs: this.runElapsedMs,
+      maxSpeed: this.controller.maxSpeedReached,
+      cleanRating,
+      dispatchesCleared: this.crowds.stats.dispatchesCleared,
+      isSandbox: this.simConfig.isSandbox,
+      practiceGraceUsed: this.controller.practiceGraceUsedInRun,
+      isNewPB: res.isNewPB,
+    });
+  }
+
+  exportDiagnostics() {
+    const report = this.storage.buildSanitizedDiagnostics(this._buildDebugStats());
+    const json = JSON.stringify(report, null, 2);
+    try {
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `velocity-zero-diagnostics-${Date.now()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      this.hud.pushToast('Sanitized JSON diagnostics exported', '#22c55e');
+    } catch {
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(json).catch(() => {});
+        this.hud.pushToast('Diagnostics copied to clipboard', '#22c55e');
+      }
+    }
+  }
+
+  _buildDebugStats() {
+    const info = this.renderer.info;
+    const vfxStats = this.vfx.getPoolStats();
+    const lj = this.controller.lastJumpAttempt;
+    const ch = this.world.worldToChunk(this.controller.pos.x, this.controller.pos.z);
+    return {
+      FPS: `${Math.round(this.fps)} (${this.lastFrameMs.toFixed(1)} ms)`,
+      'Sim Mode': `${this.simConfig.mode.toUpperCase()} @ ${this.simConfig.timeScale.toFixed(2)}x`,
+      State: this.controller.isWallClimbing
+        ? '90° WALL-CLIMB'
+        : this.controller.isGrounded
+        ? 'GROUNDED (0ms coyote)'
+        : 'AIRBORNE',
+      'Ground Ray': this.controller.groundHit
+        ? `${this.controller.groundHit.distance.toFixed(3)}m (${this.controller.groundHit.tag})`
+        : 'NONE',
+      'Last Jump': `${lj.allowed ? 'ALLOWED' : 'REJECTED'} (air ${lj.airTimeMs}ms${lj.practiceGraceUsed ? ' GRACE' : ''})`,
+      Position: `${this.controller.pos.x.toFixed(1)}, ${this.controller.pos.y.toFixed(1)}, ${this.controller.pos.z.toFixed(1)}`,
+      'Chunk Coords': `(${ch.cx}, ${ch.cz}) · ${this.world.loadedChunks.size} live (+${this.world.totalChunksGenerated}/-${this.world.totalChunksUnloaded})`,
+      'Active Voxels': `${this.world.activeVoxelCount} (${this.world.seedString})`,
+      Colliders: `${this.physics.solids.length} box · ${this.physics.ramps.length} ramp · ${this.physics.propColliders.filter((p) => p.active).length} prop`,
+      'Draw Calls': String(info.render.calls),
+      Triangles: String(info.render.triangles),
+      'Debris Pool': `${this.destruction.getActiveDebrisCount()}/${this.destruction.getMaxDebrisCount()}`,
+      'VFX Pools': `SW ${vfxStats.shockwaves} · AI ${vfxStats.afterimages} · SP ${vfxStats.sparks}`,
+      'Audio Voices': String(this.sound.getActiveVoiceCount()),
+    };
+  }
+
+  _stepSimulationTick(dt) {
+    const input = this.input.sampleForTick(dt);
+    this.destruction.checkShattersBeforeMove(this.controller);
+    this.controller.step(dt, input);
+    this.destruction.update(dt, this.controller);
+    this.crowds.update(dt, this.controller, input.actJustPressed, this.totalTimeSec);
+    this.runElapsedMs += dt * 1000;
+    this.replay.captureTick(this.controller, this.runElapsedMs, dt * 1000);
+  }
+
+  _updateCameraAndRender(frameDt) {
+    this.world.update(this.totalTimeSec);
+
+    if (this.mode === 'TITLE') {
+      const a = this.totalTimeSec * 0.16;
+      const radius = 108;
+      this.camera.fov += (64 - this.camera.fov) * 0.08;
+      this.camera.updateProjectionMatrix();
+      this.camera.up.set(0, 1, 0);
+      this.camera.position.set(Math.sin(a) * radius, 54 + Math.sin(a * 1.3) * 6, -20 + Math.cos(a) * radius);
+      this.camera.lookAt(0, 18, -45);
+      this.avatar.updateFromController(this.controller);
+      this.vfx._updatePeripheralMotionBlur(0, false);
+    } else {
+      // Minecraft-style frame-budgeted infinite chunk streaming around runner!
+      const changed = this.world.updateStreaming(this.controller.pos.x, this.controller.pos.z, 2);
+      if (changed && this.gizmos.enabled) {
+        this.gizmos.rebuildStaticWireframes();
+      }
+
+      this.avatar.updateFromController(this.controller);
+      const ghostSample = this.replay.sampleGhost(this.runElapsedMs);
+      this.ghostRig.updateFromGhostSample(ghostSample, this.totalTimeSec);
+
+      const activeSpd = this.controller.isWallClimbing ? this.controller.speed : this.controller.horizontalSpeed;
+
+      this._fovKick *= Math.max(0, 1 - 7.5 * frameDt);
+      const targetFov = Math.min(
+        108,
+        68 + Math.min(34, activeSpd * 0.44) + (this.controller.isBoosting ? 5 : 0) + this._fovKick
+      );
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, 9 * frameDt);
+      this.camera.updateProjectionMatrix();
+
+      const ox = this.controller.pos.x;
+      const oy = this.controller.pos.y + (this.controller.isSliding ? 1.08 : 1.65) - this.controller.cameraDip;
+      const oz = this.controller.pos.z;
+
+      const idealDist = 6.2 + Math.min(3.2, activeSpd * 0.038);
+      const camYaw = this.controller.cameraYaw;
+      const camPitch = this.controller.cameraPitch;
+      const horizDist = Math.cos(camPitch) * idealDist;
+      const normalX = ox + Math.sin(camYaw) * horizDist;
+      const normalY = oy + Math.sin(camPitch) * idealDist + 0.55;
+      const normalZ = oz + Math.cos(camYaw) * horizDist;
+      const normalLookX = ox - Math.sin(camYaw) * 4.5;
+      const normalLookY = oy + 0.24;
+      const normalLookZ = oz - Math.cos(camYaw) * 4.5;
+
+      if (this.controller.isWallClimbing && this.controller.wallNormal) {
+        this._lastWallNormal = { ...this.controller.wallNormal };
+      }
+      const targetWallBlend = this.controller.isWallClimbing ? 1 : 0;
+      this._wallCamBlend += (targetWallBlend - this._wallCamBlend) * Math.min(1, 9.5 * frameDt);
+
+      let desiredX = normalX;
+      let desiredY = normalY;
+      let desiredZ = normalZ;
+      let lookX = normalLookX;
+      let lookY = normalLookY;
+      let lookZ = normalLookZ;
+
+      if (this._wallCamBlend > 0.01 && this._lastWallNormal) {
+        const b = this._wallCamBlend;
+        const n = this._lastWallNormal;
+        const backDist = 8.4 + Math.min(2.6, activeSpd * 0.03);
+        desiredX = normalX + (ox + n.x * backDist - normalX) * b;
+        desiredY = normalY + (oy - 2.6 - normalY) * b;
+        desiredZ = normalZ + (oz + n.z * backDist - normalZ) * b;
+        lookX = normalLookX + (ox - n.x * 2.5 - normalLookX) * b;
+        lookY = normalLookY + (oy + 6.5 - normalLookY) * b;
+        lookZ = normalLookZ + (oz - n.z * 2.5 - normalLookZ) * b;
+      }
+
+      const frac = this.physics.castCameraRay(ox, oy, oz, desiredX, desiredY, desiredZ, 0.45);
+      let finalX = ox + (desiredX - ox) * frac;
+      let finalY = oy + (desiredY - oy) * frac;
+      let finalZ = oz + (desiredZ - oz) * frac;
+
+      if (this._camShake > 0.005) {
+        finalX += (Math.random() - 0.5) * this._camShake;
+        finalY += (Math.random() - 0.5) * this._camShake;
+        this._camShake *= Math.max(0, 1 - 12 * frameDt);
+      }
+
+      let targetRoll = this.controller.bankAngle * 0.15;
+      if (this.controller.isWallRunning && this.controller.wallNormal) {
+        const rightX = Math.cos(camYaw);
+        const rightZ = -Math.sin(camYaw);
+        const side = this.controller.wallNormal.x * rightX + this.controller.wallNormal.z * rightZ;
+        targetRoll = side > 0 ? -0.16 : 0.16;
+      }
+      this._camRoll += (targetRoll - this._camRoll) * Math.min(1, 10 * frameDt);
+      this.camera.up.set(Math.sin(this._camRoll), Math.cos(this._camRoll), 0);
+
+      this.camera.position.set(finalX, finalY, finalZ);
+      this._camLookAt.set(lookX, lookY, lookZ);
+      this.camera.lookAt(this._camLookAt);
+
+      this._camOrigin.set(ox, oy, oz);
+      this._camActual.set(finalX, finalY, finalZ);
+
+      this.vfx.update(frameDt, this.controller, this.avatar, this.camera);
+      this.sound.updateWind(activeSpd, this.controller.isBoosting);
+      this.gizmos.update(this.controller, this._camOrigin, this._camActual);
+
+      const ch = this.world.worldToChunk(this.controller.pos.x, this.controller.pos.z);
+      this.hud.updateTelemetry({
+        speed: activeSpd,
+        tier: this.controller.tier,
+        overdrive: this.controller.overdrive,
+        elapsedMs: this.runElapsedMs,
+        isFreeRoam: this.simConfig.isFreeRoam,
+        chunkLabel: `${ch.cx},${ch.cz}`,
+        checkpointsPassed: this.controller.getPassedCheckpointCount(),
+        checkpointsTotal: this.world.checkpoints.length,
+        cleanRating: this.destruction.getCleanChaosRating(),
+        isGrounded: this.controller.isGrounded,
+        isWallRunning: this.controller.isWallRunning,
+        isWallClimbing: this.controller.isWallClimbing,
+        dispatchesCleared: this.crowds.stats.dispatchesCleared,
+        comboCount: this.controller.comboCount,
+        nearestDispatch: this.crowds.nearestDispatchInfo,
+      });
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  _startLoop() {
+    const loop = (now) => {
+      this._rafId = requestAnimationFrame(loop);
+      if (this.tabHidden || this.contextLost) {
+        this._lastRafTime = now;
+        return;
+      }
+
+      const rawDt = Math.max(0, (now - this._lastRafTime) / 1000);
+      this._lastRafTime = now;
+      this.lastFrameMs = rawDt * 1000;
+
+      this._fpsFrames++;
+      this._fpsTimer += rawDt;
+      if (this._fpsTimer >= 0.4) {
+        this.fps = this._fpsFrames / this._fpsTimer;
+        this._fpsFrames = 0;
+        this._fpsTimer = 0;
+      }
+
+      const clampedDt = Math.min(MAX_FRAME_DT, rawDt);
+      this.totalTimeSec += clampedDt;
+
+      if (this.mode === 'PLAYING' && !this.drawerPaused && !this.debugFrozen) {
+        this._accumulator += clampedDt * this.simConfig.timeScale;
+        let steps = 0;
+        while (this._accumulator >= FIXED_DT && steps < MAX_SUBSTEPS) {
+          this._stepSimulationTick(FIXED_DT);
+          this._accumulator -= FIXED_DT;
+          steps++;
+        }
+        if (steps === MAX_SUBSTEPS) this._accumulator = 0;
+      }
+
+      this._updateCameraAndRender(clampedDt);
+
+      this._debugUiTimer += clampedDt;
+      if (this._debugUiTimer >= 0.12) {
+        this._debugUiTimer = 0;
+        this.hud.updateDebugPanel(this._buildDebugStats());
+      }
+    };
+
+    this._rafId = requestAnimationFrame(loop);
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  window.__VELOCITY_ZERO_APP__ = new GameApp();
+});
