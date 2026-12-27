@@ -14,6 +14,7 @@ export function createDefaultSave() {
     record: null, // Legacy / latest overall record mirror for backwards compatibility
     recordsBySeed: {}, // { [seed]: { bestTimeMs, maxSpeed, cleanRating, rescues, seed, splits, recordedAt } }
     bestFlowBySeed: {}, // { [seed]: number }
+    raceWinsBySeed: {}, // { [seed]: number }
     settings: {
       profile: 'default', // 'default' | 'left-handed' | 'time-trial'
       dprCap: 'auto', // 'auto' | '1' | '1.5' | '2'
@@ -25,6 +26,7 @@ export function createDefaultSave() {
       autoFollowCamera: true,
       weather: 'golden-noon',
       citySeed: 'SOLAR-777',
+      rivalDifficulty: 'apex', // 'cruiser' | 'apex' | 'supersonic'
     },
     ghost: null, // { seed, isSandbox, durationMs, frames: [...] }
   };
@@ -107,6 +109,13 @@ export class StorageManager {
           }
         }
       }
+      if (isPlainObject(parsed.raceWinsBySeed)) {
+        for (const [k, v] of Object.entries(parsed.raceWinsBySeed)) {
+          if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+            base.raceWinsBySeed[k.slice(0, 32)] = Math.floor(v);
+          }
+        }
+      }
       if (base.record && !base.recordsBySeed[base.record.seed]) {
         base.recordsBySeed[base.record.seed] = base.record;
       }
@@ -138,6 +147,9 @@ export class StorageManager {
         if (typeof s.citySeed === 'string' && s.citySeed.trim().length > 0) {
           base.settings.citySeed = s.citySeed.trim().toUpperCase().slice(0, 32);
         }
+        if (['cruiser', 'apex', 'supersonic'].includes(s.rivalDifficulty)) {
+          base.settings.rivalDifficulty = s.rivalDifficulty;
+        }
       }
 
       return base;
@@ -166,6 +178,20 @@ export class StorageManager {
   getBestFlowForSeed(seed) {
     const key = String(seed || this.state.settings.citySeed || 'SOLAR-777').slice(0, 32);
     return this.state.bestFlowBySeed?.[key] || 0;
+  }
+
+  getRaceWinsForSeed(seed) {
+    const key = String(seed || this.state.settings.citySeed || 'SOLAR-777').slice(0, 32);
+    return this.state.raceWinsBySeed?.[key] || 0;
+  }
+
+  recordRaceWin(seed, { isSandbox = false } = {}) {
+    if (isSandbox) return 0;
+    const key = String(seed || this.state.settings.citySeed || 'SOLAR-777').slice(0, 32);
+    const next = this.getRaceWinsForSeed(key) + 1;
+    this.state.raceWinsBySeed[key] = next;
+    this.save();
+    return next;
   }
 
   recordFlowScore(seed, score, { isSandbox = false } = {}) {

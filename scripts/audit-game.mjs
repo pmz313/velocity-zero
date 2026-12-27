@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { EventBus } from '../src/core/EventBus.js';
 import { PhysicsWorld } from '../src/sim/PhysicsWorld.js';
 import { SpeedsterController, createDefaultSimConfig, WATER_RUN_MIN_SPEED } from '../src/sim/SpeedsterController.js';
+import { RivalRaceSystem } from '../src/sim/RivalRaceSystem.js';
 import { VoxelCityWorld, GRAND_LAKE_BOUNDS, WATER_Y } from '../src/world/VoxelCityFramework.js';
 import { DestructionSystem } from '../src/world/DestructionSystem.js';
 import { CrowdAndDispatchSystem } from '../src/world/CrowdAndDispatchSystem.js';
@@ -608,11 +609,99 @@ let totalPropsTested = 0;
       assert.ok(banked > 0 && ctrlE.flowScore >= banked, `Flow Score MUST bank positive trick points (banked=${banked})`);
     }
 
+    // G. PHASE 2 ARCADE RACING: Anti-Skip Sequential Checkpoints, AI Rivals & Slipstream Drafting/Slingshot!
+    {
+      rigE.cfg.mode = 'race';
+      rigE.cfg.isFreeRoam = false;
+      rigE.cfg.isSandbox = false;
+      ctrlE.resetToSpawn(rigE.world.spawn);
+
+      let outOfOrderFired = false;
+      busE.on('trigger:checkpointOutOfOrder', () => (outOfOrderFired = true));
+
+      // Attempt to skip CP 1 & CP 2 by jumping directly into CP 3 -> MUST be rejected!
+      const cp3 = rigE.world.checkpoints[2];
+      ctrlE.teleportTo({ x: cp3.x, y: cp3.y + 0.4, z: cp3.z, yaw: Math.PI }, true);
+      ctrlE.step(DT, IDLE);
+      assert.equal(outOfOrderFired, true, 'Passing CP 3 before CP 1 MUST emit trigger:checkpointOutOfOrder');
+      assert.equal(
+        ctrlE.getPassedCheckpointCount(),
+        0,
+        'Out-of-order checkpoint skip MUST NOT increment passed checkpoint count'
+      );
+
+      // Now pass CP 1 in proper order -> MUST be credited!
+      const cp1 = rigE.world.checkpoints[0];
+      ctrlE.teleportTo({ x: cp1.x, y: cp1.y + 0.4, z: cp1.z, yaw: Math.PI }, true);
+      ctrlE.step(DT, IDLE);
+      assert.equal(ctrlE.getPassedCheckpointCount(), 1, 'Passing CP 1 in order MUST be credited');
+
+      // AI Rivals + Slipstream Drafting + Slingshot Burst!
+      const race = new RivalRaceSystem({ eventBus: busE });
+      race.configureCircuit(rigE.world.spawn, rigE.world.checkpoints, rigE.world.finish);
+      race.reset({ active: true, difficulty: 'apex' });
+      assert.equal(race.rivals.length, 3, 'Race mode MUST spawn 3 autonomous AI speedster rivals');
+
+      // Advance rivals 3.2 seconds onto the bridge approach
+      let elapsedMs = 0;
+      ctrlE.resetToSpawn(rigE.world.spawn);
+      for (let i = 0; i < 192; i++) {
+        elapsedMs += DT * 1000;
+        race.step(DT, ctrlE, elapsedMs, null);
+      }
+      const leadRival = race.rivals[0];
+      assert.ok(
+        leadRival.progressDist > 120,
+        `AI Rivals must sprint along the circuit path (SOLARIS dist=${leadRival.progressDist.toFixed(1)}m)`
+      );
+
+      // Position player 12m directly behind lead rival matching heading -> MUST engage Slipstream Drafting!
+      let slingshotFired = false;
+      busE.on('race:slingshot', () => (slingshotFired = true));
+      const fwdX = Math.sin(leadRival.yaw);
+      const fwdZ = Math.cos(leadRival.yaw);
+      ctrlE.overdrive = 20;
+      ctrlE.vel.x = fwdX * 42;
+      ctrlE.vel.z = fwdZ * 42;
+      ctrlE.horizontalSpeed = 42;
+      ctrlE.yaw = leadRival.yaw;
+
+      for (let i = 0; i < 58; i++) {
+        const rx = Math.sin(leadRival.yaw);
+        const rz = Math.cos(leadRival.yaw);
+        ctrlE.pos.x = leadRival.pos.x - rx * 12.5;
+        ctrlE.pos.y = leadRival.pos.y;
+        ctrlE.pos.z = leadRival.pos.z - rz * 12.5;
+        ctrlE.vel.x = rx * 42;
+        ctrlE.vel.z = rz * 42;
+        ctrlE.horizontalSpeed = 42;
+        elapsedMs += DT * 1000;
+        race.step(DT, ctrlE, elapsedMs, null);
+      }
+      assert.equal(race.isDrafting, true, 'Tailing behind an AI rival MUST engage Slipstream Drafting');
+      assert.ok(race.draftCharge >= 0.78, `Drafting must charge slipstream meter (got ${race.draftCharge.toFixed(2)})`);
+      assert.ok(ctrlE.overdrive > 30, 'Slipstream drafting MUST recharge Overdrive energy');
+
+      // Pull out laterally outside slipstream cone -> MUST fire SLIPSTREAM SLINGSHOT!
+      ctrlE.pos.x += 18;
+      elapsedMs += DT * 1000;
+      race.step(DT, ctrlE, elapsedMs, null);
+      assert.equal(slingshotFired, true, 'Pulling out at >=75% draft charge MUST trigger SLIPSTREAM SLINGSHOT');
+      assert.ok(
+        Math.hypot(ctrlE.vel.x, ctrlE.vel.z) >= 65,
+        'Slingshot burst MUST propel speedster >= 65 m/s'
+      );
+
+      const standings = race.getFinalStandings(24500);
+      assert.equal(standings.length, 4, 'Final race standings must include Player + 3 AI rivals');
+      assert.equal(standings[0].rank, 1, 'Sorted standings must start at rank 1');
+    }
+
     disposeRig(rigE);
   }
 
   console.log(
-    `AUDIT PASSED [v5.0 GRAND METROPOLIS]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Stop->Sink->Nearby Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Ground Turns & Ballistic Momentum-Locked Jumps (heading=${headingAfterTurn.toFixed(2)} rad), 78m Suspension Pylon Climb (${pylonPeakY.toFixed(1)}m), Parkour Pack (0ms Coyote, Pre-Land Buffer, Vault, Mantle, Cable Grind, Wall-Slide) & Speedster Pack (Focus, Phase Dash, Flow Score) verified, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
+    `AUDIT PASSED [v5.5 GRAND PRIX]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Stop->Sink->Nearby Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Ground Turns & Ballistic Momentum-Locked Jumps (heading=${headingAfterTurn.toFixed(2)} rad), 78m Suspension Pylon Climb (${pylonPeakY.toFixed(1)}m), Parkour Pack (0ms Coyote, Pre-Land Buffer, Vault, Mantle, Cable Grind, Wall-Slide), Speedster Pack (Focus, Phase Dash, Flow Score) & Phase 2 Racing (Anti-Skip Gates, 3 AI Rivals, Slipstream Drafting & Slingshot) verified, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
   );
 
   disposeRig(rig);

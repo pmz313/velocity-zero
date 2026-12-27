@@ -26,6 +26,7 @@
       <header class="hud-top-bar">
         <div class="hud-plate hud-strip">
           <span id="hud-mode-badge" class="hud-badge is-freeroam">FREE ROAM</span>
+          <span id="hud-race-pos" class="hud-badge is-race-pos is-hidden">P1/4</span>
           <span id="hud-grace-badge" class="hud-badge is-warning" style="display:none">GRACE</span>
           <span class="hud-divider" aria-hidden="true"></span>
           <span id="hud-timer" class="timer-value">0,0</span>
@@ -58,7 +59,12 @@
         </div>
       </header>
 
-      <!-- Mid-Layer: Directional Compass, Split Delta, Flow Combo Chip, Context Action, Toast Feed -->
+      <!-- Live Rotating Mini-Map / Radar -->
+      <div id="minimap-wrap" class="minimap-wrap" aria-label="Metropolis Radar">
+        <canvas id="minimap-canvas" width="112" height="112"></canvas>
+      </div>
+
+      <!-- Mid-Layer: Directional Compass, Split Delta, Slipstream Draft Bar, Flow Combo Chip, Context Action, Toast Feed -->
       <div class="hud-mid-layer">
         <div class="mid-top-stack">
           <div id="hud-compass" class="hud-compass" aria-label="Compass">
@@ -71,6 +77,10 @@
             <span id="compass-idle" class="compass-idle">FREE</span>
           </div>
           <div id="split-delta-pill" class="split-delta-pill is-hidden" aria-live="polite"></div>
+          <div id="draft-bar-pill" class="draft-pill is-hidden" aria-live="polite">
+            <span id="draft-bar-label">SLIPSTREAM · 0%</span>
+            <div class="draft-bar-track"><div id="draft-bar-fill" class="draft-bar-fill"></div></div>
+          </div>
           <div id="combo-pill" class="is-hidden">FLOW x1</div>
         </div>
 
@@ -171,9 +181,9 @@
       <div class="title-card" style="max-width: 620px;">
         <div class="brand-header">
           <div>
-            <div class="brand-eyebrow">Voxel Metropolis · v5.0</div>
+            <div class="brand-eyebrow">Voxel Metropolis · v5.5 Grand Prix</div>
             <h1 class="brand-title">VELOCITY <span class="brand-slash">//</span> ZERO</h1>
-            <p class="brand-sub">High-speed free-running across an infinite sunlit voxel city.</p>
+            <p class="brand-sub">High-speed free-running, parkour &amp; rival racing across an infinite voxel city.</p>
           </div>
           <div class="brand-actions">
             <button id="btn-title-mute" type="button" class="hud-btn" aria-label="Toggle Sound">
@@ -203,6 +213,7 @@
 
         <div class="action-row">
           <button id="btn-launch-freeroam" type="button" class="primary-btn">Free Roam</button>
+          <button id="btn-launch-race" type="button" class="race-btn">Race</button>
           <button id="btn-launch-ranked" type="button" class="freeroam-btn">Ranked</button>
           <button id="btn-launch-sandbox" type="button" class="secondary-btn">Sandbox</button>
         </div>
@@ -230,12 +241,13 @@
 
     <!-- FINISH SUMMARY OVERLAY -->
     <section id="finish-overlay" class="overlay-screen is-hidden" aria-label="Run Complete">
-      <div class="title-card" style="max-width: 500px;">
+      <div class="title-card" style="max-width: 520px;">
         <div>
           <div class="brand-eyebrow">Results</div>
           <h2 id="finish-title" class="brand-title" style="font-size: 28px;">RUN COMPLETE</h2>
           <p id="finish-subtitle" class="brand-sub"></p>
         </div>
+        <div id="finish-standings" class="finish-standings is-hidden"></div>
         <div id="finish-stats-grid" class="finish-stats-grid"></div>
         <div class="action-row">
           <button id="finish-btn-replay" type="button" class="primary-btn">Retry</button>
@@ -278,8 +290,17 @@
               <span>Mode</span>
               <select id="pause-mode-select">
                 <option value="freeroam">Free Roam</option>
+                <option value="race">Race (Rivals)</option>
                 <option value="ranked">Ranked</option>
                 <option value="sandbox">Sandbox</option>
+              </select>
+            </label>
+            <label class="control-row">
+              <span>Rivals</span>
+              <select id="pause-rival-diff">
+                <option value="cruiser">Cruiser</option>
+                <option value="apex" selected>Apex</option>
+                <option value="supersonic">Supersonic</option>
               </select>
             </label>
             <label class="control-row">

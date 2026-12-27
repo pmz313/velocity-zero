@@ -312,6 +312,22 @@ export class SoundEngine {
     this._playTone({ freqStart: 880, freqEnd: 880, duration: 0.18, type: 'sine', gain: 0.1, delay: 0.07 });
   }
 
+  playOvertake() {
+    this._playTone({ freqStart: 523.25, freqEnd: 783.99, duration: 0.13, type: 'triangle', gain: 0.12, delay: 0 });
+    this._playTone({ freqStart: 783.99, freqEnd: 1046.5, duration: 0.18, type: 'sine', gain: 0.11, delay: 0.07 });
+  }
+
+  playSlingshot() {
+    this._playNoiseBurst({ freq: 2400, duration: 0.22, gain: 0.17 });
+    this._playTone({ freqStart: 280, freqEnd: 1320, duration: 0.26, type: 'sawtooth', gain: 0.13 });
+    this._playTone({ freqStart: 587.33, freqEnd: 1567.98, duration: 0.22, type: 'triangle', gain: 0.1, delay: 0.04 });
+  }
+
+  playWrongOrder() {
+    this._playTone({ freqStart: 210, freqEnd: 150, duration: 0.12, type: 'square', gain: 0.08, delay: 0 });
+    this._playTone({ freqStart: 165, freqEnd: 115, duration: 0.14, type: 'square', gain: 0.08, delay: 0.09 });
+  }
+
   getActiveVoiceCount() {
     return this._activeVoices;
   }

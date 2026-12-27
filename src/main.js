@@ -6,14 +6,17 @@ import { DebugGizmos } from './core/DebugGizmos.js';
 import { PhysicsWorld } from './sim/PhysicsWorld.js';
 import { SpeedsterController, createDefaultSimConfig, VELOCITY_TIERS } from './sim/SpeedsterController.js';
 import { ReplaySystem } from './sim/ReplaySystem.js';
+import { RivalRaceSystem } from './sim/RivalRaceSystem.js';
 import { VoxelCityWorld } from './world/VoxelCityFramework.js';
 import { createProceduralEnvMap } from './world/ProceduralTextures.js';
 import { AvatarRig, TIER_COLORS } from './world/AvatarRig.js';
+import { RivalVisuals } from './world/RivalVisuals.js';
 import { DestructionSystem } from './world/DestructionSystem.js';
 import { CrowdAndDispatchSystem } from './world/CrowdAndDispatchSystem.js';
 import { VfxPool, WEATHER_PRESETS } from './vfx/VfxPool.js';
 import { SoundEngine } from './audio/SoundEngine.js';
 import { HudController } from './ui/HudController.js';
+import { MiniMapRenderer } from './ui/MiniMapRenderer.js';
 
 const FIXED_DT = 1 / 60;
 const MAX_FRAME_DT = 0.05;
@@ -56,6 +59,7 @@ class GameApp {
       simConfig: this.simConfig,
     });
     this.replay = new ReplaySystem({ storage: this.storage });
+    this.raceSystem = new RivalRaceSystem({ eventBus: this.eventBus });
     this.sound = new SoundEngine({ storage: this.storage });
     this.vfx = new VfxPool({
       scene: this.scene,
@@ -85,6 +89,7 @@ class GameApp {
     this.ghostRig.root.visible = false;
     this.scene.add(this.avatar.root);
     this.scene.add(this.ghostRig.root);
+    this.rivalVisuals = new RivalVisuals({ scene: this.scene });
 
     this.gizmos = new DebugGizmos({ scene: this.scene, physics: this.physics });
 
@@ -188,6 +193,7 @@ class GameApp {
     });
 
     this.input.bindTouchControls(this.hud.getTouchElements());
+    this.minimap = new MiniMapRenderer(this.hud.getMinimapCanvas());
 
     this.mode = 'TITLE';
     this.drawerPaused = false;
@@ -427,18 +433,50 @@ class GameApp {
       this.world.markCheckpointPassed(index);
       this.runSplits[index] = Math.round(this.runElapsedMs);
       const pb = this.storage.getRecordForSeed(this.world.seedString);
-      if (pb && Array.isArray(pb.splits) && typeof pb.splits[index] === 'number') {
-        this.hud.showSplitDelta(this.runElapsedMs - pb.splits[index]);
+      const rivalSplit = this.raceSystem.active ? this.raceSystem.getLeadRivalSplitMs(index) : null;
+      if (this.raceSystem.active && typeof rivalSplit === 'number') {
+        this.hud.showSplitDelta(this.runElapsedMs - rivalSplit, 'RIVAL');
+      } else if (pb && Array.isArray(pb.splits) && typeof pb.splits[index] === 'number') {
+        this.hud.showSplitDelta(this.runElapsedMs - pb.splits[index], 'PB');
       }
       this.vfx.spawnShockwave(pos, 0x22c55e, 7.4, 0.42);
       this.vfx.spawnSparkBurst(pos, 0x22c55e, 10, 8, 5);
       this.hud.pushToast(`CHECKPOINT ${index + 1}/${total}`, '#22c55e');
     });
+    this.eventBus.on('trigger:checkpointOutOfOrder', ({ expected }) => {
+      this.sound.playWrongOrder();
+      this.hud.pushToast(`PASS CP ${expected + 1} FIRST! (ANTI-SKIP)`, '#ef4444');
+    });
     this.eventBus.on('trigger:finishBlocked', ({ passed, required }) => {
-      this.sound.playJumpMissed();
-      this.hud.pushToast(`PASS ALL CHECKPOINTS FIRST (${passed}/${required})`, '#ef4444');
+      this.sound.playWrongOrder();
+      this.hud.pushToast(`PASS ALL CHECKPOINTS IN ORDER (${passed}/${required})`, '#ef4444');
     });
     this.eventBus.on('trigger:finish', () => this._handleCircuitFinish());
+
+    this.eventBus.on('race:overtake', ({ from, to, pos }) => {
+      this.sound.playOvertake();
+      if (pos) {
+        this.vfx.spawnShockwave(pos, 0x00e5ff, 6.2, 0.34);
+        this.vfx.spawnSparkBurst(pos, 0x00e5ff, 10, 9, 4);
+      }
+      this.hud.pushToast(`OVERTAKE! P${from} → P${to}`, '#00e5ff');
+    });
+    this.eventBus.on('race:slingshot', ({ pos, targetName }) => {
+      this.sound.playSlingshot();
+      if (pos) {
+        this.vfx.spawnShockwave(pos, 0xffb703, 9.6, 0.44);
+        this.vfx.spawnSparkBurst(pos, 0xffb703, 18, 13, 5);
+      }
+      this.vfx.triggerScreenFlash(0xffb703, 0.28);
+      this._fovKick = Math.max(this._fovKick, 11);
+      this._camShake = Math.max(this._camShake, 0.2);
+      this.hud.pushToast(`SLIPSTREAM SLINGSHOT · ${targetName}!`, '#ffb703');
+    });
+    this.eventBus.on('race:rivalFinished', ({ name }) => {
+      if (this.mode === 'PLAYING') {
+        this.hud.pushToast(`${name} FINISHED!`, '#ff3b5c');
+      }
+    });
 
     this.eventBus.on('destruction:shatter', ({ tier, kind, pos, colorHex }) => {
       this.sound.playShatter(tier, kind);
@@ -527,8 +565,9 @@ class GameApp {
     const rawDpr = window.devicePixelRatio || 1;
     const cap = s.dprCap === 'auto' ? 2.0 : Number(s.dprCap) || 2.0;
     this.renderer.setPixelRatio(Math.min(rawDpr, cap));
-    this.crowds.setBypassDispatches(s.profile === 'time-trial');
+    this.crowds.setBypassDispatches(s.profile === 'time-trial' || this.simConfig.mode === 'race');
     this.simConfig.autoFollowCamera = s.autoFollowCamera !== false;
+    this.raceSystem.setDifficulty(s.rivalDifficulty || 'apex');
     const p = this.vfx.applyWeather(s.weather);
     this.world.syncWaterEnvironment(p.fog, p.skyMid, p.fogNear, p.fogFar);
     this.hud.applySettingsToUi();
@@ -549,13 +588,17 @@ class GameApp {
       const s = this.storage.state.settings;
       const p = this.vfx.applyWeather(s.weather);
       this.world.syncWaterEnvironment(p.fog, p.skyMid, p.fogNear, p.fogFar);
-      this.world.setCircuitVisible(this.simConfig.mode === 'ranked');
+      const isCircuit = this.simConfig.mode === 'ranked' || this.simConfig.mode === 'race';
+      this.world.setCircuitVisible(isCircuit);
+      this.raceSystem.configureCircuit(summary.spawn, summary.checkpoints, summary.finish);
 
       this.controller.fallResetY = summary.fallResetY;
       this.controller.resetToSpawn(summary.spawn);
       this._smoothCamY = null;
       this.avatar.updateFromController(this.controller);
       this.vfx.resetTrails(this.avatar);
+      this.raceSystem.reset({ active: this.simConfig.mode === 'race', difficulty: s.rivalDifficulty || 'apex' });
+      this.rivalVisuals.reset(this.raceSystem.rivals);
       this.replay.routeMarker = null;
       this.gizmos.setRouteMarker(null);
       if (this.gizmos.enabled) this.gizmos.rebuildStaticWireframes();
@@ -569,13 +612,15 @@ class GameApp {
   }
 
   setRunMode(mode) {
-    const cleanMode = ['ranked', 'freeroam', 'sandbox'].includes(mode) ? mode : 'freeroam';
+    const cleanMode = ['ranked', 'race', 'freeroam', 'sandbox'].includes(mode) ? mode : 'freeroam';
     this.simConfig.mode = cleanMode;
     this.simConfig.isSandbox = cleanMode === 'sandbox';
     this.simConfig.isFreeRoam = cleanMode === 'freeroam';
-    this.world.setCircuitVisible(cleanMode === 'ranked');
+    const isCircuit = cleanMode === 'ranked' || cleanMode === 'race';
+    this.world.setCircuitVisible(isCircuit);
+    this.crowds.setBypassDispatches(this.storage.state.settings.profile === 'time-trial' || cleanMode === 'race');
 
-    if (cleanMode === 'ranked') {
+    if (isCircuit) {
       this.simConfig.infiniteOverdrive = false;
       this.simConfig.gravityScale = 1.0;
       this.simConfig.airDragScale = 1.0;
@@ -591,17 +636,24 @@ class GameApp {
       this.simConfig.practiceGrace = false;
       this.simConfig.crowdMode = 'chaos';
       this.simConfig.timeScale = 1.0;
+      this.raceSystem.reset({ active: false });
+      this.rivalVisuals.reset([]);
+    } else {
+      this.raceSystem.reset({ active: false });
+      this.rivalVisuals.reset([]);
     }
     this.hud.syncSandboxUi(this._describeGhostStatus());
   }
 
   startRun(mode = 'freeroam') {
     this.sound.ensureUnlocked();
-    const cleanMode = ['ranked', 'freeroam', 'sandbox'].includes(mode) ? mode : 'freeroam';
+    const cleanMode = ['ranked', 'race', 'freeroam', 'sandbox'].includes(mode) ? mode : 'freeroam';
     this.simConfig.mode = cleanMode;
     this.simConfig.isSandbox = cleanMode === 'sandbox';
     this.simConfig.isFreeRoam = cleanMode === 'freeroam';
-    this.world.setCircuitVisible(cleanMode === 'ranked');
+    const isCircuit = cleanMode === 'ranked' || cleanMode === 'race';
+    this.world.setCircuitVisible(isCircuit);
+    this.crowds.setBypassDispatches(this.storage.state.settings.profile === 'time-trial' || cleanMode === 'race');
 
     if (cleanMode !== 'sandbox') {
       this.simConfig.infiniteOverdrive = false;
@@ -630,15 +682,22 @@ class GameApp {
       this._smoothCamY = null;
       this.world.resetCheckpointVisuals();
       this.world.clearDynamicSpawns();
-      this.world.setCircuitVisible(this.simConfig.mode === 'ranked');
+      const isCircuit = this.simConfig.mode === 'ranked' || this.simConfig.mode === 'race';
+      this.world.setCircuitVisible(isCircuit);
       this.world.updateStreaming(this.world.spawn.x, this.world.spawn.z, Infinity);
       this.destruction.resetAllIntact();
       this.crowds.resetLiveEntities();
       this.controller.resetToSpawn(this.world.spawn);
       this.avatar.updateFromController(this.controller);
       this.vfx.resetTrails(this.avatar);
+      this.vfx.setDraftCharge(0);
       this.replay.startRun(this.world.seedString);
       this.ghostRig.root.visible = false;
+      this.raceSystem.reset({
+        active: this.simConfig.mode === 'race',
+        difficulty: this.storage.state.settings.rivalDifficulty || 'apex',
+      });
+      this.rivalVisuals.reset(this.raceSystem.rivals);
       if (this.gizmos.enabled) this.gizmos.rebuildStaticWireframes();
       const openName = this.hud.getOpenDrawerName();
       this.input.setInSession(true);
@@ -745,6 +804,15 @@ class GameApp {
     this.input.setGameplayActive(false);
 
     const cleanRating = this.destruction.getCleanChaosRating();
+    const isRace = this.simConfig.mode === 'race';
+    const standings = isRace ? this.raceSystem.getFinalStandings(this.runElapsedMs) : [];
+    const playerStanding = standings.find((s) => s.isPlayer);
+    const raceRank = playerStanding ? playerStanding.rank : this.raceSystem.playerRank;
+
+    if (isRace && raceRank === 1) {
+      this.storage.recordRaceWin(this.world.seedString, { isSandbox: this.simConfig.isSandbox });
+    }
+
     const res = this.storage.recordRunResult(
       {
         timeMs: this.runElapsedMs,
@@ -774,6 +842,11 @@ class GameApp {
       isSandbox: this.simConfig.isSandbox,
       practiceGraceUsed: this.controller.practiceGraceUsedInRun,
       isNewPB: res.isNewPB,
+      isRace,
+      raceRank,
+      standings,
+      slingshots: this.raceSystem.slingshotsTriggered,
+      overtakes: this.raceSystem.overtakesCount,
     });
   }
 
@@ -809,6 +882,8 @@ class GameApp {
       'Sim Mode': `${this.simConfig.mode.toUpperCase()} @ ${this.simConfig.timeScale.toFixed(2)}x`,
       State: this.controller.isSinking
         ? 'SINKING (WATER)'
+        : this.controller.isGrinding
+        ? 'RAIL GRIND'
         : this.controller.isWallClimbing
         ? '90° WALL-CLIMB'
         : this.controller.isOnWater
@@ -816,6 +891,9 @@ class GameApp {
         : this.controller.isGrounded
         ? 'GROUNDED (0ms coyote)'
         : 'AIRBORNE',
+      'Race / Draft': this.raceSystem.active
+        ? `P${this.raceSystem.playerRank}/${this.raceSystem.totalRacers} · Draft ${Math.round(this.raceSystem.draftCharge * 100)}%`
+        : `Draft ${Math.round(this.raceSystem.draftCharge * 100)}%`,
       'Ground Ray': this.controller.groundHit
         ? `${this.controller.groundHit.distance.toFixed(3)}m (${this.controller.groundHit.tag})`
         : 'NONE',
@@ -836,6 +914,8 @@ class GameApp {
     const input = this.input.sampleForTick(dt);
     this.destruction.checkShattersBeforeMove(this.controller);
     this.controller.step(dt, input);
+    const ghostSample = this.replay.sampleGhost(this.runElapsedMs, this.world.seedString);
+    this.raceSystem.step(dt, this.controller, this.runElapsedMs, ghostSample);
     this.destruction.update(dt, this.controller);
     this.crowds.update(dt, this.controller, input.actJustPressed, this.totalTimeSec);
     this.runElapsedMs += dt * 1000;
@@ -867,6 +947,7 @@ class GameApp {
       this.avatar.updateFromController(this.controller);
       const ghostSample = this.replay.sampleGhost(this.runElapsedMs, this.world.seedString);
       this.ghostRig.updateFromGhostSample(ghostSample, this.totalTimeSec);
+      this.rivalVisuals.update(frameDt, this.raceSystem);
 
       this._fovKick *= Math.max(0, 1 - 7.5 * frameDt);
       const targetFov = Math.min(
@@ -954,13 +1035,14 @@ class GameApp {
       this._camOrigin.set(ox, oy, oz);
       this._camActual.set(finalX, finalY, finalZ);
 
+      this.vfx.setDraftCharge(this.raceSystem.draftCharge);
       this.vfx.update(frameDt, this.controller, this.avatar, this.camera);
       this.sound.updateWind(activeSpd, this.controller.isBoosting);
       this.gizmos.update(this.controller, this._camOrigin, this._camActual);
 
-      // Compute primary directional compass waypoint (Ranked CP/Finish > Active Dispatch > Route Marker)
+      // Compute primary directional compass waypoint (Circuit CP/Finish > Active Dispatch > Route Marker)
       let wpTarget = null;
-      if (this.simConfig.mode === 'ranked') {
+      if (this.simConfig.mode === 'ranked' || this.simConfig.mode === 'race') {
         const nextIdx = this.controller.getNextUnpassedCheckpointIndex(this.world.checkpoints.length);
         if (nextIdx >= 0) {
           const cp = this.world.checkpoints[nextIdx];
@@ -1000,6 +1082,12 @@ class GameApp {
         overdrive: this.controller.overdrive,
         elapsedMs: this.runElapsedMs,
         isFreeRoam: this.simConfig.isFreeRoam,
+        isRace: this.simConfig.mode === 'race',
+        raceRank: this.raceSystem.playerRank,
+        totalRacers: this.raceSystem.totalRacers,
+        isDrafting: this.raceSystem.isDrafting,
+        draftCharge: this.raceSystem.draftCharge,
+        draftTargetName: this.raceSystem.draftTargetName,
         chunkLabel: `${ch.cx},${ch.cz}`,
         checkpointsPassed: this.controller.getPassedCheckpointCount(),
         checkpointsTotal: this.world.checkpoints.length,
@@ -1021,6 +1109,16 @@ class GameApp {
         nearestDispatch: this.crowds.nearestDispatchInfo,
         cameraYaw: camYaw,
         waypoint,
+      });
+
+      this.minimap?.render(frameDt, {
+        controller: this.controller,
+        world: this.world,
+        raceSystem: this.raceSystem,
+        ghostSample,
+        crowds: this.crowds,
+        simConfig: this.simConfig,
+        timeSec: this.totalTimeSec,
       });
     }
 

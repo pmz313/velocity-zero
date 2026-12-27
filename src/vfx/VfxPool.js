@@ -738,11 +738,15 @@ export class VfxPool {
     // 9. Stronger peripheral optical motion blur ramping from 18 m/s (~65 km/h) up to 16.5px at Hyper!
     this._updatePeripheralMotionBlur(activeSpd, controller.isBoosting);
 
-    // 10. Decay screen flash & draw Focus vignette + radial speed needles!
+    // 10. Decay screen flash & draw Focus vignette + Slipstream Draft tunnel + radial speed needles!
     if (this._screenFlash > 0.005) {
       this._screenFlash = Math.max(0, this._screenFlash - dt * 1.45);
     }
-    this._drawSpeedOverlay(activeSpd, controller.tier, controller.focusFactor || 0);
+    this._drawSpeedOverlay(activeSpd, controller.tier, controller.focusFactor || 0, this._draftCharge || 0);
+  }
+
+  setDraftCharge(charge = 0) {
+    this._draftCharge = Math.max(0, Math.min(1, charge));
   }
 
   _updatePeripheralMotionBlur(speed, isBoosting) {
@@ -765,7 +769,7 @@ export class VfxPool {
     }
   }
 
-  _drawSpeedOverlay(speed, tier, focusFactor = 0) {
+  _drawSpeedOverlay(speed, tier, focusFactor = 0, draftCharge = 0) {
     const canvas = this.speedLinesCanvas;
     const ctx = this.speedLinesCtx;
     if (!canvas || !ctx) return;
@@ -794,6 +798,28 @@ export class VfxPool {
       fGrad.addColorStop(1, `rgba(56, 189, 248, ${(focusFactor * 0.42).toFixed(3)})`);
       ctx.fillStyle = fGrad;
       ctx.fillRect(0, 0, w, h);
+    }
+
+    // Slipstream Drafting aerodynamic cyan-gold tunnel arcs!
+    if (draftCharge > 0.04) {
+      const dtTime = performance.now() * 0.01;
+      ctx.save();
+      ctx.strokeStyle =
+        draftCharge >= 0.75
+          ? `rgba(255, 183, 3, ${(0.22 + draftCharge * 0.36).toFixed(2)})`
+          : `rgba(0, 229, 255, ${(0.18 + draftCharge * 0.32).toFixed(2)})`;
+      ctx.lineWidth = 1.6 + draftCharge * 1.4;
+      ctx.beginPath();
+      const draftLines = 18;
+      for (let i = 0; i < draftLines; i++) {
+        const ang = (i / draftLines) * Math.PI * 2 + Math.sin(dtTime + i) * 0.04;
+        const inner = maxR * (0.28 + ((i * 19 + Math.floor(dtTime * 18)) % 14) * 0.018);
+        const outer = inner + maxR * (0.2 + draftCharge * 0.16);
+        ctx.moveTo(cx + Math.cos(ang) * inner, cy + Math.sin(ang) * inner);
+        ctx.lineTo(cx + Math.cos(ang) * outer, cy + Math.sin(ang) * outer);
+      }
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Subtle cinematic peripheral motion-focus vignette darkening above 20 m/s

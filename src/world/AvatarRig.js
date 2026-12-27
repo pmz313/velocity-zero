@@ -14,20 +14,21 @@ export const TIER_COLORS = {
  * Preserves foot ground-contact legibility during squash-and-stretch and stride cycles.
  */
 export class AvatarRig {
-  constructor({ ghost = false } = {}) {
+  constructor({ ghost = false, suitColor = null, darkColor = null, accentColor = null } = {}) {
     this.isGhost = ghost;
+    this.customAccent = accentColor;
     this.root = new THREE.Group();
     this.bodyPivot = new THREE.Group();
     this.root.add(this.bodyPivot);
 
     const tex = ghost ? null : getProceduralTextures();
     const flat = false;
-    const suitColor = ghost ? 0x38bdf8 : 0xf4f7fb;
-    const darkColor = ghost ? 0x0ea5e9 : 0x1b2434;
-    const accentColor = ghost ? 0x7dd3fc : TIER_COLORS.CRUISE;
+    const finalSuit = suitColor ?? (ghost ? 0x38bdf8 : 0xf4f7fb);
+    const finalDark = darkColor ?? (ghost ? 0x0ea5e9 : 0x1b2434);
+    const finalAccent = accentColor ?? (ghost ? 0x7dd3fc : TIER_COLORS.CRUISE);
 
     this.suitMat = new THREE.MeshStandardMaterial({
-      color: suitColor,
+      color: finalSuit,
       map: tex?.runnerArmor?.map || null,
       bumpMap: tex?.runnerArmor?.bumpMap || null,
       bumpScale: 0.03,
@@ -39,7 +40,7 @@ export class AvatarRig {
     });
 
     this.darkMat = new THREE.MeshStandardMaterial({
-      color: darkColor,
+      color: finalDark,
       bumpMap: tex?.runnerArmor?.bumpMap || null,
       bumpScale: 0.025,
       roughness: 0.42,
@@ -50,8 +51,8 @@ export class AvatarRig {
     });
 
     this.emissiveMat = new THREE.MeshStandardMaterial({
-      color: accentColor,
-      emissive: new THREE.Color(accentColor),
+      color: finalAccent,
+      emissive: new THREE.Color(finalAccent),
       emissiveIntensity: ghost ? 1.1 : 2.0,
       roughness: 0.16,
       metalness: 0.15,
@@ -415,6 +416,37 @@ export class AvatarRig {
     this.rightLeg.pivot.rotation.x = -Math.sin(phase) * amp;
     this.leftArm.pivot.rotation.x = -Math.sin(phase) * amp * 0.7;
     this.rightArm.pivot.rotation.x = Math.sin(phase) * amp * 0.7;
+  }
+
+  updateFromRival(rival) {
+    if (!rival) {
+      this.root.visible = false;
+      return;
+    }
+    this.root.visible = true;
+    this.root.position.set(rival.pos.x, rival.pos.y, rival.pos.z);
+    this.root.rotation.y = rival.yaw;
+    this.bodyPivot.rotation.set(0, 0, 0);
+    this.bodyPivot.position.set(0, 0, 0);
+    const spd = rival.speed || 0;
+    const phase = rival.stridePhase || 0;
+    const amp = Math.min(1.15, 0.25 + spd * 0.018);
+    this.pelvis.position.y = 0.94 + Math.abs(Math.sin(phase)) * 0.09;
+    this.torso.rotation.x = Math.min(0.42, 0.08 + spd * 0.0065);
+    this.head.rotation.x = -this.torso.rotation.x * 0.5;
+    this.leftLeg.pivot.rotation.x = Math.sin(phase) * amp;
+    this.leftLeg.knee.rotation.x = Math.max(0.08, -Math.cos(phase) * 0.85);
+    this.rightLeg.pivot.rotation.x = -Math.sin(phase) * amp;
+    this.rightLeg.knee.rotation.x = Math.max(0.08, Math.cos(phase) * 0.85);
+    this.leftArm.pivot.rotation.x = -Math.sin(phase) * amp * 0.75;
+    this.leftArm.knee.rotation.x = -0.65;
+    this.rightArm.pivot.rotation.x = Math.sin(phase) * amp * 0.75;
+    this.rightArm.knee.rotation.x = -0.65;
+    this.emissiveMat.emissiveIntensity = rival.boostTimer > 0 ? 3.2 : 1.9;
+    if (this.contactRing) {
+      this.contactRing.visible = true;
+      this.contactRingMat.opacity = 0.65;
+    }
   }
 
   getTrailAnchors(outLeft, outRight, outFootLeft, outFootRight) {

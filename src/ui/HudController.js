@@ -53,6 +53,7 @@ export class HudController {
       btnTitleMute: $('btn-title-mute'),
       btnTitleMuteLabel: $('btn-title-mute-label'),
       btnLaunchRanked: $('btn-launch-ranked'),
+      btnLaunchRace: $('btn-launch-race'),
       btnLaunchFreeroam: $('btn-launch-freeroam'),
       btnLaunchSandbox: $('btn-launch-sandbox'),
       profileSegs: document.querySelectorAll('[data-profile-choice]'),
@@ -61,6 +62,7 @@ export class HudController {
       // Top HUD bar
       seedBadge: $('hud-seed-badge'),
       modeBadge: $('hud-mode-badge'),
+      racePosBadge: $('hud-race-pos'),
       graceBadge: $('hud-grace-badge'),
       timerValue: $('hud-timer'),
       cpValue: $('hud-checkpoints'),
@@ -74,6 +76,9 @@ export class HudController {
       btnPause: $('btn-hud-pause'),
       btnHudRestore: $('btn-hud-restore'),
 
+      // Mini-Map Radar
+      minimapCanvas: $('minimap-canvas'),
+
       // Mid HUD & Compass
       hudCompass: $('hud-compass'),
       compassHeading: $('compass-heading'),
@@ -82,6 +87,9 @@ export class HudController {
       compassWpLabel: $('compass-wp-label'),
       compassIdle: $('compass-idle'),
       splitDeltaPill: $('split-delta-pill'),
+      draftBarPill: $('draft-bar-pill'),
+      draftBarLabel: $('draft-bar-label'),
+      draftBarFill: $('draft-bar-fill'),
       comboPill: $('combo-pill'),
       contextActBtn: $('context-act-prompt'),
       contextActLabel: $('context-act-label'),
@@ -119,6 +127,7 @@ export class HudController {
       pauseSeedRandom: $('pause-seed-random'),
       pauseSeedApply: $('pause-seed-apply'),
       pauseModeSelect: $('pause-mode-select'),
+      pauseRivalDiff: $('pause-rival-diff'),
       pauseProfileSelect: $('pause-profile-select'),
       pauseDprSelect: $('pause-dpr-select'),
       pauseTouchSelect: $('pause-touch-select'),
@@ -168,6 +177,7 @@ export class HudController {
       // Finish Modal
       finishTitle: $('finish-title'),
       finishSub: $('finish-subtitle'),
+      finishStandings: $('finish-standings'),
       finishStats: $('finish-stats-grid'),
       finishReplay: $('finish-btn-replay'),
       finishSaveGhost: $('finish-btn-save-ghost'),
@@ -188,13 +198,20 @@ export class HudController {
     };
   }
 
+  getMinimapCanvas() {
+    return this.el.minimapCanvas;
+  }
+
   refreshTitlePb(seedOverride = null) {
     const seed = seedOverride || this.storage.state.settings.citySeed || 'SOLAR-777';
     const rec = this.storage.getRecordForSeed(seed);
     const bestFlow = this.storage.getBestFlowForSeed(seed);
+    const wins = this.storage.getRaceWinsForSeed(seed);
     if (this.el.titlePbText) {
-      const pbPart = rec ? `PB ${formatTimeMs(rec.bestTimeMs)}` : 'PB --:--.---';
-      this.el.titlePbText.textContent = bestFlow > 0 ? `${pbPart} · FLOW ${bestFlow}` : pbPart;
+      const parts = [rec ? `PB ${formatTimeMs(rec.bestTimeMs)}` : 'PB --:--.---'];
+      if (wins > 0) parts.push(`${wins}W`);
+      if (bestFlow > 0) parts.push(`FLOW ${bestFlow}`);
+      this.el.titlePbText.textContent = parts.join(' · ');
     }
   }
 
@@ -216,10 +233,11 @@ export class HudController {
     }
   }
 
-  showSplitDelta(deltaMs) {
+  showSplitDelta(deltaMs, labelPrefix = '') {
     if (!this.el.splitDeltaPill) return;
     const isAhead = deltaMs <= 0;
-    this.el.splitDeltaPill.textContent = formatSplitDeltaMs(deltaMs);
+    const prefix = labelPrefix ? `${labelPrefix} ` : '';
+    this.el.splitDeltaPill.textContent = `${prefix}${formatSplitDeltaMs(deltaMs)}`;
     this.el.splitDeltaPill.className = `split-delta-pill ${isAhead ? 'is-ahead' : 'is-behind'}`;
     if (this._splitTimer) clearTimeout(this._splitTimer);
     this._splitTimer = setTimeout(() => {
@@ -267,6 +285,7 @@ export class HudController {
     this.el.btnHudRestore?.addEventListener('click', () => this.setPhotoMode(false));
 
     this.el.btnLaunchFreeroam.addEventListener('click', () => this.cb.onStartRun('freeroam'));
+    this.el.btnLaunchRace?.addEventListener('click', () => this.cb.onStartRun('race'));
     this.el.btnLaunchRanked.addEventListener('click', () => this.cb.onStartRun('ranked'));
     this.el.btnLaunchSandbox.addEventListener('click', () => this.cb.onStartRun('sandbox'));
 
@@ -336,6 +355,11 @@ export class HudController {
       this.cb.onStartRun(e.target.value);
     });
 
+    this.el.pauseRivalDiff?.addEventListener('change', (e) => {
+      this.storage.updateSettings({ rivalDifficulty: e.target.value });
+      this.cb.onSettingsChanged();
+    });
+
     this.el.pauseProfileSelect.addEventListener('change', (e) => {
       this.storage.updateSettings({ profile: e.target.value });
       this.applySettingsToUi();
@@ -393,9 +417,9 @@ export class HudController {
       this.syncSandboxUi();
     });
 
-    // Protect active Ranked runs from accidental one-click Sandbox conversion!
+    // Protect active Ranked / Race runs from accidental one-click Sandbox conversion!
     const ensureSandboxForMutator = () => {
-      if (this.simConfig.mode === 'ranked') {
+      if (this.simConfig.mode === 'ranked' || this.simConfig.mode === 'race') {
         this.el.sbxRankedGuard?.classList.remove('is-hidden');
         this.setSandboxStatus('Confirm switch above');
         this.syncSandboxUi();
@@ -548,6 +572,7 @@ export class HudController {
     if (this.el.pauseDeadzoneVal) this.el.pauseDeadzoneVal.textContent = `${dzPct}%`;
 
     if (this.el.pauseAutoFollow) this.el.pauseAutoFollow.checked = s.autoFollowCamera !== false;
+    if (this.el.pauseRivalDiff) this.el.pauseRivalDiff.value = s.rivalDifficulty || 'apex';
 
     const shortWeather = { 'golden-noon': 'Noon', 'solar-dawn': 'Dawn', 'amber-dusk': 'Dusk', 'neon-overcast': 'Overcast' };
     const weatherLabel = shortWeather[s.weather] || WEATHER_PRESETS[s.weather]?.label || 'Noon';
@@ -579,18 +604,20 @@ export class HudController {
 
   syncSandboxUi(ghostInfo) {
     const c = this.simConfig;
-    const modeLabel = c.isSandbox ? 'SANDBOX' : c.isFreeRoam ? 'FREE ROAM' : 'RANKED';
-    const modeClass = c.isSandbox ? 'is-sandbox' : c.isFreeRoam ? 'is-freeroam' : 'is-ranked';
+    const isRace = c.mode === 'race';
+    const modeLabel = c.isSandbox ? 'SANDBOX' : c.isFreeRoam ? 'FREE ROAM' : isRace ? 'RACE' : 'RANKED';
+    const modeClass = c.isSandbox ? 'is-sandbox' : c.isFreeRoam ? 'is-freeroam' : isRace ? 'is-race' : 'is-ranked';
 
     this.el.modeBadge.textContent = modeLabel;
     this.el.modeBadge.className = `hud-badge ${modeClass}`;
+    this.el.racePosBadge?.classList.toggle('is-hidden', !isRace);
     this.el.graceBadge.style.display = c.isSandbox && c.practiceGrace ? 'inline-flex' : 'none';
     this.el.btnSandbox.classList.toggle('is-active', c.isSandbox);
     this.el.pauseModeSelect.value = c.mode;
 
-    const isRanked = c.mode === 'ranked';
-    this.el.sbxRankedGuard?.classList.toggle('is-hidden', !isRanked);
-    this.el.sbxEnterBtn.classList.toggle('is-hidden', isRanked);
+    const isCompetitive = c.mode === 'ranked' || c.mode === 'race';
+    this.el.sbxRankedGuard?.classList.toggle('is-hidden', !isCompetitive);
+    this.el.sbxEnterBtn.classList.toggle('is-hidden', isCompetitive);
     this.el.sbxEnterBtn.textContent = c.isSandbox ? 'Exit Sandbox' : 'Enter Sandbox';
 
     this.el.sbxInfOverdrive.checked = c.infiniteOverdrive;
@@ -654,17 +681,44 @@ export class HudController {
 
   showFinish(summary) {
     this.setPhotoMode(false);
-    this.el.finishTitle.textContent = summary.isSandbox
-      ? 'SANDBOX RUN'
-      : summary.isNewPB
-      ? 'NEW BEST'
-      : 'RUN COMPLETE';
+    const ord = ['1ST', '2ND', '3RD', '4TH'];
+    if (summary.isRace && summary.raceRank) {
+      const place = ord[(summary.raceRank || 1) - 1] || `${summary.raceRank}TH`;
+      this.el.finishTitle.textContent = summary.raceRank === 1 ? '1ST PLACE VICTORY!' : `${place} PLACE FINISH`;
+      this.el.finishSub.textContent = summary.isNewPB
+        ? `Seed ${summary.seed} · New Personal Best!`
+        : `Seed ${summary.seed} · ${summary.slingshots || 0} Slingshots · ${summary.overtakes || 0} Overtakes`;
+    } else {
+      this.el.finishTitle.textContent = summary.isSandbox
+        ? 'SANDBOX RUN'
+        : summary.isNewPB
+        ? 'NEW BEST'
+        : 'RUN COMPLETE';
 
-    this.el.finishSub.textContent = summary.isSandbox
-      ? 'Unranked Sandbox'
-      : summary.practiceGraceUsed
-      ? 'Unranked (Jump Grace)'
-      : `Seed ${summary.seed}`;
+      this.el.finishSub.textContent = summary.isSandbox
+        ? 'Unranked Sandbox'
+        : summary.practiceGraceUsed
+        ? 'Unranked (Jump Grace)'
+        : `Seed ${summary.seed}`;
+    }
+
+    if (this.el.finishStandings) {
+      if (summary.isRace && Array.isArray(summary.standings) && summary.standings.length > 0) {
+        this.el.finishStandings.classList.remove('is-hidden');
+        this.el.finishStandings.innerHTML = summary.standings
+          .map(
+            (s) => `
+            <div class="standing-row ${s.isPlayer ? 'is-player' : ''}">
+              <span><span class="standing-dot" style="background:${s.accentColor}"></span>#${s.rank} ${s.name}</span>
+              <span>${formatTimeMs(s.timeMs)}</span>
+            </div>`
+          )
+          .join('');
+      } else {
+        this.el.finishStandings.classList.add('is-hidden');
+        this.el.finishStandings.innerHTML = '';
+      }
+    }
 
     this.el.finishStats.innerHTML = `
       <div class="stat-tile"><div class="stat-tile-label">Time</div><div class="stat-tile-val">${formatTimeMs(summary.timeMs)}</div></div>
@@ -772,6 +826,35 @@ export class HudController {
       prev.cpStr = cpStr;
       this.el.cpValue.textContent = cpStr;
       this.el.cpValue.classList.toggle('is-hidden', !cpStr);
+    }
+
+    // Live Race Position Pill (P1/4 .. P4/4)
+    const racePosStr = t.isRace ? `P${t.raceRank || 1}/${t.totalRacers || 4}` : '';
+    if (prev.racePosStr !== racePosStr && this.el.racePosBadge) {
+      prev.racePosStr = racePosStr;
+      this.el.racePosBadge.textContent = racePosStr;
+      this.el.racePosBadge.classList.toggle('is-hidden', !racePosStr);
+    }
+
+    // Live Slipstream Draft Bar
+    const draftPct = Math.round((t.draftCharge || 0) * 100);
+    const showDraft = Boolean(t.isDrafting) || draftPct >= 8;
+    const draftKey = showDraft ? `${draftPct}:${t.draftTargetName || ''}` : 'off';
+    if (prev.draftKey !== draftKey && this.el.draftBarPill) {
+      prev.draftKey = draftKey;
+      this.el.draftBarPill.classList.toggle('is-hidden', !showDraft);
+      if (showDraft) {
+        const ready = draftPct >= 75;
+        this.el.draftBarPill.classList.toggle('is-ready', ready);
+        if (this.el.draftBarLabel) {
+          this.el.draftBarLabel.textContent = ready
+            ? `SLINGSHOT READY · ${t.draftTargetName || 'RIVAL'}`
+            : `SLIPSTREAM ${draftPct}% · ${t.draftTargetName || 'RIVAL'}`;
+        }
+        if (this.el.draftBarFill) {
+          this.el.draftBarFill.style.transform = `scaleX(${(draftPct / 100).toFixed(3)})`;
+        }
+      }
     }
 
     if (prev.cleanRating !== t.cleanRating) {

@@ -934,13 +934,32 @@ export class VoxelCityWorld {
       pR.position.set(4.6, ph * 0.5, 0);
       const barGeo = trackGeo(new THREE.BoxGeometry(9.8, 0.52, 0.55));
       const barMat = trackMat(
-        new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00e5ff, emissiveIntensity: 1.45 })
+        new THREE.MeshStandardMaterial({
+          color: idx === 0 ? 0x00e5ff : 0x475569,
+          emissive: idx === 0 ? 0x00e5ff : 0x334155,
+          emissiveIntensity: idx === 0 ? 1.75 : 0.45,
+        })
       );
       const bar = new THREE.Mesh(barGeo, barMat);
       bar.position.set(0, ph + 0.1, 0);
-      arch.add(pL, pR, bar);
+      // Skyward guide beam visible ONLY on the active next sequential checkpoint!
+      const beamGeo = trackGeo(new THREE.CylinderGeometry(0.45, 2.2, 68, 10, 1, true));
+      const beamMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0x00e5ff,
+          transparent: true,
+          opacity: 0.16,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.set(0, ph + 34, 0);
+      beam.visible = idx === 0;
+      arch.add(pL, pR, bar, beam);
       this.circuitGroup.add(arch);
-      this.checkpointMeshes.push({ idx, barMat });
+      this.checkpointMeshes.push({ idx, barMat, beam });
 
       for (const [side, ox] of [
         ['L', -4.6],
@@ -1001,14 +1020,29 @@ export class VoxelCityWorld {
       new THREE.MeshBasicMaterial({
         color: 0xffb703,
         transparent: true,
-        opacity: 0.24,
+        opacity: 0.14,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
     );
+    this._finishPortalMat = fPortalMat;
     const fPortal = new THREE.Mesh(fPortalGeo, fPortalMat);
     fPortal.position.set(0, 4.6, 0);
-    fGroup.add(fL, fR, fTop, fPortal);
+    const fBeamGeo = trackGeo(new THREE.CylinderGeometry(0.6, 3.2, 82, 12, 1, true));
+    const fBeamMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffb703,
+        transparent: true,
+        opacity: 0.2,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    this._finishBeam = new THREE.Mesh(fBeamGeo, fBeamMat);
+    this._finishBeam.position.set(0, fph + 41, 0);
+    this._finishBeam.visible = false;
+    fGroup.add(fL, fR, fTop, fPortal, this._finishBeam);
     this.circuitGroup.add(fGroup);
 
     for (const [side, ox] of [
@@ -1157,18 +1191,40 @@ export class VoxelCityWorld {
   }
 
   markCheckpointPassed(idx) {
-    const cp = this.checkpointMeshes.find((c) => c.idx === idx);
-    if (cp) {
-      cp.barMat.color.setHex(0x22c55e);
-      cp.barMat.emissive.setHex(0x22c55e);
+    const nextIdx = idx + 1;
+    for (const cp of this.checkpointMeshes) {
+      if (cp.idx <= idx) {
+        cp.barMat.color.setHex(0x22c55e);
+        cp.barMat.emissive.setHex(0x22c55e);
+        cp.barMat.emissiveIntensity = 1.35;
+        if (cp.beam) cp.beam.visible = false;
+      } else if (cp.idx === nextIdx) {
+        cp.barMat.color.setHex(0x00e5ff);
+        cp.barMat.emissive.setHex(0x00e5ff);
+        cp.barMat.emissiveIntensity = 1.9;
+        if (cp.beam) cp.beam.visible = true;
+      } else {
+        cp.barMat.color.setHex(0x475569);
+        cp.barMat.emissive.setHex(0x334155);
+        cp.barMat.emissiveIntensity = 0.45;
+        if (cp.beam) cp.beam.visible = false;
+      }
     }
+    const allCleared = nextIdx >= this.checkpoints.length;
+    if (this._finishPortalMat) this._finishPortalMat.opacity = allCleared ? 0.34 : 0.14;
+    if (this._finishBeam) this._finishBeam.visible = allCleared;
   }
 
   resetCheckpointVisuals() {
     for (const cp of this.checkpointMeshes) {
-      cp.barMat.color.setHex(0x00e5ff);
-      cp.barMat.emissive.setHex(0x00e5ff);
+      const isFirst = cp.idx === 0;
+      cp.barMat.color.setHex(isFirst ? 0x00e5ff : 0x475569);
+      cp.barMat.emissive.setHex(isFirst ? 0x00e5ff : 0x334155);
+      cp.barMat.emissiveIntensity = isFirst ? 1.75 : 0.45;
+      if (cp.beam) cp.beam.visible = isFirst;
     }
+    if (this._finishPortalMat) this._finishPortalMat.opacity = 0.14;
+    if (this._finishBeam) this._finishBeam.visible = false;
   }
 
   /**

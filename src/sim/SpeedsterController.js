@@ -1474,7 +1474,21 @@ export class SpeedsterController {
       } else if (t.type === 'checkpoint') {
         if (this.config.isFreeRoam || this.config.isSandbox) continue;
         const idx = t.data.index ?? 0;
-        if (!this._passedCheckpoints.has(idx)) {
+        const expectedIdx = this._passedCheckpoints.size;
+        if (idx > expectedIdx) {
+          const skipKey = `cp_skip_${idx}`;
+          if (!this._triggerCooldowns.has(skipKey)) {
+            this._triggerCooldowns.set(skipKey, 1.8);
+            this.eventBus.emit('trigger:checkpointOutOfOrder', {
+              attempted: idx,
+              expected: expectedIdx,
+              total: t.data.total ?? 1,
+              pos: { x: t.x, y: t.y, z: t.z },
+            });
+          }
+          continue;
+        }
+        if (idx === expectedIdx && !this._passedCheckpoints.has(idx)) {
           this._passedCheckpoints.add(idx);
           this.lastCheckpoint = {
             x: t.x,
