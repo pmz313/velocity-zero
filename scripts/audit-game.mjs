@@ -462,33 +462,29 @@ let totalPropsTested = 0;
     assert.ok(Math.abs(ctrlE.cameraYaw - (1.25 - Math.PI)) < 1e-6, 'recenterCamera must align behind runner yaw');
     assert.ok(Math.abs(ctrlE.cameraPitch - 0.22) < 1e-6, 'recenterCamera must reset pitch to 0.22');
 
-    // E6. Responsive mid-air turning ("feels like flying") both without boost and with boost
+    // E6. Ballistic jump physics: preserve launch direction and momentum mid-air (no mid-air steering!)
     for (const boostHeld of [false, true]) {
       ctrlE.teleportTo({ x: 23, y: 110, z: 0, yaw: Math.PI }, true);
       ctrlE.cameraYaw = 0;
       ctrlE.isGrounded = false;
+      const launchSpeed = boostHeld ? 68 : 40;
       ctrlE.vel.x = 0;
-      ctrlE.vel.y = 6;
-      ctrlE.vel.z = boostHeld ? -68 : -40;
-      let peakAirBank = 0;
-      for (let i = 0; i < 16; i++) {
+      ctrlE.vel.y = 8;
+      ctrlE.vel.z = -launchSpeed;
+      for (let i = 0; i < 18; i++) {
+        // Hold hard right/diagonal mid-air — runner MUST keep original northward trajectory & speed!
         ctrlE.step(DT, { ...IDLE, moveX: 0.707, moveY: 0.707, boostHeld });
-        peakAirBank = Math.max(peakAirBank, Math.abs(ctrlE.bankAngle));
       }
-      assert.equal(ctrlE.isGrounded, false, `Runner should remain airborne during mid-air turn test (boost=${boostHeld})`);
-      const airHeadingDeg = (Math.atan2(ctrlE.vel.x, -ctrlE.vel.z) * 180) / Math.PI;
+      assert.equal(ctrlE.isGrounded, false, `Runner should remain airborne during ballistic jump test (boost=${boostHeld})`);
+      const driftDeg = Math.abs((Math.atan2(ctrlE.vel.x, -ctrlE.vel.z) * 180) / Math.PI);
       const airSpeed = Math.hypot(ctrlE.vel.x, ctrlE.vel.z);
       assert.ok(
-        airHeadingDeg >= 72,
-        `Mid-air turning MUST smoothly carve >= 72° while airborne (boost=${boostHeld}, got ${airHeadingDeg.toFixed(1)}°)`
+        driftDeg < 0.5,
+        `Mid-air jump MUST keep launch direction without curving (boost=${boostHeld}, drifted ${driftDeg.toFixed(2)}°)`
       );
       assert.ok(
-        airSpeed >= (boostHeld ? 66 : 38),
-        `Mid-air turning MUST preserve horizontal momentum (boost=${boostHeld}, got ${airSpeed.toFixed(1)} m/s)`
-      );
-      assert.ok(
-        peakAirBank >= 0.4,
-        `Mid-air turning MUST bank expressively like flight (boost=${boostHeld}, peakBank=${peakAirBank.toFixed(2)})`
+        airSpeed >= launchSpeed * 0.96,
+        `Mid-air jump MUST preserve launch momentum (boost=${boostHeld}, got ${airSpeed.toFixed(1)} / ${launchSpeed} m/s)`
       );
     }
 
@@ -496,7 +492,7 @@ let totalPropsTested = 0;
   }
 
   console.log(
-    `AUDIT PASSED [v5.0 GRAND METROPOLIS]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Stop->Sink->Nearby Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Ground & Mid-Air Flight Turns (heading=${headingAfterTurn.toFixed(2)} rad), 78m Suspension Pylon Climb (${pylonPeakY.toFixed(1)}m), Ranked Anti-Skip + Directional Spawners + Wall Ceiling Guard verified, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
+    `AUDIT PASSED [v5.0 GRAND METROPOLIS]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Stop->Sink->Nearby Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Ground Turns & Ballistic Momentum-Locked Jumps (heading=${headingAfterTurn.toFixed(2)} rad), 78m Suspension Pylon Climb (${pylonPeakY.toFixed(1)}m), Ranked Anti-Skip + Directional Spawners + Wall Ceiling Guard verified, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
   );
 
   disposeRig(rig);
