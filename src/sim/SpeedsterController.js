@@ -63,14 +63,36 @@ export class SpeedsterController {
     this.activeWaterZone = null;
     this.lastDrySafePos = { x: 0, y: 0.6, z: 10, yaw: Math.PI };
 
-    // Lateral wall-run & true 90° vertical wall-climbing state
+    // Lateral wall-run, wall-slide & true 90° vertical wall-climbing state
     this.isWallRunning = false;
     this.isWallClimbing = false;
+    this.isWallSliding = false;
     this.wallNormal = null;
     this.wallBox = null;
     this.wallClimbSpeed = 0;
     this.wallStrafeSpeed = 0;
     this._wallCooldown = 0;
+
+    // Electric Rail & Suspension-Cable Grinding state
+    this.isGrinding = false;
+    this.activeRail = null;
+    this.railDist = 0;
+    this.railDir = 1;
+    this.railSpeed = 0;
+    this._railCooldown = 0;
+    this._railBonusTimer = 0;
+
+    // Speed Vault / Ledge Mantle & Pre-Land Jump Buffer (ZERO coyote time!)
+    this._vaultCooldown = 0;
+    this._vaultAnimTimer = 0;
+    this._jumpBufferTimer = 0;
+
+    // Speedster Pack: Kinetic Focus (Slow-Mo) & Phase Dash / Blink Burst
+    this.isFocusing = false;
+    this.focusFactor = 0;
+    this.phaseTimer = 0;
+    this.dashCooldown = 0;
+    this.airDashAvailable = true;
 
     this.speed = 0;
     this.horizontalSpeed = 0;
@@ -83,8 +105,14 @@ export class SpeedsterController {
     this.landingSquash = 0;
     this.hitStopTimer = 0;
     this.cameraDip = 0;
+
+    // Flow Score & Combo Multiplier Perks
     this.comboCount = 0;
     this.comboTimer = 0;
+    this.flowScore = 0;
+    this.pendingFlowScore = 0;
+    this.bestFlowChain = 0;
+    this.lastTrickLabel = '';
 
     // Grounding & strict zero-coyote-time diagnostics
     this.airTime = 0;
@@ -122,6 +150,10 @@ export class SpeedsterController {
     this.overdrive = 100;
     this.comboCount = 0;
     this.comboTimer = 0;
+    this.flowScore = 0;
+    this.pendingFlowScore = 0;
+    this.bestFlowChain = 0;
+    this.lastTrickLabel = '';
     this.tickCount = 0;
     this.teleportTo(this.spawnPoint, true);
   }
@@ -150,11 +182,27 @@ export class SpeedsterController {
     this.activeWaterZone = null;
     this.isWallRunning = false;
     this.isWallClimbing = false;
+    this.isWallSliding = false;
     this.wallNormal = null;
     this.wallBox = null;
     this.wallClimbSpeed = 0;
     this.wallStrafeSpeed = 0;
     this._wallCooldown = 0;
+    this.isGrinding = false;
+    this.activeRail = null;
+    this.railDist = 0;
+    this.railDir = 1;
+    this.railSpeed = 0;
+    this._railCooldown = 0;
+    this._railBonusTimer = 0;
+    this._vaultCooldown = 0;
+    this._vaultAnimTimer = 0;
+    this._jumpBufferTimer = 0;
+    this.isFocusing = false;
+    this.focusFactor = 0;
+    this.phaseTimer = 0;
+    this.dashCooldown = 0;
+    this.airDashAvailable = true;
     this.airTime = 0;
     this.landingSquash = 0;
     this.hitStopTimer = 0;
@@ -169,10 +217,69 @@ export class SpeedsterController {
     this.overdrive = Math.min(100, Math.max(0, this.overdrive + amount));
   }
 
-  bumpCombo(label) {
+  getFlowPerks() {
+    if (this.comboCount >= 10) {
+      return { regenMul: 1.35, speedBonus: 10, drainMul: 0.75, tierName: 'OVERFLOW' };
+    }
+    if (this.comboCount >= 6) {
+      return { regenMul: 1.25, speedBonus: 6, drainMul: 0.88, tierName: 'SURGE' };
+    }
+    if (this.comboCount >= 3) {
+      return { regenMul: 1.2, speedBonus: 0, drainMul: 1.0, tierName: 'SYNC' };
+    }
+    return { regenMul: 1.0, speedBonus: 0, drainMul: 1.0, tierName: '' };
+  }
+
+  getEffectiveTimeScale(baseTimeScale = this.config.timeScale) {
+    const focusMul = 1 - this.focusFactor * 0.68; // smoothly slows world down to 0.32x during Kinetic Focus
+    return Math.max(0.15, (baseTimeScale || 1.0) * focusMul);
+  }
+
+  updateFocusRealtime(realDt, focusHeld) {
+    const wantsFocus = Boolean(focusHeld) && !this.isSinking && (this.config.infiniteOverdrive || this.overdrive > 3.5);
+    this.isFocusing = wantsFocus;
+    const target = wantsFocus ? 1 : 0;
+    this.focusFactor += (target - this.focusFactor) * Math.min(1, 14 * realDt);
+    if (this.focusFactor < 0.005) this.focusFactor = 0;
+    if (wantsFocus && !this.config.infiniteOverdrive) {
+      const perks = this.getFlowPerks();
+      this.overdrive = Math.max(0, this.overdrive - 22 * perks.drainMul * realDt);
+      if (this.overdrive <= 1.0) this.isFocusing = false;
+    }
+    return this.getEffectiveTimeScale();
+  }
+
+  bumpCombo(label, basePoints = 100) {
     this.comboCount++;
     this.comboTimer = 4.8;
-    this.eventBus.emit('player:combo', { count: this.comboCount, label });
+    const mult = 1 + (this.comboCount - 1) * 0.25;
+    const gained = Math.round(basePoints * mult);
+    this.pendingFlowScore += gained;
+    this.lastTrickLabel = label;
+    this.eventBus.emit('player:combo', {
+      count: this.comboCount,
+      label,
+      gained,
+      pendingFlowScore: this.pendingFlowScore,
+      flowScore: this.flowScore,
+      perkTier: this.getFlowPerks().tierName,
+    });
+  }
+
+  bankFlowScore() {
+    if (this.pendingFlowScore <= 0) return 0;
+    const banked = this.pendingFlowScore;
+    this.flowScore += banked;
+    if (banked > this.bestFlowChain) this.bestFlowChain = banked;
+    this.pendingFlowScore = 0;
+    this.comboCount = 0;
+    this.comboTimer = 0;
+    this.eventBus.emit('player:flowBanked', {
+      banked,
+      totalFlowScore: this.flowScore,
+      bestFlowChain: this.bestFlowChain,
+    });
+    return banked;
   }
 
   getActiveHeight() {
@@ -381,6 +488,184 @@ export class SpeedsterController {
     return true;
   }
 
+  /**
+   * Dedicated Electric Rail & Suspension-Cable Grinding tick.
+   * Rides arc-length curves smoothly, accelerates downhill, recharges Overdrive,
+   * and launches with full tangent velocity on Jump or rail end!
+   */
+  _stepRailGrind(dt, input) {
+    const rail = this.activeRail;
+    if (!rail) {
+      this.isGrinding = false;
+      return false;
+    }
+
+    this.airDashAvailable = true;
+    const perks = this.getFlowPerks();
+
+    // Sample current position & tangent along the rail/cable
+    const cur = this.physics.sampleRailAtDistance(rail, this.railDist);
+    const dirX = cur.tx * this.railDir;
+    const dirY = cur.ty * this.railDir;
+    const dirZ = cur.tz * this.railDir;
+
+    // Jump off rail -> crisp RAIL LAUNCH!
+    if (input.jumpJustPressed) {
+      const launchSpd = Math.max(32, this.railSpeed + 8);
+      this.vel.x = dirX * launchSpd;
+      this.vel.z = dirZ * launchSpd;
+      this.vel.y = Math.max(18.5, dirY * launchSpd + 14.5);
+      this.isGrinding = false;
+      this.activeRail = null;
+      this._railCooldown = 0.3;
+      this.landingSquash = -0.26;
+      this.lastJumpAttempt = {
+        allowed: true,
+        groundedAtTick: true,
+        airTimeMs: 0,
+        practiceGraceUsed: false,
+        tick: this.tickCount,
+      };
+      this.bumpCombo('RAIL LAUNCH', 200);
+      this.eventBus.emit('player:railEnd', { pos: { ...this.pos }, jumped: true });
+      this.eventBus.emit('player:jump', {
+        pos: { ...this.pos },
+        speed: launchSpd,
+        wallJump: false,
+        slideJump: false,
+        railJump: true,
+        practiceGrace: false,
+      });
+      return true;
+    }
+
+    // Phase Dash directly off rail -> explosive electric launch!
+    if (input.dashJustPressed && this._tryPhaseDash(input, dirX, dirZ, 1)) {
+      this.isGrinding = false;
+      this.activeRail = null;
+      this._railCooldown = 0.34;
+      this.eventBus.emit('player:railEnd', { pos: { ...this.pos }, jumped: false });
+      return true;
+    }
+
+    // Slope gravity + Speedster rail acceleration!
+    const maxRailSpd = (this.isBoosting ? 86 : 52) + perks.speedBonus;
+    const accel = this.isBoosting ? 72 : 24;
+    if (this.railSpeed < maxRailSpd) {
+      this.railSpeed = Math.min(maxRailSpd, this.railSpeed + accel * dt);
+    } else {
+      this.railSpeed = Math.max(maxRailSpd, this.railSpeed * (1 - 0.35 * dt));
+    }
+    // Downhill slope (dirY < 0) boosts speed dramatically — exhilarating on the 78m suspension bridge cables!
+    this.railSpeed = Math.max(26, Math.min(108, this.railSpeed - dirY * 26 * dt));
+
+    // Rapid Overdrive recharge while grinding electric rails
+    this.addOverdrive(26 * perks.regenMul * dt);
+
+    // Advance along rail arc-length
+    this.railDist += this.railDir * this.railSpeed * dt;
+    const reachedEnd = this.railDist <= 0 || this.railDist >= rail.totalLength;
+    const sample = this.physics.sampleRailAtDistance(rail, this.railDist);
+
+    this.pos.x = sample.x;
+    this.pos.y = sample.y;
+    this.pos.z = sample.z;
+
+    const fx = sample.tx * this.railDir;
+    const fy = sample.ty * this.railDir;
+    const fz = sample.tz * this.railDir;
+    this.vel.x = fx * this.railSpeed;
+    this.vel.y = fy * this.railSpeed;
+    this.vel.z = fz * this.railSpeed;
+    this.horizontalSpeed = Math.hypot(this.vel.x, this.vel.z);
+    this.speed = this.railSpeed;
+    if (this.speed > this.maxSpeedReached) this.maxSpeedReached = this.speed;
+
+    if (this.horizontalSpeed > 0.5) {
+      this.yaw = Math.atan2(this.vel.x, this.vel.z);
+      if (this.config.autoFollowCamera && this._manualOrbitCooldown <= 0) {
+        const desiredCamYaw = Math.atan2(-this.vel.x, -this.vel.z);
+        let camDiff = desiredCamYaw - this.cameraYaw;
+        while (camDiff > Math.PI) camDiff -= Math.PI * 2;
+        while (camDiff < -Math.PI) camDiff += Math.PI * 2;
+        this.cameraYaw += camDiff * Math.min(1, 8 * dt);
+      }
+    }
+    this.bankAngle = Math.max(-0.35, Math.min(0.35, -input.moveX * 0.32));
+
+    this._railBonusTimer += dt;
+    if (this._railBonusTimer >= 1.35) {
+      this._railBonusTimer = 0;
+      this.bumpCombo('RAIL GRIND', 110);
+    }
+
+    if (reachedEnd) {
+      this.vel.y = Math.max(7.5, fy * this.railSpeed + 4.0);
+      this.isGrinding = false;
+      this.activeRail = null;
+      this._railCooldown = 0.28;
+      this.eventBus.emit('player:railEnd', { pos: { ...this.pos }, jumped: false });
+    }
+
+    this._updateTier();
+    this._processTriggers();
+    return true;
+  }
+
+  /**
+   * Speedster Phase Dash / Blink Burst:
+   * Spends Overdrive for an instant high-velocity forward surge + 0.25s phase window
+   * that shatters ANY Tier 1–3 destructible prop/glass/pylon regardless of prior speed.
+   */
+  _tryPhaseDash(input, wishX, wishZ, wishMag) {
+    if (this.dashCooldown > 0) return false;
+    const perks = this.getFlowPerks();
+    const cost = this.config.infiniteOverdrive ? 0 : Math.round(25 * perks.drainMul);
+    if (!this.config.infiniteOverdrive && this.overdrive < cost) return false;
+
+    const onSurface = this.isGrounded || this.isGrinding || this.isWallRunning || this.isWallClimbing || this.isWallSliding;
+    if (!onSurface && !this.airDashAvailable) return false;
+
+    if (!onSurface) {
+      this.airDashAvailable = false;
+    }
+
+    // Grounded/surface dash uses input direction (if pressed) or facing yaw;
+    // Airborne dash strictly surges along facing yaw to preserve ballistic jump feel!
+    let dx = Math.sin(this.yaw);
+    let dz = Math.cos(this.yaw);
+    if (onSurface && wishMag > 0.15) {
+      dx = wishX;
+      dz = wishZ;
+    }
+
+    const curHoriz = Math.hypot(this.vel.x, this.vel.z);
+    const dashSpeed = Math.min(108, Math.max(64 + perks.speedBonus, curHoriz + 28));
+    this.vel.x = dx * dashSpeed;
+    this.vel.z = dz * dashSpeed;
+    if (!this.isGrounded) {
+      this.vel.y = Math.max(this.vel.y, 4.5);
+    }
+    this.yaw = Math.atan2(dx, dz);
+    this.isWallClimbing = false;
+    this.isWallRunning = false;
+    this.isWallSliding = false;
+    this.wallNormal = null;
+    this.wallBox = null;
+    this.overdrive = Math.max(0, this.overdrive - cost);
+    this.phaseTimer = 0.26;
+    this.dashCooldown = 0.72;
+    this.landingSquash = -0.24;
+    this.bumpCombo('PHASE DASH', 180);
+    this.eventBus.emit('player:phaseDash', {
+      pos: { ...this.pos },
+      dir: { x: dx, z: dz },
+      speed: dashSpeed,
+      airborne: !onSurface,
+    });
+    return true;
+  }
+
   _updateTier() {
     const prevTier = this.tier;
     if (this.speed >= 86) {
@@ -408,12 +693,19 @@ export class SpeedsterController {
       this._manualOrbitCooldown = Math.max(0, this._manualOrbitCooldown - dt);
     }
 
-    if (this._wallCooldown > 0) {
-      this._wallCooldown = Math.max(0, this._wallCooldown - dt);
-    }
+    if (this._wallCooldown > 0) this._wallCooldown = Math.max(0, this._wallCooldown - dt);
+    if (this._railCooldown > 0) this._railCooldown = Math.max(0, this._railCooldown - dt);
+    if (this._vaultCooldown > 0) this._vaultCooldown = Math.max(0, this._vaultCooldown - dt);
+    if (this._vaultAnimTimer > 0) this._vaultAnimTimer = Math.max(0, this._vaultAnimTimer - dt);
+    if (this.phaseTimer > 0) this.phaseTimer = Math.max(0, this.phaseTimer - dt);
+    if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    if (this._jumpBufferTimer > 0) this._jumpBufferTimer = Math.max(0, this._jumpBufferTimer - dt);
+
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
-      if (this.comboTimer <= 0) this.comboCount = 0;
+      if (this.comboTimer <= 0) {
+        this.bankFlowScore();
+      }
     }
 
     if (this.hitStopTimer > 0) {
@@ -426,18 +718,26 @@ export class SpeedsterController {
       else this._triggerCooldowns.set(id, rem - dt);
     }
 
-    // 1. Overdrive Boost energy (generous recharge for high-speed metropolis cruising)
+    // 1. Overdrive Boost energy (with Flow Combo regeneration & drain perks!)
+    const flowPerks = this.getFlowPerks();
     const canBoost = this.config.infiniteOverdrive || this.overdrive > 1.0;
     this.isBoosting = Boolean(input.boostHeld && canBoost);
     if (this.isBoosting && !this.config.infiniteOverdrive) {
-      this.overdrive = Math.max(0, this.overdrive - 15 * dt);
-    } else if (!this.isBoosting) {
-      const regen = this.isGrounded || this.isWallClimbing ? 15 : 8;
-      this.overdrive = Math.min(100, this.overdrive + regen * dt);
+      this.overdrive = Math.max(0, this.overdrive - 15 * flowPerks.drainMul * dt);
+    } else if (!this.isBoosting && !this.isFocusing) {
+      const baseRegen = this.isGrounded || this.isWallClimbing || this.isGrinding ? 15 : 8;
+      this.overdrive = Math.min(100, this.overdrive + baseRegen * flowPerks.regenMul * dt);
     }
 
-    // 2. If currently running vertically up a 90° wall, run dedicated vertical surface solver!
+    // 2. If currently grinding an electric rail or suspension bridge cable, run dedicated rail solver!
+    if (this.isGrinding) {
+      this._stepRailGrind(dt, input);
+      return;
+    }
+
+    // 2a. If currently running vertically up a 90° wall, run dedicated vertical surface solver!
     if (this.isWallClimbing) {
+      this.airDashAvailable = true;
       this._stepWallClimb(dt, input);
       return;
     }
@@ -513,9 +813,14 @@ export class SpeedsterController {
       wishZ /= wishMag;
     }
 
-    // 5. SUPER-FAST SPEEDSTER ACCELERATION & RAZOR-SHARP ANGULAR TURNING
-    const baseMax = this.isBoosting ? 80 : 45;
+    // 5. SUPER-FAST SPEEDSTER ACCELERATION & RAZOR-SHARP ANGULAR TURNING (plus Flow Combo speed perk!)
+    const baseMax = (this.isBoosting ? 80 : 45) + flowPerks.speedBonus;
     const maxSpeed = this.isSliding ? baseMax * 1.12 : baseMax;
+    // 5a. Phase Dash / Blink Burst trigger (BEFORE reading curHoriz so ground accel preserves the surge!)
+    if (input.dashJustPressed) {
+      this._tryPhaseDash(input, wishX, wishZ, wishMag);
+    }
+
     const curHoriz = Math.hypot(this.vel.x, this.vel.z);
 
     if (wishMag > 0.05) {
@@ -595,7 +900,7 @@ export class SpeedsterController {
         const s = hardCap / newHoriz;
         this.vel.x *= s;
         this.vel.z *= s;
-      } else if (newHoriz > maxSpeed) {
+      } else if (newHoriz > maxSpeed && this.phaseTimer <= 0) {
         const bleed = Math.max(0, 1 - (this.isGrounded ? 1.8 : 0.12 * this.config.airDragScale) * dt);
         const clamped = Math.max(maxSpeed, newHoriz * bleed);
         const s = clamped / newHoriz;
@@ -662,6 +967,55 @@ export class SpeedsterController {
       this.bankAngle *= Math.max(0, 1 - 14 * dt);
     }
 
+    // 5b. PARKOUR PACK: SPEED VAULT (waist-high obstacles) & LEDGE MANTLE (rooftop edge catch)!
+    if (this._vaultCooldown <= 0 && !this.isSliding && wishMag > 0.15) {
+      const moveDirX = horizSpd > 2 ? this.vel.x / horizSpd : wishX;
+      const moveDirZ = horizSpd > 2 ? this.vel.z / horizSpd : wishZ;
+      const probeDist = Math.min(1.5, Math.max(0.85, horizSpd * dt + 0.5));
+
+      if (!this.isGrounded && this.vel.y <= 9.5 && horizSpd >= 6 && input.moveY > 0.25) {
+        const ledge = this.physics.findVaultOrMantleLedge(this.pos, moveDirX, moveDirZ, this.radius, 0.65, 2.05, probeDist);
+        if (ledge) {
+          const carrySpd = Math.max(16, horizSpd * 0.88);
+          this.pos.x = ledge.landX;
+          this.pos.y = ledge.topY + 0.05;
+          this.pos.z = ledge.landZ;
+          this.vel.x = -ledge.normal.x * carrySpd;
+          this.vel.z = -ledge.normal.z * carrySpd;
+          this.vel.y = 4.2;
+          this.isGrounded = false;
+          this.isWallRunning = false;
+          this.isWallSliding = false;
+          this.airDashAvailable = true;
+          this._vaultCooldown = 0.32;
+          this._vaultAnimTimer = 0.26;
+          this.landingSquash = -0.22;
+          this.addOverdrive(12);
+          this.bumpCombo('LEDGE MANTLE', 150);
+          this.eventBus.emit('player:mantle', { pos: { ...this.pos }, topY: ledge.topY });
+        }
+      } else if (this.isGrounded && horizSpd >= 11 && input.moveY > 0.35) {
+        const obs = this.physics.findVaultOrMantleLedge(this.pos, moveDirX, moveDirZ, this.radius, 0.68, 1.55, probeDist);
+        if (obs && obs.depthAlongDir <= 5.5) {
+          const vaultSpd = Math.min(maxSpeed, Math.max(horizSpd + 4.5, 22));
+          this.pos.x = obs.landX;
+          this.pos.y = obs.topY + 0.08;
+          this.pos.z = obs.landZ;
+          this.vel.x = moveDirX * vaultSpd;
+          this.vel.z = moveDirZ * vaultSpd;
+          this.vel.y = 8.4;
+          this.isGrounded = false;
+          this.airDashAvailable = true;
+          this._vaultCooldown = 0.34;
+          this._vaultAnimTimer = 0.28;
+          this.landingSquash = -0.24;
+          this.addOverdrive(8);
+          this.bumpCombo('SPEED VAULT', 120);
+          this.eventBus.emit('player:vault', { pos: { ...this.pos }, topY: obs.topY });
+        }
+      }
+    }
+
     // 6. CHECK FOR 90° VERTICAL WALL-CLIMB ENGAGEMENT BEFORE SOLID BLOCK!
     if (
       this._wallCooldown <= 0 &&
@@ -674,8 +1028,10 @@ export class SpeedsterController {
       if (wallHit && this.pos.y < wallHit.topY - 0.6) {
         this.isWallClimbing = true;
         this.isWallRunning = false;
+        this.isWallSliding = false;
         this.isGrounded = false;
         this.isOnWater = false;
+        this.airDashAvailable = true;
         this.wallNormal = wallHit.normal;
         this.wallBox = wallHit.box;
         const tangX = wallHit.normal.z;
@@ -684,7 +1040,7 @@ export class SpeedsterController {
         const intoWall = Math.max(0, -(this.vel.x * wallHit.normal.x + this.vel.z * wallHit.normal.z));
         this.wallClimbSpeed = Math.max(26, Math.min(86, Math.max(intoWall, horizSpd) + (this.isBoosting ? 8 : 2)));
         this.wallStrafeSpeed = Math.abs(input.moveX) > 0.1 ? alongWall * 0.75 : alongWall * 0.2;
-        this.bumpCombo('90° WALL-CLIMB');
+        this.bumpCombo('90° WALL-CLIMB', 140);
         this.eventBus.emit('player:wallClimbStart', { pos: { ...this.pos }, normal: wallHit.normal });
         this._stepWallClimb(dt, input);
         return;
@@ -699,6 +1055,7 @@ export class SpeedsterController {
       this.isOnWater = false;
       this.groundHit = preGround;
       this.airTime = 0;
+      this.airDashAvailable = true;
       this.groundedTicks++;
     } else if (
       this.vel.y <= 0.15 &&
@@ -716,6 +1073,7 @@ export class SpeedsterController {
         id: preWater.id,
       };
       this.airTime = 0;
+      this.airDashAvailable = true;
       this.groundedTicks++;
     } else if (this.vel.y > 0.15) {
       this.isGrounded = false;
@@ -723,69 +1081,114 @@ export class SpeedsterController {
       this.groundHit = preGround;
     }
 
-    // 8. JUMP CHECK — STRICT isGrounded === true ON ACTIVE TICK (ZERO COYOTE TIME)
+    // 8. JUMP CHECK — STRICT isGrounded === true ON ACTIVE TICK (ZERO COYOTE TIME!)
+    // Pre-land jump buffer (~90ms) ONLY fires when isGrounded === true after landing — NEVER mid-air!
+    const executeJump = ({ wallJumpAllowed = false, wallSlideJump = false, practiceGraceUsed = false, buffered = false }) => {
+      if (practiceGraceUsed) {
+        this.practiceGraceUsedInRun = true;
+      }
+      const slideJumpBonus = this.isSliding && this.isGrounded ? 10.5 : 0;
+      const jumpVel = this.isBoosting ? 19.5 : 16.5;
+      this.vel.y = wallSlideJump ? 18.0 : jumpVel;
+      if (slideJumpBonus > 0) {
+        this.vel.x += Math.sin(this.yaw) * slideJumpBonus;
+        this.vel.z += Math.cos(this.yaw) * slideJumpBonus;
+        this.isSliding = false;
+        this.bumpCombo('SLIDE LAUNCH', 140);
+      }
+      if ((wallJumpAllowed || wallSlideJump) && !this.isGrounded && this.wallNormal) {
+        const kickOut = wallSlideJump ? 22.0 : 18.5;
+        this.vel.x += this.wallNormal.x * kickOut;
+        this.vel.z += this.wallNormal.z * kickOut;
+        this.isWallRunning = false;
+        this.isWallSliding = false;
+        this._wallCooldown = 0.22;
+        this.bumpCombo(wallSlideJump ? 'WALL-SLIDE KICK' : 'WALL-KICK', 140);
+      }
+      this.isGrounded = false;
+      this.isOnWater = false;
+      this.groundedTicks = 0;
+      this._jumpBufferTimer = 0;
+      this.landingSquash = -0.26;
+      this.eventBus.emit('player:jump', {
+        pos: { ...this.pos },
+        speed: Math.hypot(this.vel.x, this.vel.z),
+        wallJump: (wallJumpAllowed || wallSlideJump) && !this.wasGrounded,
+        slideJump: slideJumpBonus > 0,
+        buffered,
+        practiceGrace: practiceGraceUsed,
+      });
+    };
+
     if (input.jumpJustPressed) {
       const practiceGraceAllowed =
         this.config.isSandbox && this.config.practiceGrace && this.airTime > 0 && this.airTime <= 0.12;
       const wallJumpAllowed = this.isWallRunning && this.wallNormal !== null;
-      const canJump = this.isGrounded || wallJumpAllowed || practiceGraceAllowed;
+      const wallSlideJump = this.isWallSliding && this.wallNormal !== null;
+      const canJump = this.isGrounded || wallJumpAllowed || wallSlideJump || practiceGraceAllowed;
 
       this.lastJumpAttempt = {
         allowed: canJump,
         groundedAtTick: this.isGrounded,
         airTimeMs: Math.round(this.airTime * 1000),
-        practiceGraceUsed: !this.isGrounded && !wallJumpAllowed && practiceGraceAllowed,
+        practiceGraceUsed: !this.isGrounded && !wallJumpAllowed && !wallSlideJump && practiceGraceAllowed,
         tick: this.tickCount,
       };
 
       if (canJump) {
-        if (this.lastJumpAttempt.practiceGraceUsed) {
-          this.practiceGraceUsedInRun = true;
-        }
-        const slideJumpBonus = this.isSliding && this.isGrounded ? 10.5 : 0;
-        const jumpVel = this.isBoosting ? 19.5 : 16.5;
-        this.vel.y = jumpVel;
-        if (slideJumpBonus > 0) {
-          this.vel.x += Math.sin(this.yaw) * slideJumpBonus;
-          this.vel.z += Math.cos(this.yaw) * slideJumpBonus;
-          this.isSliding = false;
-          this.bumpCombo('SLIDE LAUNCH');
-        }
-        if (wallJumpAllowed && !this.isGrounded) {
-          this.vel.x += this.wallNormal.x * 18.0;
-          this.vel.z += this.wallNormal.z * 18.0;
-          this.isWallRunning = false;
-          this._wallCooldown = 0.22;
-          this.bumpCombo('WALL-KICK');
-        }
-        this.isGrounded = false;
-        this.isOnWater = false;
-        this.groundedTicks = 0;
-        this.landingSquash = -0.26;
-        this.eventBus.emit('player:jump', {
-          pos: { ...this.pos },
-          speed: horizSpd,
-          wallJump: wallJumpAllowed && !this.wasGrounded,
-          slideJump: slideJumpBonus > 0,
-          practiceGrace: this.lastJumpAttempt.practiceGraceUsed,
+        executeJump({
+          wallJumpAllowed,
+          wallSlideJump,
+          practiceGraceUsed: this.lastJumpAttempt.practiceGraceUsed,
+          buffered: false,
         });
       } else {
+        // Arm a 90ms pre-land buffer ONLY when actively descending (vel.y < -2.0).
+        // Still emits jumpMissed immediately and NEVER grants coyote time!
+        if (this.vel.y < -2.0) {
+          this._jumpBufferTimer = 0.09;
+        }
         this.eventBus.emit('player:jumpMissed', {
           airTimeMs: this.lastJumpAttempt.airTimeMs,
         });
       }
+    } else if (this._jumpBufferTimer > 0 && this.isGrounded) {
+      // Buffered pre-land jump triggers on exact frame 1 of real ground contact!
+      this.lastJumpAttempt = {
+        allowed: true,
+        groundedAtTick: true,
+        airTimeMs: 0,
+        practiceGraceUsed: false,
+        tick: this.tickCount,
+      };
+      executeJump({ buffered: true });
     }
 
     if (!this.isGrounded && !input.jumpHeld && this.vel.y > 6.5) {
       this.vel.y *= Math.max(0.76, 1 - 6.5 * dt);
     }
 
-    // 9. Gravity & Lateral Wall-Run lift
+    // 9. Gravity, Lateral Wall-Run Lift & Surge, and Wall-Slide Braking
     const baseGravity = 36.0 * this.config.gravityScale;
     let gravity = baseGravity;
-    if (this.isWallRunning && this.vel.y < 0) {
-      gravity = baseGravity * 0.2;
-      this.vel.y = Math.max(this.vel.y, -2.0);
+    if (this.isWallRunning) {
+      // Wall-run momentum surge + Overdrive trickle!
+      const wrSpd = Math.hypot(this.vel.x, this.vel.z);
+      if (wrSpd > 2 && wrSpd < maxSpeed) {
+        const boosted = Math.min(maxSpeed, wrSpd + 10 * dt);
+        const s = boosted / wrSpd;
+        this.vel.x *= s;
+        this.vel.z *= s;
+      }
+      this.addOverdrive(12 * flowPerks.regenMul * dt);
+      if (this.vel.y < 0) {
+        gravity = baseGravity * 0.2;
+        this.vel.y = Math.max(this.vel.y, -2.0);
+      }
+    } else if (this.isWallSliding && this.vel.y < 0) {
+      // Controlled skyscraper descent with friction sparks!
+      gravity = baseGravity * 0.35;
+      this.vel.y = Math.max(this.vel.y, -11.5);
     }
     if (!this.isGrounded) {
       this.vel.y -= gravity * dt;
@@ -817,6 +1220,40 @@ export class SpeedsterController {
       }
     }
 
+    // 10b. PARKOUR PACK: Snap onto Electric Grind Rails & Suspension Bridge Cables when jumping/dropping onto them!
+    if (!this.isGrounded && this._railCooldown <= 0 && !this.isWallClimbing && this.vel.y <= 5.5) {
+      const railHit = this.physics.findGrindRail(this.pos, 0.85);
+      if (railHit) {
+        const vx = this.vel.x;
+        const vz = this.vel.z;
+        const speedMag = Math.hypot(vx, vz);
+        const facingX = speedMag > 1.5 ? vx / speedMag : Math.sin(this.yaw);
+        const facingZ = speedMag > 1.5 ? vz / speedMag : Math.cos(this.yaw);
+        const dot = facingX * railHit.tangent.x + facingZ * railHit.tangent.z;
+        this.isGrinding = true;
+        this.activeRail = railHit.rail;
+        this.railDist = railHit.distAlong;
+        this.railDir = dot >= 0 ? 1 : -1;
+        this.railSpeed = Math.max(30, speedMag + 6);
+        this._railBonusTimer = 0;
+        this.isGrounded = false;
+        this.isOnWater = false;
+        this.isSliding = false;
+        this.isWallRunning = false;
+        this.isWallSliding = false;
+        this.airDashAvailable = true;
+        this._jumpBufferTimer = 0;
+        this.pos.x = railHit.point.x;
+        this.pos.y = railHit.point.y;
+        this.pos.z = railHit.point.z;
+        this.addOverdrive(16);
+        this.bumpCombo(railHit.rail.tag === 'suspension_cable' ? 'CABLE GRIND' : 'RAIL GRIND', 140);
+        this.eventBus.emit('player:railStart', { pos: { ...this.pos }, tag: railHit.rail.tag });
+        this._stepRailGrind(dt, input);
+        return;
+      }
+    }
+
     // 11. Post-move ground & WATER-SURFACE HYDROPLANE / SINKING resolution
     const prevGroundTag = this.groundHit?.tag || null;
     const probeDist = this.isGrounded ? 0.72 : Math.max(0.45, Math.abs(this.vel.y) * dt + 0.34);
@@ -833,8 +1270,10 @@ export class SpeedsterController {
       this.isOnWater = false;
       this.groundHit = ground;
       this.isWallRunning = false;
+      this.isWallSliding = false;
       this.wallNormal = null;
       this.airTime = 0;
+      this.airDashAvailable = true;
       this.groundedTicks++;
 
       // Remember latest dry solid ground for nearby respawn!
@@ -851,13 +1290,25 @@ export class SpeedsterController {
           this.vel.x += Math.sin(this.yaw) * diveBoost;
           this.vel.z += Math.cos(this.yaw) * diveBoost;
           this.addOverdrive(22);
-          this.bumpCombo('DIVE SURGE');
+          this.bumpCombo('DIVE SURGE', 160);
         }
         this.eventBus.emit('player:land', {
           pos: { ...this.pos },
           impactVel,
           diveConverted,
         });
+      }
+
+      // Execute armed pre-land jump buffer on exact frame 1 of real landing!
+      if (this._jumpBufferTimer > 0) {
+        this.lastJumpAttempt = {
+          allowed: true,
+          groundedAtTick: true,
+          airTimeMs: 0,
+          practiceGraceUsed: false,
+          tick: this.tickCount,
+        };
+        executeJump({ buffered: true });
       }
     } else if (waterZone && this.vel.y <= 0.35 && this.pos.y <= waterZone.surfaceY + 0.32) {
       // Over the Grand Solar Lake at surface level!
@@ -876,12 +1327,24 @@ export class SpeedsterController {
           id: waterZone.id,
         };
         this.isWallRunning = false;
+        this.isWallSliding = false;
         this.wallNormal = null;
         this.airTime = 0;
+        this.airDashAvailable = true;
         this.groundedTicks++;
         if (!this.wasOnWater) {
-          this.bumpCombo('HYDRO-RUN');
+          this.bumpCombo('HYDRO-RUN', 150);
           this.eventBus.emit('player:waterRunStart', { pos: { ...this.pos }, speed: postHorizSpd, impactVel });
+        }
+        if (this._jumpBufferTimer > 0) {
+          this.lastJumpAttempt = {
+            allowed: true,
+            groundedAtTick: true,
+            airTimeMs: 0,
+            practiceGraceUsed: false,
+            tick: this.tickCount,
+          };
+          executeJump({ buffered: true });
         }
       } else {
         // Too slow or stopped on water -> surface tension breaks and runner sinks!
@@ -889,6 +1352,7 @@ export class SpeedsterController {
         this.isOnWater = false;
         this.isGrounded = false;
         this.isSliding = false;
+        this.isWallSliding = false;
         this.sinkTimer = 0;
         this.activeWaterZone = waterZone;
         this.groundHit = null;
@@ -907,17 +1371,27 @@ export class SpeedsterController {
       this.groundedTicks = 0;
       if (latestWall && this._wallCooldown <= 0 && horizSpd > 14 && this.vel.y > -16) {
         if (!this.isWallRunning) {
+          this.bumpCombo('WALL-RUN', 100);
           this.eventBus.emit('player:wallRunStart', { pos: { ...this.pos } });
         }
         this.isWallRunning = true;
+        this.isWallSliding = false;
+        this.airDashAvailable = true;
         this.wallNormal = latestWall;
         const vn = this.vel.x * latestWall.x + this.vel.z * latestWall.z;
         if (vn < 0) {
           this.vel.x -= latestWall.x * vn;
           this.vel.z -= latestWall.z * vn;
         }
+      } else if (latestWall && this._wallCooldown <= 0 && this.vel.y < -5.5) {
+        // Controlled Wall-Slide down tall skyscraper facades!
+        this.isWallRunning = false;
+        this.isWallSliding = true;
+        this.airDashAvailable = true;
+        this.wallNormal = latestWall;
       } else {
         this.isWallRunning = false;
+        this.isWallSliding = false;
         this.wallNormal = null;
       }
     }

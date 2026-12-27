@@ -23,6 +23,8 @@ export class PhysicsWorld {
     this.propColliders = [];
     /** @type {Array<object>} */
     this.waterZones = [];
+    /** @type {Array<object>} */
+    this.rails = [];
 
     /** @type {Map<string, Array<object>>} */
     this._solidGrid = new Map();
@@ -38,6 +40,7 @@ export class PhysicsWorld {
     this.triggers.length = 0;
     this.propColliders.length = 0;
     this.waterZones.length = 0;
+    this.rails.length = 0;
     this._solidGrid.clear();
     this._largeSolids.length = 0;
     this._nextId = 1;
@@ -206,7 +209,151 @@ export class PhysicsWorld {
   }
 
   /**
-   * Unloads all solids, ramps, triggers, prop colliders, and water zones owned by a streaming chunk.
+   * Registers a grindable 3D polyline rail or suspension cable (arc-length parameterized).
+   */
+  addRail({ points, radius = 0.72, tag = 'rail', chunkKey = null, dynamic = false }) {
+    if (!Array.isArray(points) || points.length < 2) return null;
+    const pts = points.map((p) => ({ x: p.x, y: p.y, z: p.z }));
+    const cumDist = [0];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    let total = 0;
+
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
+      if (i > 0) {
+        const prev = pts[i - 1];
+        total += Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z);
+        cumDist.push(total);
+      }
+    }
+    if (total < 1.0) return null;
+
+    const id = this._nextId++;
+    const rail = {
+      id,
+      kind: 'rail',
+      points: pts,
+      cumDist,
+      totalLength: total,
+      radius,
+      tag,
+      chunkKey,
+      dynamic,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      minZ,
+      maxZ,
+    };
+    this.rails.push(rail);
+    return rail;
+  }
+
+  sampleRailAtDistance(rail, dist) {
+    const clamped = Math.max(0, Math.min(rail.totalLength, dist));
+    const cum = rail.cumDist;
+    const pts = rail.points;
+    let lo = 0;
+    let hi = cum.length - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid] <= clamped) lo = mid;
+      else hi = mid;
+    }
+    const a = pts[lo];
+    const b = pts[hi];
+    const segLen = Math.max(1e-5, cum[hi] - cum[lo]);
+    const t = Math.max(0, Math.min(1, (clamped - cum[lo]) / segLen));
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dy, dz) || 1;
+    return {
+      x: a.x + dx * t,
+      y: a.y + dy * t,
+      z: a.z + dz * t,
+      tx: dx / len,
+      ty: dy / len,
+      tz: dz / len,
+      dist: clamped,
+    };
+  }
+
+  findGrindRail(pos, snapRadius = 1.05) {
+    let best = null;
+    let bestDistSq = Infinity;
+
+    for (let rIdx = 0; rIdx < this.rails.length; rIdx++) {
+      const rail = this.rails[rIdx];
+      const pad = rail.radius + snapRadius;
+      if (
+        pos.x < rail.minX - pad ||
+        pos.x > rail.maxX + pad ||
+        pos.y < rail.minY - 1.2 ||
+        pos.y > rail.maxY + 1.55 ||
+        pos.z < rail.minZ - pad ||
+        pos.z > rail.maxZ + pad
+      ) {
+        continue;
+      }
+
+      const pts = rail.points;
+      const cum = rail.cumDist;
+      const maxSq = pad * pad;
+
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        const abx = b.x - a.x;
+        const aby = b.y - a.y;
+        const abz = b.z - a.z;
+        const abLenSq = abx * abx + aby * aby + abz * abz;
+        if (abLenSq < 1e-6) continue;
+
+        const apx = pos.x - a.x;
+        const apy = pos.y - a.y;
+        const apz = pos.z - a.z;
+        const t = Math.max(0, Math.min(1, (apx * abx + apy * aby + apz * abz) / abLenSq));
+        const cx = a.x + abx * t;
+        const cy = a.y + aby * t;
+        const cz = a.z + abz * t;
+
+        // Require feet near or above rail (don't snap up from deep underneath)
+        const dy = pos.y - cy;
+        if (dy < -0.55 || dy > 1.35) continue;
+
+        const dSq = (pos.x - cx) * (pos.x - cx) + dy * dy + (pos.z - cz) * (pos.z - cz);
+        if (dSq <= maxSq && dSq < bestDistSq) {
+          const segLen = Math.sqrt(abLenSq);
+          bestDistSq = dSq;
+          best = {
+            rail,
+            distAlong: cum[i] + segLen * t,
+            point: { x: cx, y: cy, z: cz },
+            tangent: { x: abx / segLen, y: aby / segLen, z: abz / segLen },
+            distSq: dSq,
+          };
+        }
+      }
+    }
+
+    return best;
+  }
+
+  /**
+   * Unloads all solids, ramps, triggers, prop colliders, water zones, and rails owned by a streaming chunk.
    */
   removeChunk(chunkKey) {
     const prevSolids = this.solids.length;
@@ -215,6 +362,7 @@ export class PhysicsWorld {
     this.triggers = this.triggers.filter((t) => t.chunkKey !== chunkKey);
     this.propColliders = this.propColliders.filter((pc) => pc.chunkKey !== chunkKey);
     this.waterZones = this.waterZones.filter((w) => w.chunkKey !== chunkKey);
+    this.rails = this.rails.filter((r) => r.chunkKey !== chunkKey);
     if (this.solids.length !== prevSolids) {
       this._rebuildSolidGrid();
     }
@@ -224,6 +372,7 @@ export class PhysicsWorld {
     this.solids = this.solids.filter((s) => !s.dynamic);
     this.ramps = this.ramps.filter((r) => !r.dynamic);
     this.triggers = this.triggers.filter((t) => !t.dynamic);
+    this.rails = this.rails.filter((r) => !r.dynamic);
     this._rebuildSolidGrid();
   }
 
@@ -366,6 +515,89 @@ export class PhysicsWorld {
           topY: b.maxY,
         };
       }
+    }
+
+    return best;
+  }
+
+  hasClearHeadroom(x, baseY, z, radius = 0.34, height = 1.72, ignoreBoxId = -1) {
+    const candidates = this._tmpHeadroomCandidates || (this._tmpHeadroomCandidates = []);
+    this._querySolidsNear(x, z, radius + 0.5, candidates);
+    const minY = baseY + 0.08;
+    const maxY = baseY + height;
+    for (let i = 0; i < candidates.length; i++) {
+      const b = candidates[i];
+      if (b.id === ignoreBoxId) continue;
+      if (maxY <= b.minY || minY >= b.maxY) continue;
+      if (x + radius > b.minX && x - radius < b.maxX && z + radius > b.minZ && z - radius < b.maxZ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Probes ahead for a waist-high obstacle (Speed Vault) or rooftop edge (Ledge Mantle)
+   * whose top surface sits within [minDeltaY, maxDeltaY] above the runner's feet and has clear headroom.
+   */
+  findVaultOrMantleLedge(pos, dirX, dirZ, radius = 0.42, minDeltaY = 0.65, maxDeltaY = 2.05, probeDist = 1.05) {
+    const candidates = this._tmpLedgeCandidates || (this._tmpLedgeCandidates = []);
+    this._querySolidsNear(pos.x, pos.z, probeDist + radius + 1.2, candidates);
+
+    let best = null;
+    let bestScore = Infinity;
+
+    const consider = (b, isProp) => {
+      const deltaY = b.maxY - pos.y;
+      if (deltaY < minDeltaY || deltaY > maxDeltaY) return;
+
+      const cx = Math.min(b.maxX, Math.max(b.minX, pos.x));
+      const cz = Math.min(b.maxZ, Math.max(b.minZ, pos.z));
+      const dx = pos.x - cx;
+      const dz = pos.z - cz;
+      const dist = Math.hypot(dx, dz);
+      if (dist > probeDist + radius || dist < 1e-5) return;
+
+      let nx = 0;
+      let nz = 0;
+      if (Math.abs(dx) >= Math.abs(dz)) {
+        nx = Math.sign(dx) || 1;
+      } else {
+        nz = Math.sign(dz) || 1;
+      }
+
+      const intoFace = -(dirX * nx + dirZ * nz);
+      if (intoFace < 0.35) return;
+
+      const stepIn = Math.min(0.65, Math.max(0.24, Math.min(b.maxX - b.minX, b.maxZ - b.minZ) * 0.45));
+      const landX = Math.min(b.maxX - 0.15, Math.max(b.minX + 0.15, cx - nx * stepIn));
+      const landZ = Math.min(b.maxZ - 0.15, Math.max(b.minZ + 0.15, cz - nz * stepIn));
+
+      if (!this.hasClearHeadroom(landX, b.maxY + 0.04, landZ, 0.32, 1.72, b.id)) return;
+
+      const score = dist + Math.abs(deltaY - 1.15) * 0.25;
+      if (score < bestScore) {
+        bestScore = score;
+        best = {
+          box: b,
+          topY: b.maxY,
+          deltaY,
+          normal: { x: nx, z: nz },
+          landX,
+          landZ,
+          isProp,
+          depthAlongDir: Math.abs(nx) > 0.5 ? b.maxX - b.minX : b.maxZ - b.minZ,
+        };
+      }
+    };
+
+    for (let i = 0; i < candidates.length; i++) {
+      consider(candidates[i], false);
+    }
+    for (let i = 0; i < this.propColliders.length; i++) {
+      const pc = this.propColliders[i];
+      if (!pc.active) continue;
+      consider(pc, true);
     }
 
     return best;

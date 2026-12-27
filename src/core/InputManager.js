@@ -22,6 +22,8 @@ export class InputManager {
       jumpJustPressed: false,
       boostHeld: false,
       slideHeld: false,
+      dashJustPressed: false,
+      focusHeld: false,
       actJustPressed: false,
     };
 
@@ -38,6 +40,8 @@ export class InputManager {
       jump: new Set(),
       boost: new Set(),
       slide: new Set(),
+      dash: new Set(),
+      focus: new Set(),
       act: new Set(),
     };
 
@@ -88,6 +92,8 @@ export class InputManager {
     this.actionState.camDeltaX = 0;
     this.actionState.camDeltaY = 0;
     this.actionState.jumpJustPressed = false;
+    this.actionState.dashJustPressed = false;
+    this.actionState.focusHeld = false;
     this.actionState.actJustPressed = false;
     this._updateStickVisual(0, 0, 0);
   }
@@ -157,6 +163,15 @@ export class InputManager {
         if (!this.keys.has(code)) {
           this.actionState.jumpJustPressed = true;
         }
+      }
+
+      if ((code === 'KeyX' || code === 'ControlLeft' || code === 'ControlRight') && !e.repeat) {
+        e.preventDefault();
+        this.actionState.dashJustPressed = true;
+      }
+
+      if (code === 'KeyV' || code === 'AltLeft' || code === 'AltRight') {
+        e.preventDefault();
       }
 
       if (code === 'KeyF' && !e.repeat) {
@@ -300,7 +315,7 @@ export class InputManager {
   /**
    * Wire up ergonomic multi-touch virtual joystick & thumb-arc action pads.
    */
-  bindTouchControls({ stickBase, stickKnob, btnJump, btnBoost, btnSlide, btnAct }) {
+  bindTouchControls({ stickBase, stickKnob, btnJump, btnBoost, btnSlide, btnDash, btnFocus, btnAct }) {
     this._stickBase = stickBase;
     this._stickKnob = stickKnob;
 
@@ -377,6 +392,10 @@ export class InputManager {
     });
     bindPad(btnBoost, 'boost', null);
     bindPad(btnSlide, 'slide', null);
+    bindPad(btnDash, 'dash', () => {
+      this.actionState.dashJustPressed = true;
+    });
+    bindPad(btnFocus, 'focus', null);
     bindPad(btnAct, 'act', () => {
       this.actionState.actJustPressed = true;
     });
@@ -443,6 +462,8 @@ export class InputManager {
       jumpJustPressed: justPressed(0),
       boostHeld: btn(7) || (pad.buttons[7]?.value ?? 0) > 0.25,
       slideHeld: btn(1),
+      dashJustPressed: justPressed(5),
+      focusHeld: btn(6) || (pad.buttons[6]?.value ?? 0) > 0.25,
       actJustPressed: justPressed(2),
       sandboxJustPressed: justPressed(3),
       restartJustPressed: justPressed(8),
@@ -452,6 +473,19 @@ export class InputManager {
 
     this._prevGamepadButtons = pad.buttons.map((b) => Boolean(b?.pressed));
     return res;
+  }
+
+  isFocusHeld() {
+    if (!this.isGameplayActive) return false;
+    if (
+      this.keys.has('KeyV') ||
+      this.keys.has('AltLeft') ||
+      this.keys.has('AltRight') ||
+      this._padPointers.focus.size > 0
+    ) {
+      return true;
+    }
+    return Boolean(this.actionState.focusHeld);
   }
 
   sampleForTick(dt) {
@@ -481,6 +515,14 @@ export class InputManager {
     const touchJumpHeld = this._padPointers.jump.size > 0;
     const touchBoostHeld = this._padPointers.boost.size > 0;
     const touchSlideHeld = this._padPointers.slide.size > 0;
+    const touchFocusHeld = this._padPointers.focus.size > 0;
+    const focusHeld =
+      this.keys.has('KeyV') ||
+      this.keys.has('AltLeft') ||
+      this.keys.has('AltRight') ||
+      touchFocusHeld ||
+      Boolean(gp?.focusHeld);
+    this.actionState.focusHeld = focusHeld;
 
     const out = {
       moveX,
@@ -499,12 +541,15 @@ export class InputManager {
         this.keys.has('KeyC') ||
         touchSlideHeld ||
         Boolean(gp?.slideHeld),
+      dashJustPressed: this.actionState.dashJustPressed || Boolean(gp?.dashJustPressed),
+      focusHeld,
       actJustPressed: this.actionState.actJustPressed || Boolean(gp?.actJustPressed),
     };
 
     this.actionState.camDeltaX = 0;
     this.actionState.camDeltaY = 0;
     this.actionState.jumpJustPressed = false;
+    this.actionState.dashJustPressed = false;
     this.actionState.actJustPressed = false;
 
     return out;

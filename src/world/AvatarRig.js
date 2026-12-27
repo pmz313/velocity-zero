@@ -293,22 +293,61 @@ export class AvatarRig {
       this.leftArm.knee.rotation.x = -0.5;
       this.rightArm.pivot.rotation.x = -0.4;
       this.rightArm.knee.rotation.x = -0.6;
+    } else if (ctrl.isGrinding) {
+      // Balanced crouched electric rail-grind stance!
+      this.pelvis.position.y = 0.78;
+      this.torso.rotation.x = 0.26;
+      this.head.rotation.x = -0.22;
+      this.leftLeg.pivot.rotation.x = -0.62;
+      this.leftLeg.knee.rotation.x = 0.85;
+      this.rightLeg.pivot.rotation.x = 0.36;
+      this.rightLeg.knee.rotation.x = 0.72;
+      this.leftArm.pivot.rotation.x = -0.15;
+      this.leftArm.pivot.rotation.z = -0.82;
+      this.leftArm.knee.rotation.x = -0.25;
+      this.rightArm.pivot.rotation.x = 0.15;
+      this.rightArm.pivot.rotation.z = 0.82;
+      this.rightArm.knee.rotation.x = -0.25;
+    } else if (ctrl.isWallSliding) {
+      // Controlled skyscraper wall-slide brace pose
+      this.pelvis.position.y = 0.88;
+      this.torso.rotation.x = -0.18;
+      this.head.rotation.x = 0.15;
+      this.leftLeg.pivot.rotation.x = -0.45;
+      this.leftLeg.knee.rotation.x = 0.9;
+      this.rightLeg.pivot.rotation.x = 0.22;
+      this.rightLeg.knee.rotation.x = 0.55;
+      this.leftArm.pivot.rotation.x = -1.65;
+      this.leftArm.knee.rotation.x = -0.35;
+      this.rightArm.pivot.rotation.x = 0.4;
+      this.rightArm.knee.rotation.x = -0.5;
+    } else if (ctrl._vaultAnimTimer > 0) {
+      // Compact aerodynamic Speed Vault / Mantle tuck
+      this.pelvis.position.y = 0.84;
+      this.torso.rotation.x = 0.62;
+      this.head.rotation.x = -0.42;
+      this.leftLeg.pivot.rotation.x = -1.25;
+      this.leftLeg.knee.rotation.x = 1.65;
+      this.rightLeg.pivot.rotation.x = -0.85;
+      this.rightLeg.knee.rotation.x = 1.45;
+      this.leftArm.pivot.rotation.x = 0.95;
+      this.leftArm.knee.rotation.x = -0.4;
+      this.rightArm.pivot.rotation.x = -0.75;
+      this.rightArm.knee.rotation.x = -0.4;
     } else if (!ctrl.isGrounded && !ctrl.isWallRunning) {
-      // Dynamic midair flight/glide speedster pose that leans into aerial carving!
+      // Dynamic midair speedster pose
       this.pelvis.position.y = 0.96;
       const glideFactor = Math.min(1, Math.max(0, (spd - 14) / 36));
       this.torso.rotation.x = Math.min(0.62, 0.16 + glideFactor * 0.42);
       this.head.rotation.x = -this.torso.rotation.x * 0.72;
       const rising = ctrl.vel.y > 0;
-      const bankBias = Math.max(-0.35, Math.min(0.35, ctrl.bankAngle * 0.45));
       this.leftLeg.pivot.rotation.x = rising ? -0.72 + glideFactor * 0.48 : -0.25 + glideFactor * 0.55;
       this.leftLeg.knee.rotation.x = rising ? 1.2 - glideFactor * 0.45 : 0.65 - glideFactor * 0.25;
       this.rightLeg.pivot.rotation.x = rising ? 0.45 + glideFactor * 0.35 : 0.32 + glideFactor * 0.42;
       this.rightLeg.knee.rotation.x = rising ? 0.58 - glideFactor * 0.18 : 0.45 - glideFactor * 0.12;
-      // Sweep arms aerodynamically backward while soaring/carving through the air
-      this.leftArm.pivot.rotation.x = -0.65 * (1 - glideFactor) + 1.05 * glideFactor - bankBias;
+      this.leftArm.pivot.rotation.x = -0.65 * (1 - glideFactor) + 1.05 * glideFactor;
       this.leftArm.knee.rotation.x = -0.72 * (1 - glideFactor * 0.65);
-      this.rightArm.pivot.rotation.x = 0.6 * (1 - glideFactor) + 1.05 * glideFactor + bankBias;
+      this.rightArm.pivot.rotation.x = 0.6 * (1 - glideFactor) + 1.05 * glideFactor;
       this.rightArm.knee.rotation.x = -0.68 * (1 - glideFactor * 0.65);
     } else if (spd > 0.7) {
       // Velocity-mapped speedster sprint stride
@@ -346,9 +385,14 @@ export class AvatarRig {
       this.rightArm.knee.rotation.x = -0.25;
     }
 
+    if (!ctrl.isGrinding) {
+      this.leftArm.pivot.rotation.z = 0;
+      this.rightArm.pivot.rotation.z = 0;
+    }
+
     if (this.contactRing) {
-      this.contactRing.visible = ctrl.isGrounded && !ctrl.isWallClimbing;
-      this.contactRingMat.opacity = ctrl.isGrounded ? 0.72 : 0.0;
+      this.contactRing.visible = (ctrl.isGrounded || ctrl.isGrinding) && !ctrl.isWallClimbing;
+      this.contactRingMat.opacity = ctrl.isGrounded || ctrl.isGrinding ? 0.72 : 0.0;
     }
   }
 
@@ -371,12 +415,6 @@ export class AvatarRig {
     this.rightLeg.pivot.rotation.x = -Math.sin(phase) * amp;
     this.leftArm.pivot.rotation.x = -Math.sin(phase) * amp * 0.7;
     this.rightArm.pivot.rotation.x = Math.sin(phase) * amp * 0.7;
-  }
-
-  getRibbonAnchors(outLeft, outRight) {
-    this.root.updateMatrixWorld(true);
-    this.leftRibbonAnchor.getWorldPosition(outLeft);
-    this.rightRibbonAnchor.getWorldPosition(outRight);
   }
 
   getTrailAnchors(outLeft, outRight, outFootLeft, outFootRight) {

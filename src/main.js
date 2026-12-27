@@ -302,9 +302,47 @@ class GameApp {
       this.vfx.spawnSparkBurst(pos, 0xffb703, 14, 10, 5);
       this._fovKick = Math.max(this._fovKick, 7);
     });
-    this.eventBus.on('player:combo', ({ count, label }) => {
+    this.eventBus.on('player:phaseDash', ({ pos }) => {
+      this.sound.playPhaseDash();
+      this.vfx.spawnShockwave(pos, 0x00e5ff, 8.2, 0.38);
+      this.vfx.spawnSparkBurst(pos, 0x00e5ff, 18, 13, 4.5);
+      this.vfx.triggerScreenFlash(0x00e5ff, 0.24);
+      this._fovKick = Math.max(this._fovKick, 9);
+      this._camShake = Math.max(this._camShake, 0.18);
+    });
+    this.eventBus.on('player:railStart', ({ pos }) => {
+      this.sound.playRailStart();
+      this.vfx.spawnShockwave(pos, 0xffb703, 4.6, 0.3);
+      this.vfx.spawnSparkBurst(pos, 0xffb703, 12, 9, 4.5);
+    });
+    this.eventBus.on('player:vault', ({ pos }) => {
+      this.sound.playVault();
+      this.vfx.spawnSparkBurst(pos, 0x00e5ff, 9, 8, 4.5);
+      this._fovKick = Math.max(this._fovKick, 4);
+    });
+    this.eventBus.on('player:mantle', ({ pos }) => {
+      this.sound.playVault();
+      this.vfx.spawnSparkBurst(pos, 0x38bdf8, 10, 8, 4.5);
+    });
+    this.eventBus.on('player:combo', ({ count, label, gained, perkTier }) => {
       this.sound.playCombo(count);
-      if (count >= 2) this.hud.pushToast(`${label} · FLOW x${count}`, '#ff2e97');
+      if (count >= 2) {
+        const tierSuffix = perkTier ? ` · ${perkTier}` : '';
+        this.hud.pushToast(`${label} +${gained} · x${count}${tierSuffix}`, '#ff2e97');
+      }
+    });
+    this.eventBus.on('player:flowBanked', ({ banked, totalFlowScore }) => {
+      const isNewBest = this.storage.recordFlowScore(this.world.seedString, totalFlowScore, {
+        isSandbox: this.simConfig.isSandbox,
+      });
+      if (isNewBest) this.hud.refreshTitlePb(this.world.seedString);
+      if (banked >= 300) {
+        this.sound.playFlowBank();
+        this.hud.pushToast(
+          isNewBest ? `FLOW +${banked} · NEW BEST ${totalFlowScore}!` : `FLOW BANKED +${banked}`,
+          '#ffb703'
+        );
+      }
     });
     this.eventBus.on('player:jump', ({ pos, wallJump, slideJump }) => {
       this.sound.playJump(wallJump);
@@ -419,12 +457,14 @@ class GameApp {
 
     this.eventBus.on('crowd:nearMiss', ({ pos }) => {
       this.sound.playNearMiss();
+      this.controller.bumpCombo('NEAR MISS', 90);
       if (pos) this.vfx.spawnSparkBurst(pos, 0x00e5ff, 6, 6, 3.5);
       this.hud.pushToast('NEAR MISS +OVERDRIVE', '#00e5ff');
     });
 
     this.eventBus.on('dispatch:resolved', ({ label, pos, colorHex }) => {
       this.sound.playDispatchResolved();
+      this.controller.bumpCombo(label, 250);
       this.vfx.spawnShockwave(pos, colorHex, 10.5, 0.55);
       this.vfx.spawnSparkBurst(pos, colorHex, 20, 12, 6.5);
       this.vfx.triggerScreenFlash(colorHex, 0.26);
@@ -696,6 +736,7 @@ class GameApp {
   _handleCircuitFinish() {
     if (this.mode !== 'PLAYING') return;
     this.mode = 'FINISHED';
+    this.controller.bankFlowScore();
     this.sound.playFinish();
     this.vfx.spawnShockwave(this.controller.pos, 0xffb703, 13, 0.65);
     this.vfx.spawnSparkBurst(this.controller.pos, 0xffb703, 24, 14, 8);
@@ -728,6 +769,7 @@ class GameApp {
       timeMs: this.runElapsedMs,
       maxSpeed: this.controller.maxSpeedReached,
       cleanRating,
+      flowScore: this.controller.flowScore,
       dispatchesCleared: this.crowds.stats.dispatchesCleared,
       isSandbox: this.simConfig.isSandbox,
       practiceGraceUsed: this.controller.practiceGraceUsedInRun,
@@ -951,6 +993,7 @@ class GameApp {
       }
 
       const ch = this.world.worldToChunk(this.controller.pos.x, this.controller.pos.z);
+      const perks = this.controller.getFlowPerks();
       this.hud.updateTelemetry({
         speed: activeSpd,
         tier: this.controller.tier,
@@ -964,10 +1007,17 @@ class GameApp {
         isGrounded: this.controller.isGrounded,
         isOnWater: this.controller.isOnWater,
         isSinking: this.controller.isSinking,
+        isGrinding: this.controller.isGrinding,
         isWallRunning: this.controller.isWallRunning,
         isWallClimbing: this.controller.isWallClimbing,
+        isWallSliding: this.controller.isWallSliding,
+        isFocusing: this.controller.isFocusing,
+        dashReady: this.controller.dashCooldown <= 0 && (this.simConfig.infiniteOverdrive || this.controller.overdrive >= 22),
         dispatchesCleared: this.crowds.stats.dispatchesCleared,
         comboCount: this.controller.comboCount,
+        flowScore: this.controller.flowScore,
+        pendingFlowScore: this.controller.pendingFlowScore,
+        flowPerkTier: perks.tierName,
         nearestDispatch: this.crowds.nearestDispatchInfo,
         cameraYaw: camYaw,
         waypoint,
@@ -1001,7 +1051,8 @@ class GameApp {
       this.totalTimeSec += clampedDt;
 
       if (this.mode === 'PLAYING' && !this.drawerPaused && !this.debugFrozen) {
-        this._accumulator += clampedDt * this.simConfig.timeScale;
+        const effScale = this.controller.updateFocusRealtime(clampedDt, this.input.isFocusHeld());
+        this._accumulator += clampedDt * effScale;
         let steps = 0;
         while (this._accumulator >= FIXED_DT && steps < MAX_SUBSTEPS) {
           this._stepSimulationTick(FIXED_DT);

@@ -82,9 +82,6 @@ export class HudController {
       compassWpLabel: $('compass-wp-label'),
       compassIdle: $('compass-idle'),
       splitDeltaPill: $('split-delta-pill'),
-      dispatchBanner: $('dispatch-banner'),
-      dispatchDot: $('dispatch-dot'),
-      dispatchText: $('dispatch-text'),
       comboPill: $('combo-pill'),
       contextActBtn: $('context-act-prompt'),
       contextActLabel: $('context-act-label'),
@@ -97,6 +94,7 @@ export class HudController {
       overdriveFill: $('hud-overdrive-fill'),
       groundDot: $('hud-ground-dot'),
       groundLabel: $('hud-ground-label'),
+      dashBadge: $('hud-dash-badge'),
       rescuesLabel: $('hud-rescues-label'),
 
       // Touch Controls
@@ -105,6 +103,8 @@ export class HudController {
       padJump: $('touch-pad-jump'),
       padBoost: $('touch-pad-boost'),
       padSlide: $('touch-pad-slide'),
+      padDash: $('touch-pad-dash'),
+      padFocus: $('touch-pad-focus'),
       padAct: $('touch-pad-act'),
 
       // Pause Drawer
@@ -182,6 +182,8 @@ export class HudController {
       btnJump: this.el.padJump,
       btnBoost: this.el.padBoost,
       btnSlide: this.el.padSlide,
+      btnDash: this.el.padDash,
+      btnFocus: this.el.padFocus,
       btnAct: this.el.padAct,
     };
   }
@@ -189,8 +191,10 @@ export class HudController {
   refreshTitlePb(seedOverride = null) {
     const seed = seedOverride || this.storage.state.settings.citySeed || 'SOLAR-777';
     const rec = this.storage.getRecordForSeed(seed);
+    const bestFlow = this.storage.getBestFlowForSeed(seed);
     if (this.el.titlePbText) {
-      this.el.titlePbText.textContent = rec ? `PB ${formatTimeMs(rec.bestTimeMs)}` : 'PB --:--.---';
+      const pbPart = rec ? `PB ${formatTimeMs(rec.bestTimeMs)}` : 'PB --:--.---';
+      this.el.titlePbText.textContent = bestFlow > 0 ? `${pbPart} · FLOW ${bestFlow}` : pbPart;
     }
   }
 
@@ -665,8 +669,8 @@ export class HudController {
     this.el.finishStats.innerHTML = `
       <div class="stat-tile"><div class="stat-tile-label">Time</div><div class="stat-tile-val">${formatTimeMs(summary.timeMs)}</div></div>
       <div class="stat-tile"><div class="stat-tile-label">Top Speed</div><div class="stat-tile-val">${Math.round(summary.maxSpeed * 3.6)} km/h</div></div>
-      <div class="stat-tile"><div class="stat-tile-label">Rating</div><div class="stat-tile-val">${summary.cleanRating}</div></div>
-      <div class="stat-tile"><div class="stat-tile-label">Ops</div><div class="stat-tile-val">${summary.dispatchesCleared}</div></div>
+      <div class="stat-tile"><div class="stat-tile-label">Flow Score</div><div class="stat-tile-val">${summary.flowScore || 0}</div></div>
+      <div class="stat-tile"><div class="stat-tile-label">Ops · Line</div><div class="stat-tile-val">${summary.dispatchesCleared} · ${summary.cleanRating}</div></div>
     `;
     this.el.finishOverlay.classList.remove('is-hidden');
   }
@@ -777,8 +781,12 @@ export class HudController {
 
     const groundKey = t.isSinking
       ? 'S'
+      : t.isGrinding
+      ? 'R'
       : t.isWallClimbing
       ? 'C'
+      : t.isWallSliding
+      ? 'D'
       : t.isOnWater
       ? 'H'
       : t.isGrounded
@@ -788,11 +796,18 @@ export class HudController {
       : 'A';
     if (prev.groundKey !== groundKey) {
       prev.groundKey = groundKey;
-      this.el.groundDot.classList.toggle('is-air', t.isSinking || (!t.isGrounded && !t.isWallRunning && !t.isWallClimbing));
+      this.el.groundDot.classList.toggle(
+        'is-air',
+        t.isSinking || (!t.isGrounded && !t.isGrinding && !t.isWallRunning && !t.isWallClimbing && !t.isWallSliding)
+      );
       this.el.groundLabel.textContent = t.isSinking
         ? 'SINKING'
+        : t.isGrinding
+        ? 'GRINDING'
         : t.isWallClimbing
         ? 'WALL-CLIMB'
+        : t.isWallSliding
+        ? 'WALL-SLIDE'
         : t.isOnWater
         ? 'HYDRO-RUN'
         : t.isGrounded
@@ -802,17 +817,29 @@ export class HudController {
         : 'AIRBORNE';
     }
 
-    const rescueStr = `OPS ${t.dispatchesCleared}`;
-    if (prev.rescueStr !== rescueStr) {
-      prev.rescueStr = rescueStr;
-      this.el.rescuesLabel.textContent = rescueStr;
+    const dashState = t.isFocusing ? 'FOCUS' : t.dashReady ? 'DASH' : 'CD';
+    if (prev.dashState !== dashState && this.el.dashBadge) {
+      prev.dashState = dashState;
+      this.el.dashBadge.textContent = dashState;
+      this.el.dashBadge.style.color =
+        dashState === 'FOCUS' ? 'var(--cyan)' : dashState === 'DASH' ? 'var(--gold)' : 'var(--text-muted)';
     }
 
-    const comboKey = t.comboCount > 0 ? `${t.comboCount}` : '0';
+    const totalFlow = (t.flowScore || 0) + (t.pendingFlowScore || 0);
+    const scoreStr = totalFlow > 0 ? `FLOW ${totalFlow}` : `OPS ${t.dispatchesCleared}`;
+    if (prev.scoreStr !== scoreStr) {
+      prev.scoreStr = scoreStr;
+      this.el.rescuesLabel.textContent = scoreStr;
+    }
+
+    const comboKey = t.comboCount > 0 ? `${t.comboCount}:${t.pendingFlowScore}:${t.flowPerkTier || ''}` : '0';
     if (prev.comboKey !== comboKey) {
       prev.comboKey = comboKey;
       this.el.comboPill.classList.toggle('is-hidden', t.comboCount <= 0);
-      if (t.comboCount > 0) this.el.comboPill.textContent = `FLOW x${t.comboCount}`;
+      if (t.comboCount > 0) {
+        const perk = t.flowPerkTier ? ` · ${t.flowPerkTier}` : '';
+        this.el.comboPill.textContent = `FLOW x${t.comboCount} · +${t.pendingFlowScore || 0}${perk}`;
+      }
     }
 
     // Directional Compass + Waypoint Chevron (single clean tracker for CPs, Dispatches & Pins)
@@ -851,7 +878,6 @@ export class HudController {
     const dispKey = d ? `${d.id}:${d.inRange}` : 'none';
     if (prev.dispKey !== dispKey) {
       prev.dispKey = dispKey;
-      this.el.dispatchBanner.classList.add('is-hidden');
       if (!d || !d.inRange) {
         this.el.contextActBtn.classList.add('is-hidden');
         this.el.padAct?.classList.remove('is-highlighted');

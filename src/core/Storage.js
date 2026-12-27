@@ -13,6 +13,7 @@ export function createDefaultSave() {
     // Ranked Circuit PBs keyed by seed — Sandbox & Free-Roam runs never write here.
     record: null, // Legacy / latest overall record mirror for backwards compatibility
     recordsBySeed: {}, // { [seed]: { bestTimeMs, maxSpeed, cleanRating, rescues, seed, splits, recordedAt } }
+    bestFlowBySeed: {}, // { [seed]: number }
     settings: {
       profile: 'default', // 'default' | 'left-handed' | 'time-trial'
       dprCap: 'auto', // 'auto' | '1' | '1.5' | '2'
@@ -99,6 +100,13 @@ export class StorageManager {
           if (valid) base.recordsBySeed[k.slice(0, 32)] = valid;
         }
       }
+      if (isPlainObject(parsed.bestFlowBySeed)) {
+        for (const [k, v] of Object.entries(parsed.bestFlowBySeed)) {
+          if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+            base.bestFlowBySeed[k.slice(0, 32)] = Math.round(v);
+          }
+        }
+      }
       if (base.record && !base.recordsBySeed[base.record.seed]) {
         base.recordsBySeed[base.record.seed] = base.record;
       }
@@ -153,6 +161,23 @@ export class StorageManager {
   getRecordForSeed(seed) {
     const key = String(seed || this.state.settings.citySeed || 'SOLAR-777').slice(0, 32);
     return this.state.recordsBySeed?.[key] || (this.state.record?.seed === key ? this.state.record : null);
+  }
+
+  getBestFlowForSeed(seed) {
+    const key = String(seed || this.state.settings.citySeed || 'SOLAR-777').slice(0, 32);
+    return this.state.bestFlowBySeed?.[key] || 0;
+  }
+
+  recordFlowScore(seed, score, { isSandbox = false } = {}) {
+    if (isSandbox || !Number.isFinite(score) || score <= 0) return false;
+    const key = String(seed || this.state.settings.citySeed || 'SOLAR-777').slice(0, 32);
+    const prev = this.getBestFlowForSeed(key);
+    if (score > prev) {
+      this.state.bestFlowBySeed[key] = Math.round(score);
+      this.save();
+      return true;
+    }
+    return false;
   }
 
   recordRunResult(result, { isSandbox, practiceGraceUsed }) {

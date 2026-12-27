@@ -291,6 +291,27 @@ export class SoundEngine {
     });
   }
 
+  playPhaseDash() {
+    this._playNoiseBurst({ freq: 2200, duration: 0.16, gain: 0.17 });
+    this._playTone({ freqStart: 190, freqEnd: 1120, duration: 0.2, type: 'sawtooth', gain: 0.12 });
+    this._playTone({ freqStart: 620, freqEnd: 1680, duration: 0.15, type: 'sine', gain: 0.09, delay: 0.03 });
+  }
+
+  playRailStart() {
+    this._playNoiseBurst({ freq: 2650, duration: 0.14, gain: 0.14 });
+    this._playTone({ freqStart: 520, freqEnd: 940, duration: 0.14, type: 'triangle', gain: 0.1 });
+  }
+
+  playVault() {
+    this._playTone({ freqStart: 240, freqEnd: 620, duration: 0.12, type: 'triangle', gain: 0.11 });
+    this._playNoiseBurst({ freq: 1400, duration: 0.09, gain: 0.08 });
+  }
+
+  playFlowBank() {
+    this._playTone({ freqStart: 587.33, freqEnd: 587.33, duration: 0.12, type: 'sine', gain: 0.09, delay: 0 });
+    this._playTone({ freqStart: 880, freqEnd: 880, duration: 0.18, type: 'sine', gain: 0.1, delay: 0.07 });
+  }
+
   getActiveVoiceCount() {
     return this._activeVoices;
   }

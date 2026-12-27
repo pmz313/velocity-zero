@@ -274,13 +274,14 @@ export class DestructionSystem {
     const py = controller.pos.y;
     const pz = controller.pos.z;
     const spd = controller.horizontalSpeed;
-    const effectiveSpeed = controller.isSliding ? spd + 9 : controller.isBoosting ? spd + 7 : spd;
+    const isPhasing = (controller.phaseTimer || 0) > 0;
+    const effectiveSpeed = isPhasing ? 999 : controller.isSliding ? spd + 9 : controller.isBoosting ? spd + 7 : spd;
 
     for (let i = 0; i < this.props.length; i++) {
       const p = this.props[i];
       if (p.broken || effectiveSpeed < p.minSpeed) continue;
 
-      const pad = controller.radius + 0.55;
+      const pad = controller.radius + (isPhasing ? 0.85 : 0.55);
       if (
         px >= p.x - p.extX - pad &&
         px <= p.x + p.extX + pad &&

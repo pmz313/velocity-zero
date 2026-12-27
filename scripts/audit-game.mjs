@@ -488,11 +488,131 @@ let totalPropsTested = 0;
       );
     }
 
+    // F. PARKOUR PACK & SPEEDSTER PACK (with STRICT ZERO COYOTE TIME!)
+    {
+      // F1. Strict Zero Coyote Time: stepping off a rooftop ledge -> 1 tick later jump MUST be denied!
+      physE.addBox({ minX: 500, maxX: 510, minY: 0, maxY: 20, minZ: 500, maxZ: 510, tag: 'roof', wallRunnable: true });
+      ctrlE.teleportTo({ x: 505, y: 20.02, z: 500.2, yaw: Math.PI }, true);
+      ctrlE.cameraYaw = 0;
+      ctrlE.step(DT, IDLE);
+      assert.equal(ctrlE.isGrounded, true, 'Runner must start grounded on test ledge');
+      ctrlE.vel.z = -18;
+      // Step off the edge until airborne
+      for (let i = 0; i < 6 && ctrlE.isGrounded; i++) {
+        ctrlE.step(DT, { ...IDLE, moveY: 1 });
+      }
+      assert.equal(ctrlE.isGrounded, false, 'Runner must be airborne right after stepping off ledge');
+      ctrlE.step(DT, { ...IDLE, moveY: 1, jumpJustPressed: true, jumpHeld: true });
+      assert.equal(
+        ctrlE.lastJumpAttempt.allowed,
+        false,
+        'STRICT ZERO COYOTE TIME violated: jump after stepping off ledge MUST be rejected!'
+      );
+
+      // F2. Pre-Land Jump Buffer (~90ms): pressing Space while descending just before ground fires jump on landing!
+      ctrlE.teleportTo({ x: 505, y: 20.45, z: 505, yaw: Math.PI }, true);
+      ctrlE.cameraYaw = 0;
+      ctrlE.isGrounded = false;
+      ctrlE.vel.y = -12;
+      // Press Space 2-3 ticks before touching y=20.0 -> rejected mid-air, buffered, then fires on touchdown!
+      ctrlE.step(DT, { ...IDLE, jumpJustPressed: true, jumpHeld: true });
+      assert.equal(ctrlE.lastJumpAttempt.allowed, false, 'Mid-air press before landing must still not jump mid-air');
+      let bufferedFired = false;
+      for (let i = 0; i < 6; i++) {
+        ctrlE.step(DT, { ...IDLE, jumpHeld: true });
+        if (ctrlE.vel.y >= 14) bufferedFired = true;
+      }
+      assert.equal(bufferedFired, true, 'Pre-land jump buffer MUST execute crisp jump on exact landing tick');
+
+      // F3. Speed Vault (waist-high 1.1m barrier) & Ledge Mantle (rooftop edge catch)
+      physE.addBox({ minX: 536, maxX: 550, minY: -2, maxY: 0, minZ: 536, maxZ: 548, tag: 'ground' });
+      physE.addBox({ minX: 540, maxX: 546, minY: 0, maxY: 1.1, minZ: 540, maxZ: 541.5, tag: 'prop', wallRunnable: false });
+      let vaulted = false;
+      busE.on('player:vault', () => (vaulted = true));
+      ctrlE.teleportTo({ x: 543, y: 0.01, z: 542.6, yaw: Math.PI }, true);
+      ctrlE.cameraYaw = 0;
+      ctrlE.step(DT, IDLE); // grounded
+      ctrlE.vel.z = -18;
+      for (let i = 0; i < 6; i++) ctrlE.step(DT, { ...IDLE, moveY: 1 });
+      assert.equal(vaulted, true, 'Sprinting into a 1.1m barrier MUST trigger Speed Vault');
+      assert.ok(ctrlE.pos.y >= 1.1, `Speed Vault must elevate runner over obstacle (pos.y=${ctrlE.pos.y.toFixed(2)})`);
+
+      physE.addBox({ minX: 560, maxX: 572, minY: 0, maxY: 14, minZ: 560, maxZ: 572, tag: 'roof', wallRunnable: true });
+      let mantled = false;
+      busE.on('player:mantle', () => (mantled = true));
+      ctrlE.teleportTo({ x: 566, y: 12.8, z: 573.1, yaw: Math.PI }, true);
+      ctrlE.cameraYaw = 0;
+      ctrlE.isGrounded = false;
+      ctrlE.vel.z = -14;
+      ctrlE.vel.y = 1;
+      for (let i = 0; i < 5; i++) ctrlE.step(DT, { ...IDLE, moveY: 1 });
+      assert.equal(mantled, true, 'Jumping into rooftop edge within 1.2m below lip MUST trigger Ledge Mantle');
+      assert.ok(ctrlE.pos.y >= 14.0, `Ledge Mantle must pull runner cleanly onto roof (pos.y=${ctrlE.pos.y.toFixed(2)})`);
+
+      // F4. Electric Rail & Suspension Bridge Cable Grinding + Rail Launch!
+      const bridgeCable = physE.rails.find((r) => r.tag === 'suspension_cable');
+      assert.ok(bridgeCable, 'Grand Solar Suspension Bridge parabolic cables MUST be registered as grind rails');
+      const midPt = physE.sampleRailAtDistance(bridgeCable, bridgeCable.totalLength * 0.25);
+      ctrlE.teleportTo({ x: midPt.x, y: midPt.y + 0.55, z: midPt.z, yaw: Math.PI }, true);
+      ctrlE.cameraYaw = 0;
+      ctrlE.isGrounded = false;
+      ctrlE.vel.z = -24;
+      ctrlE.vel.y = -2;
+      ctrlE.overdrive = 40;
+      for (let i = 0; i < 12; i++) ctrlE.step(DT, { ...IDLE, moveY: 1, boostHeld: true });
+      assert.equal(ctrlE.isGrinding, true, 'Dropping onto Suspension Bridge cable MUST engage Electric Rail Grinding');
+      assert.ok(ctrlE.overdrive > 45, 'Rail grinding MUST recharge Overdrive energy');
+      ctrlE.step(DT, { ...IDLE, moveY: 1, jumpJustPressed: true, jumpHeld: true });
+      assert.equal(ctrlE.isGrinding, false, 'Jumping off a grind rail MUST launch cleanly off the rail');
+      assert.ok(ctrlE.vel.y >= 14, `Rail Launch must impart strong upward velocity (got ${ctrlE.vel.y.toFixed(1)})`);
+
+      // F5. Wall-Slide Braking & Wall-Slide Kick
+      ctrlE.teleportTo({ x: 559.5, y: 11.0, z: 566, yaw: Math.PI / 2 }, true);
+      ctrlE.cameraYaw = -Math.PI / 2;
+      ctrlE.isGrounded = false;
+      ctrlE.vel.x = 6;
+      ctrlE.vel.y = -18;
+      for (let i = 0; i < 10; i++) ctrlE.step(DT, IDLE);
+      assert.equal(ctrlE.isWallSliding, true, 'Falling against a tall skyscraper wall MUST engage Wall-Slide braking');
+      assert.ok(ctrlE.vel.y >= -13, `Wall-Slide must clamp downward fall speed (got ${ctrlE.vel.y.toFixed(1)})`);
+      ctrlE.step(DT, { ...IDLE, jumpJustPressed: true, jumpHeld: true });
+      assert.ok(ctrlE.vel.y >= 14 && ctrlE.vel.x < -10, 'Wall-Slide Kick MUST launch away from wall and upward');
+
+      // F6. Kinetic Focus (Slow-Mo), Phase Dash (Instant Tier-3 Shatter!), and Flow Score + Perks
+      ctrlE.overdrive = 100;
+      for (let i = 0; i < 15; i++) ctrlE.updateFocusRealtime(DT, true);
+      assert.ok(
+        ctrlE.getEffectiveTimeScale(1.0) < 0.55 && ctrlE.overdrive < 100,
+        `Kinetic Focus MUST slow effective time scale (<0.55x) while draining Overdrive (scale=${ctrlE.getEffectiveTimeScale(1.0).toFixed(2)})`
+      );
+      ctrlE.updateFocusRealtime(DT, false);
+
+      // Phase Dash through an intact Tier 3 Pylon from low speed -> MUST shatter instantly!
+      physE.addBox({ minX: 594, maxX: 606, minY: -2, maxY: 0, minZ: 594, maxZ: 608, tag: 'ground' });
+      const t3Prop = rigE.destruction.spawnProp(3, { x: 600, y: 0, z: 600 }, 0);
+      ctrlE.teleportTo({ x: 600, y: 0.05, z: 602.5, yaw: Math.PI }, true);
+      ctrlE.cameraYaw = 0;
+      ctrlE.overdrive = 100;
+      ctrlE.dashCooldown = 0;
+      ctrlE.step(DT, IDLE);
+      ctrlE.step(DT, { ...IDLE, moveY: 1, dashJustPressed: true });
+      assert.ok(ctrlE.phaseTimer > 0 && ctrlE.horizontalSpeed >= 60, 'Phase Dash MUST surge speed >= 60 m/s with active phaseTimer');
+      for (let i = 0; i < 5; i++) {
+        rigE.destruction.checkShattersBeforeMove(ctrlE);
+        ctrlE.step(DT, { ...IDLE, moveY: 1 });
+      }
+      assert.equal(t3Prop.broken, true, 'Active Phase Dash MUST shatter an intact Tier 3 Pylon on contact');
+
+      // Flow Score banking & perks
+      const banked = ctrlE.bankFlowScore();
+      assert.ok(banked > 0 && ctrlE.flowScore >= banked, `Flow Score MUST bank positive trick points (banked=${banked})`);
+    }
+
     disposeRig(rigE);
   }
 
   console.log(
-    `AUDIT PASSED [v5.0 GRAND METROPOLIS]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Stop->Sink->Nearby Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Ground Turns & Ballistic Momentum-Locked Jumps (heading=${headingAfterTurn.toFixed(2)} rad), 78m Suspension Pylon Climb (${pylonPeakY.toFixed(1)}m), Ranked Anti-Skip + Directional Spawners + Wall Ceiling Guard verified, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
+    `AUDIT PASSED [v5.0 GRAND METROPOLIS]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Stop->Sink->Nearby Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Ground Turns & Ballistic Momentum-Locked Jumps (heading=${headingAfterTurn.toFixed(2)} rad), 78m Suspension Pylon Climb (${pylonPeakY.toFixed(1)}m), Parkour Pack (0ms Coyote, Pre-Land Buffer, Vault, Mantle, Cable Grind, Wall-Slide) & Speedster Pack (Focus, Phase Dash, Flow Score) verified, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
   );
 
   disposeRig(rig);
