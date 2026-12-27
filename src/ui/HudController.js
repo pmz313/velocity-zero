@@ -190,9 +190,7 @@ export class HudController {
     const seed = seedOverride || this.storage.state.settings.citySeed || 'SOLAR-777';
     const rec = this.storage.getRecordForSeed(seed);
     if (this.el.titlePbText) {
-      this.el.titlePbText.textContent = rec
-        ? `PB (${rec.seed}) ${formatTimeMs(rec.bestTimeMs)} · ${rec.cleanRating}`
-        : `RANKED PB (${seed}) · NOT SET YET`;
+      this.el.titlePbText.textContent = rec ? `PB ${formatTimeMs(rec.bestTimeMs)}` : 'PB --:--.---';
     }
   }
 
@@ -210,14 +208,14 @@ export class HudController {
   togglePhotoMode() {
     this.setPhotoMode(!this.photoMode);
     if (!this.photoMode) {
-      this.pushToast('HUD restored (H to hide)', '#00e5ff');
+      this.pushToast('HUD shown', '#00e5ff');
     }
   }
 
   showSplitDelta(deltaMs) {
     if (!this.el.splitDeltaPill) return;
     const isAhead = deltaMs <= 0;
-    this.el.splitDeltaPill.textContent = `SPLIT ${formatSplitDeltaMs(deltaMs)}`;
+    this.el.splitDeltaPill.textContent = formatSplitDeltaMs(deltaMs);
     this.el.splitDeltaPill.className = `split-delta-pill ${isAhead ? 'is-ahead' : 'is-behind'}`;
     if (this._splitTimer) clearTimeout(this._splitTimer);
     this._splitTimer = setTimeout(() => {
@@ -381,13 +379,13 @@ export class HudController {
 
     this.el.sbxConfirmSwitch?.addEventListener('click', () => {
       this.cb.onSwitchMode('sandbox');
-      this.setSandboxStatus('Switched to unranked Sandbox · PBs safe');
+      this.setSandboxStatus('Sandbox active');
       this.syncSandboxUi();
     });
 
     this.el.sbxEnterBtn.addEventListener('click', () => {
       this.cb.onSwitchMode(this.simConfig.isSandbox ? 'freeroam' : 'sandbox');
-      this.setSandboxStatus(this.simConfig.isSandbox ? 'Sandbox active · PBs isolated' : 'Returned to Free Roam');
+      this.setSandboxStatus(this.simConfig.isSandbox ? 'Sandbox active' : 'Free Roam');
       this.syncSandboxUi();
     });
 
@@ -395,7 +393,7 @@ export class HudController {
     const ensureSandboxForMutator = () => {
       if (this.simConfig.mode === 'ranked') {
         this.el.sbxRankedGuard?.classList.remove('is-hidden');
-        this.setSandboxStatus('Confirm switch above to unlock Sandbox');
+        this.setSandboxStatus('Confirm switch above');
         this.syncSandboxUi();
         return false;
       }
@@ -450,7 +448,7 @@ export class HudController {
       btn.addEventListener('click', () => {
         if (!ensureSandboxForMutator()) return;
         this.cb.onSandboxSpawn(btn.dataset.spawn);
-        this.setSandboxStatus(`Spawned ${btn.textContent.trim()} ahead`);
+        this.setSandboxStatus(`Spawned ${btn.textContent.trim()}`);
         this.syncSandboxUi();
       });
     });
@@ -460,13 +458,13 @@ export class HudController {
         const act = btn.dataset.sbxAction;
         if (act === 'reset-world') {
           this.cb.onSandboxResetWorld();
-          this.setSandboxStatus('Props, spawns & crowds reset');
+          this.setSandboxStatus('World reset');
         } else if (act === 'cycle-weather') {
           const label = this.cb.onCycleWeather();
-          if (label) this.setSandboxStatus(`Atmosphere: ${label}`);
+          if (label) this.setSandboxStatus(`Sky: ${label}`);
         } else if (act === 'drop-marker') {
           this.cb.onDropMarker();
-          this.setSandboxStatus('Route marker dropped at runner');
+          this.setSandboxStatus('Pin set');
         } else if (act === 'warp-marker') {
           this.closeAllDrawers();
           this.cb.onWarpMarker();
@@ -497,7 +495,7 @@ export class HudController {
       this.cb.onResetSaves();
       this.refreshTitlePb();
       this.syncSandboxUi();
-      this.pushToast('Local saves cleared');
+      this.pushToast('Saves cleared');
     });
 
     this.el.finishReplay.addEventListener('click', () => {
@@ -506,7 +504,7 @@ export class HudController {
     });
     this.el.finishSaveGhost.addEventListener('click', () => {
       this.cb.onSaveGhost();
-      this.pushToast('Run saved as local Replay Ghost');
+      this.pushToast('Ghost saved');
     });
     this.el.finishTitleBtn.addEventListener('click', () => {
       this.hideFinish();
@@ -516,7 +514,7 @@ export class HudController {
 
   syncDebugFreezeLabel(frozen) {
     if (this.el.dbgStepPause) {
-      this.el.dbgStepPause.textContent = frozen ? 'Resume Sim' : 'Freeze Sim';
+      this.el.dbgStepPause.textContent = frozen ? 'Resume' : 'Freeze';
     }
   }
 
@@ -547,8 +545,9 @@ export class HudController {
 
     if (this.el.pauseAutoFollow) this.el.pauseAutoFollow.checked = s.autoFollowCamera !== false;
 
-    const weatherLabel = WEATHER_PRESETS[s.weather]?.label || 'Golden Noon';
-    if (this.el.sbxWeatherBtn) this.el.sbxWeatherBtn.textContent = `Weather: ${weatherLabel}`;
+    const shortWeather = { 'golden-noon': 'Noon', 'solar-dawn': 'Dawn', 'amber-dusk': 'Dusk', 'neon-overcast': 'Overcast' };
+    const weatherLabel = shortWeather[s.weather] || WEATHER_PRESETS[s.weather]?.label || 'Noon';
+    if (this.el.sbxWeatherBtn) this.el.sbxWeatherBtn.textContent = `Sky: ${weatherLabel}`;
 
     const coarse = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
     const showTouch = s.touchControlsOverride === 'on' || (s.touchControlsOverride === 'auto' && coarse);
@@ -558,12 +557,12 @@ export class HudController {
       sh.classList.toggle('dock-left', s.profile === 'left-handed');
     });
 
-    const muteLabel = s.soundMuted ? 'Muted' : 'Audio';
+    const muteLabel = s.soundMuted ? 'Muted' : 'Sound';
     if (this.el.btnMuteLabel) this.el.btnMuteLabel.textContent = muteLabel;
     this.el.btnMute.classList.toggle('is-active', !s.soundMuted);
     if (this.el.btnTitleMuteLabel) this.el.btnTitleMuteLabel.textContent = muteLabel;
     this.el.btnTitleMute?.classList.toggle('is-active', !s.soundMuted);
-    if (this.el.pauseMuteBtn) this.el.pauseMuteBtn.textContent = s.soundMuted ? 'Audio: MUTED' : 'Audio: ON';
+    if (this.el.pauseMuteBtn) this.el.pauseMuteBtn.textContent = s.soundMuted ? 'Sound: Off' : 'Sound: On';
 
     this.syncSeedUi(s.citySeed || 'SOLAR-777');
   }
@@ -571,7 +570,7 @@ export class HudController {
   syncSeedUi(seedStr) {
     if (this.el.titleSeedInput) this.el.titleSeedInput.value = seedStr;
     if (this.el.pauseSeedInput) this.el.pauseSeedInput.value = seedStr;
-    if (this.el.seedBadge) this.el.seedBadge.textContent = `SEED ${seedStr}`;
+    if (this.el.seedBadge) this.el.seedBadge.textContent = seedStr;
   }
 
   syncSandboxUi(ghostInfo) {
@@ -588,7 +587,7 @@ export class HudController {
     const isRanked = c.mode === 'ranked';
     this.el.sbxRankedGuard?.classList.toggle('is-hidden', !isRanked);
     this.el.sbxEnterBtn.classList.toggle('is-hidden', isRanked);
-    this.el.sbxEnterBtn.textContent = c.isSandbox ? 'Exit Sandbox -> Free Roam' : 'Activate Sandbox Mode';
+    this.el.sbxEnterBtn.textContent = c.isSandbox ? 'Exit Sandbox' : 'Enter Sandbox';
 
     this.el.sbxInfOverdrive.checked = c.infiniteOverdrive;
     this.el.sbxGravity.value = String(c.gravityScale);
@@ -614,7 +613,7 @@ export class HudController {
     const spawnBtn = document.createElement('button');
     spawnBtn.type = 'button';
     spawnBtn.className = 'mini-btn';
-    spawnBtn.textContent = 'Grand Plaza';
+    spawnBtn.textContent = 'Plaza';
     spawnBtn.addEventListener('click', () => {
       this.closeAllDrawers();
       this.cb.onWarpCheckpoint(-1);
@@ -652,22 +651,22 @@ export class HudController {
   showFinish(summary) {
     this.setPhotoMode(false);
     this.el.finishTitle.textContent = summary.isSandbox
-      ? 'SANDBOX CIRCUIT COMPLETE'
+      ? 'SANDBOX RUN'
       : summary.isNewPB
-      ? 'NEW PERSONAL BEST'
-      : 'CIRCUIT COMPLETE';
+      ? 'NEW BEST'
+      : 'RUN COMPLETE';
 
     this.el.finishSub.textContent = summary.isSandbox
-      ? 'Tagged SANDBOX — ranked Personal Best leaderboards remain protected.'
+      ? 'Unranked Sandbox'
       : summary.practiceGraceUsed
-      ? 'Practice Grace was used — unranked completion.'
-      : `Strict Zero-Coyote-Time Ranked Run · Seed ${summary.seed}`;
+      ? 'Unranked (Jump Grace)'
+      : `Seed ${summary.seed}`;
 
     this.el.finishStats.innerHTML = `
-      <div class="stat-tile"><div class="stat-tile-label">Final Time</div><div class="stat-tile-val">${formatTimeMs(summary.timeMs)}</div></div>
-      <div class="stat-tile"><div class="stat-tile-label">Peak Speed</div><div class="stat-tile-val">${Math.round(summary.maxSpeed * 3.6)} km/h</div></div>
-      <div class="stat-tile"><div class="stat-tile-label">Line Rating</div><div class="stat-tile-val">${summary.cleanRating}</div></div>
-      <div class="stat-tile"><div class="stat-tile-label">Dispatches</div><div class="stat-tile-val">${summary.dispatchesCleared}</div></div>
+      <div class="stat-tile"><div class="stat-tile-label">Time</div><div class="stat-tile-val">${formatTimeMs(summary.timeMs)}</div></div>
+      <div class="stat-tile"><div class="stat-tile-label">Top Speed</div><div class="stat-tile-val">${Math.round(summary.maxSpeed * 3.6)} km/h</div></div>
+      <div class="stat-tile"><div class="stat-tile-label">Rating</div><div class="stat-tile-val">${summary.cleanRating}</div></div>
+      <div class="stat-tile"><div class="stat-tile-label">Ops</div><div class="stat-tile-val">${summary.dispatchesCleared}</div></div>
     `;
     this.el.finishOverlay.classList.remove('is-hidden');
   }
@@ -758,16 +757,17 @@ export class HudController {
     }
 
     const isOpenWorld = t.isFreeRoam || this.simConfig.isSandbox;
-    const timeStr = isOpenWorld ? `CHUNK ${t.chunkLabel}` : formatTimeMs(t.elapsedMs);
+    const timeStr = isOpenWorld ? `${t.chunkLabel}` : formatTimeMs(t.elapsedMs);
     if (prev.timeStr !== timeStr) {
       prev.timeStr = timeStr;
       this.el.timerValue.textContent = timeStr;
     }
 
-    const cpStr = isOpenWorld ? 'INFINITE' : `CP ${t.checkpointsPassed}/${t.checkpointsTotal}`;
+    const cpStr = isOpenWorld ? '' : `CP ${t.checkpointsPassed}/${t.checkpointsTotal}`;
     if (prev.cpStr !== cpStr) {
       prev.cpStr = cpStr;
       this.el.cpValue.textContent = cpStr;
+      this.el.cpValue.classList.toggle('is-hidden', !cpStr);
     }
 
     if (prev.cleanRating !== t.cleanRating) {
@@ -790,16 +790,16 @@ export class HudController {
       prev.groundKey = groundKey;
       this.el.groundDot.classList.toggle('is-air', t.isSinking || (!t.isGrounded && !t.isWallRunning && !t.isWallClimbing));
       this.el.groundLabel.textContent = t.isSinking
-        ? 'SINKING · RESPAWNING NEARBY'
+        ? 'SINKING'
         : t.isWallClimbing
-        ? '90° WALL-CLIMB ACTIVE'
+        ? 'WALL-CLIMB'
         : t.isOnWater
-        ? 'HYDRO-RUN · KEEP MOVING!'
+        ? 'HYDRO-RUN'
         : t.isGrounded
-        ? 'GROUNDED · JUMP LIVE'
+        ? 'GROUNDED'
         : t.isWallRunning
-        ? 'WALL-RUN ACTIVE'
-        : 'AIRBORNE · 0ms COYOTE';
+        ? 'WALL-RUN'
+        : 'AIRBORNE';
     }
 
     const rescueStr = `OPS ${t.dispatchesCleared}`;
@@ -815,10 +815,9 @@ export class HudController {
       if (t.comboCount > 0) this.el.comboPill.textContent = `FLOW x${t.comboCount}`;
     }
 
-    // Directional Compass + Waypoint Chevron
+    // Directional Compass + Waypoint Chevron (single clean tracker for CPs, Dispatches & Pins)
     if (this.el.compassHeading && typeof t.cameraYaw === 'number') {
-      // cameraYaw = 0 faces North (-Z), -PI/2 faces East (+X), PI faces South (+Z), +PI/2 faces West (-X)
-      const deg = ((-t.cameraYaw * 180) / Math.PI % 360 + 360) % 360;
+      const deg = (((-t.cameraYaw * 180) / Math.PI) % 360 + 360) % 360;
       const cardIdx = Math.round(deg / 45) % 8;
       const card = COMPASS_CARDINALS[cardIdx];
       if (prev.compassCard !== card) {
@@ -847,22 +846,19 @@ export class HudController {
       }
     }
 
+    // Deduplicate dispatch UI: Compass tracks distance/direction; show Action prompt cleanly when in range!
     const d = t.nearestDispatch;
-    const dispKey = d ? `${d.id}:${d.distance}:${d.inRange}` : 'none';
+    const dispKey = d ? `${d.id}:${d.inRange}` : 'none';
     if (prev.dispKey !== dispKey) {
       prev.dispKey = dispKey;
-      if (!d) {
-        this.el.dispatchBanner.classList.add('is-hidden');
+      this.el.dispatchBanner.classList.add('is-hidden');
+      if (!d || !d.inRange) {
         this.el.contextActBtn.classList.add('is-hidden');
         this.el.padAct?.classList.remove('is-highlighted');
       } else {
-        this.el.dispatchBanner.classList.remove('is-hidden');
-        this.el.dispatchBanner.classList.toggle('is-in-range', d.inRange);
-        this.el.dispatchDot.style.background = `#${d.colorHex.toString(16).padStart(6, '0')}`;
-        this.el.dispatchText.textContent = `${d.label} · ${d.distance}m`;
-        this.el.contextActBtn.classList.toggle('is-hidden', !d.inRange);
-        this.el.padAct?.classList.toggle('is-highlighted', d.inRange);
-        if (d.inRange) this.el.contextActLabel.textContent = d.verb;
+        this.el.contextActBtn.classList.remove('is-hidden');
+        this.el.padAct?.classList.add('is-highlighted');
+        this.el.contextActLabel.textContent = d.verb.split(' ')[0];
       }
     }
   }

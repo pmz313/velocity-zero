@@ -1473,3 +1473,56 @@ dialog#debug-drawer::backdrop {
   #hud-root.touch-visible .touch-pad.pad-slide { width: 54px; height: 54px; }
   #hud-root.touch-visible .touch-pad.pad-act { width: 50px; height: 50px; }
 }
+
+/* Streamlined minimal HUD & drawer polish */
+.sub-stat.is-hidden {
+  display: none;
+}
+
+.hud-plate {
+  padding: 6px 12px;
+}
+
+.hud-btn {
+  padding: 6px 10px;
+  gap: 5px;
+}
+
+.telemetry-card {
+  min-width: 218px;
+  padding: 8px 13px;
+  gap: 12px;
+}
+
+.controls-hint-bar {
+  padding: 6px 11px;
+  gap: 9px;
+  opacity: 0.78;
+}
+
+.drawer-panel {
+  width: min(352px, 90dvw);
+  gap: 8px;
+}
+
+.drawer-header {
+  padding-bottom: 8px;
+}
+
+.drawer-section {
+  padding: 10px 12px;
+  gap: 7px;
+}
+
+.control-row {
+  font-size: 12.5px;
+}
+
+@media (max-width: 560px) {
+  .hud-cluster-actions .hud-btn span {
+    display: none;
+  }
+  .hud-cluster-actions .hud-btn {
+    padding: 6px 9px;
+  }
+}
