@@ -59,7 +59,7 @@ const html = `<!DOCTYPE html>
           <span id="hud-clean-rating" class="sub-stat">PURE CLEAN</span>
         </div>
 
-        <div class="hud-cluster">
+        <div class="hud-cluster hud-cluster-actions">
           <button id="btn-hud-restart" type="button" class="hud-btn" aria-label="Instant Restart" title="Instant Restart (R)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
             <span>Reset</span>
@@ -83,9 +83,19 @@ const html = `<!DOCTYPE html>
         </div>
       </header>
 
-      <!-- Mid-Layer: Dispatch Beacon, Combo Chip, Context Action, Toast Feed -->
+      <!-- Mid-Layer: Directional Compass, Waypoint/Dispatch Beacon, Split Delta, Combo Chip, Context Action, Toast Feed -->
       <div class="hud-mid-layer">
         <div class="mid-top-stack">
+          <div id="hud-compass" class="hud-compass" aria-label="Directional Compass">
+            <span id="compass-heading" class="compass-heading">N</span>
+            <span class="compass-sep" aria-hidden="true">·</span>
+            <div id="compass-waypoint" class="compass-wp is-hidden">
+              <span id="compass-arrow" class="compass-arrow" aria-hidden="true">▲</span>
+              <span id="compass-wp-label">CP 1 · 148m</span>
+            </div>
+            <span id="compass-idle" class="compass-idle">EXPLORE</span>
+          </div>
+          <div id="split-delta-pill" class="split-delta-pill is-hidden" aria-live="polite"></div>
           <div id="dispatch-banner" class="is-hidden" aria-live="polite">
             <span id="dispatch-dot" class="dispatch-dot"></span>
             <span id="dispatch-text">DISPATCH</span>
@@ -160,14 +170,20 @@ const html = `<!DOCTYPE html>
 
           <div class="hud-plate controls-hint-bar">
             <span><kbd>WASD</kbd>Run / 90° Wall-Climb</span>
-            <span><kbd>Shift</kbd>Hyper Boost</span>
-            <span><kbd>Space</kbd>Jump / Wall-Kick</span>
-            <span><kbd>E/C</kbd>Slide/Dive</span>
+            <span><kbd>Shift</kbd>Turbo</span>
+            <span><kbd>Space</kbd>Jump</span>
+            <span><kbd>E/C</kbd>Slide</span>
             <span><kbd>F</kbd>Act</span>
+            <span><kbd>Q</kbd>Center Cam</span>
+            <span><kbd>H</kbd>Hide HUD</span>
             <span><kbd>B</kbd>Sandbox</span>
           </div>
         </footer>
       </div>
+
+      <button id="btn-hud-restore" type="button" class="hud-btn hud-restore-chip" aria-label="Show HUD">
+        <span>Show HUD (H)</span>
+      </button>
     </div>
 
     <!-- STREAMLINED TITLE SCREEN (INFINITE VOXEL METROPOLIS) -->
@@ -177,9 +193,15 @@ const html = `<!DOCTYPE html>
           <div>
             <div class="brand-eyebrow">Infinite Voxel Metropolis · Grand Solar Lake &amp; Suspension Bridge</div>
             <h1 class="brand-title">VELOCITY <span class="brand-slash">//</span> ZERO</h1>
-            <p class="brand-sub">Tear across NYC Art Deco spires, SF quartz pyramids, and Tokyo neon towers at 400 km/h—climb 90° skyscrapers and suspension pylons, carve sharp lightning-streaked turns, and hydro-run across the sunlit lake without stopping.</p>
+            <p class="brand-sub">Tear across NYC Art Deco spires, SF quartz pyramids, and Tokyo neon towers at 400 km/h—climb 90° skyscrapers and suspension pylons, carve razor-sharp turbo turns, and hydro-run across the sunlit lake.</p>
           </div>
-          <span class="hud-badge is-ranked">v5.0 GRAND</span>
+          <div class="brand-actions">
+            <span class="hud-badge is-ranked">v5.0 GRAND</span>
+            <button id="btn-title-mute" type="button" class="hud-btn" aria-label="Toggle Sound">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              <span id="btn-title-mute-label">Audio</span>
+            </button>
+          </div>
         </div>
 
         <div class="seed-panel" aria-label="Infinite Metropolis World Seed">
@@ -220,7 +242,7 @@ const html = `<!DOCTYPE html>
             <span class="sub-stat">Touch HUD</span>
             <div class="seg-group" role="group" aria-label="Touch Controls Visibility">
               <button type="button" class="seg-btn is-active" data-touch-choice="auto">Auto</button>
-              <button type="button" class="seg-btn" data-touch-choice="on">Show</button>
+              <button type="button" class="seg-btn" data-touch-choice="on">Always Show</button>
               <button type="button" class="seg-btn" data-touch-choice="off">Hide</button>
             </div>
           </div>
@@ -264,7 +286,10 @@ const html = `<!DOCTYPE html>
               <button id="pause-restart" type="button" class="mini-btn">Restart Run</button>
               <button id="pause-open-sandbox" type="button" class="mini-btn">Sandbox Lab</button>
             </div>
-            <button id="pause-to-title" type="button" class="mini-btn">Return to Title</button>
+            <div class="spawner-grid">
+              <button id="pause-mute-btn" type="button" class="mini-btn">Audio: ON</button>
+              <button id="pause-to-title" type="button" class="mini-btn">Title Screen</button>
+            </div>
           </div>
 
           <div class="drawer-section">
@@ -294,47 +319,68 @@ const html = `<!DOCTYPE html>
           </div>
 
           <div class="drawer-section">
-            <h3>Controls &amp; Display</h3>
+            <h3>Controls, Audio &amp; Display</h3>
             <label class="control-row">
               <span>HUD Profile</span>
               <select id="pause-profile-select">
                 <option value="default">Default</option>
-                <option value="left-handed">Left-Handed Mirrored</option>
-                <option value="time-trial">Pure Time-Trial</option>
+                <option value="left-handed">Left-Handed</option>
+                <option value="time-trial">Time-Trial</option>
               </select>
             </label>
             <label class="control-row">
-              <span>Touch Controls</span>
+              <span>Touch HUD</span>
               <select id="pause-touch-select">
-                <option value="auto">Auto (Touch Devices)</option>
+                <option value="auto">Auto</option>
                 <option value="on">Always Show</option>
-                <option value="off">Hide Touch Pads</option>
+                <option value="off">Hide</option>
               </select>
             </label>
             <label class="control-row">
               <span>Resolution Cap</span>
               <select id="pause-dpr-select">
-                <option value="auto">Auto (<= 2.0x)</option>
+                <option value="auto">Auto (&lt;= 2.0x)</option>
                 <option value="1">1.0x (Battery)</option>
                 <option value="1.5">1.5x (Balanced)</option>
                 <option value="2">2.0x (Crisp)</option>
               </select>
+            </label>
+            <label class="control-row">
+              <span>Volume (<span id="pause-volume-val">65%</span>)</span>
+              <input id="pause-volume" type="range" min="0" max="100" step="5" value="65" />
+            </label>
+            <label class="control-row">
+              <span>Mouse Sens (<span id="pause-mouse-sens-val">1.0x</span>)</span>
+              <input id="pause-mouse-sens" type="range" min="0.3" max="2.5" step="0.1" value="1.0" />
+            </label>
+            <label class="control-row">
+              <span>Stick Deadzone (<span id="pause-deadzone-val">12%</span>)</span>
+              <input id="pause-deadzone" type="range" min="4" max="35" step="1" value="12" />
+            </label>
+            <label class="control-row">
+              <span>Auto-Follow Camera</span>
+              <input id="pause-autofollow" type="checkbox" checked />
             </label>
           </div>
         </div>
       </div>
     </dialog>
 
-    <!-- SANDBOX PLAYGROUND DRAWER (TABBED) -->
+    <!-- SANDBOX PLAYGROUND DRAWER (TABBED · UNBLURRED LIVE PREVIEW) -->
     <dialog id="sandbox-drawer" class="vz-drawer" aria-label="Sandbox Velocity Playground">
       <div class="drawer-shell">
         <div class="drawer-panel">
           <div class="drawer-header">
             <div>
               <h2>VELOCITY PLAYGROUND</h2>
-              <div class="sub-stat">Unranked Sandbox · PBs Isolated</div>
+              <div id="sbx-inline-status" class="sub-stat">Live Viewport · Unranked Sandbox</div>
             </div>
             <button id="sandbox-close" type="button" class="hud-btn" autofocus aria-label="Close Sandbox Drawer">Close</button>
+          </div>
+
+          <div id="sbx-ranked-guard" class="ranked-guard-banner is-hidden" role="alert">
+            <span>Ranked Circuit active — confirm to switch into unranked Sandbox without corrupting PBs.</span>
+            <button id="sbx-confirm-switch" type="button" class="secondary-btn">Switch Ranked -> Sandbox</button>
           </div>
 
           <button id="sbx-enter-btn" type="button" class="secondary-btn">Activate Sandbox Mode</button>
@@ -382,7 +428,7 @@ const html = `<!DOCTYPE html>
 
           <div class="drawer-tab-pane is-hidden" data-sbx-pane="spawners">
             <div class="drawer-section">
-              <h3>Spawn Ahead of Runner</h3>
+              <h3>Spawn Ahead (Faces Your Heading)</h3>
               <div class="spawner-grid">
                 <button type="button" class="mini-btn" data-spawn="t1">Tier 1 Crate</button>
                 <button type="button" class="mini-btn" data-spawn="t2">Tier 2 Glass</button>
@@ -395,7 +441,7 @@ const html = `<!DOCTYPE html>
               </div>
               <div class="spawner-grid">
                 <button type="button" class="mini-btn" data-sbx-action="reset-world">Reset World</button>
-                <button type="button" class="mini-btn" data-sbx-action="cycle-weather">Cycle Weather</button>
+                <button id="sbx-weather-btn" type="button" class="mini-btn" data-sbx-action="cycle-weather">Weather: Golden Noon</button>
               </div>
             </div>
           </div>
@@ -408,7 +454,7 @@ const html = `<!DOCTYPE html>
                 <button type="button" class="mini-btn" data-sbx-action="warp-marker">Warp Marker</button>
               </div>
               <div id="sbx-checkpoint-warps" class="spawner-grid"></div>
-              <div id="sbx-ghost-status" class="sub-stat">No ghost saved for this course</div>
+              <div id="sbx-ghost-status" class="sub-stat">No ghost saved for this seed</div>
               <div class="spawner-grid">
                 <button type="button" class="mini-btn" data-sbx-action="save-ghost">Save Ghost</button>
                 <button type="button" class="mini-btn" data-sbx-action="toggle-ghost">Toggle Ghost</button>
@@ -420,16 +466,16 @@ const html = `<!DOCTYPE html>
       </div>
     </dialog>
 
-    <!-- DEBUG DRAWER -->
-    <dialog id="debug-drawer" class="vz-drawer" aria-label="Debug & Diagnostics Drawer">
+    <!-- DEBUG DRAWER (NON-MODAL LIVE INPUT PASS-THROUGH) -->
+    <dialog id="debug-drawer" class="vz-drawer vz-drawer-live" aria-label="Debug & Diagnostics Drawer">
       <div class="drawer-shell">
         <div class="drawer-panel">
           <div class="drawer-header">
             <div>
               <h2>DEBUG &amp; TELEMETRY</h2>
-              <div class="sub-stat">Live Viewport Unblurred</div>
+              <div class="sub-stat">Live Controls Active · Unblurred</div>
             </div>
-            <button id="debug-close" type="button" class="hud-btn" autofocus aria-label="Close Debug Drawer">Close</button>
+            <button id="debug-close" type="button" class="hud-btn" aria-label="Close Debug Drawer">Close</button>
           </div>
 
           <div class="drawer-section">

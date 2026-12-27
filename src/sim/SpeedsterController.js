@@ -287,6 +287,21 @@ export class SpeedsterController {
     this.pos.x += tangX * this.wallStrafeSpeed * dt;
     this.pos.z += tangZ * this.wallStrafeSpeed * dt;
 
+    // Overhead ceiling guard (skybridges, bridge crossbeams, overhangs) — never clip through undersides!
+    if (this.wallClimbSpeed > 0) {
+      const climbVelProbe = { y: this.wallClimbSpeed };
+      if (this.physics.resolveCeiling(this.pos, climbVelProbe, this.radius, this.getActiveHeight())) {
+        this.isWallClimbing = false;
+        this.vel.x = n.x * 10 + tangX * this.wallStrafeSpeed * 0.4;
+        this.vel.z = n.z * 10 + tangZ * this.wallStrafeSpeed * 0.4;
+        this.vel.y = -2.0;
+        this.wallNormal = null;
+        this.wallBox = null;
+        this._wallCooldown = 0.24;
+        return true;
+      }
+    }
+
     // Keep runner flush outside the wall face at exact radius distance
     const offset = this.radius + 0.04;
     if (n.x > 0.5) this.pos.x = box.maxX + offset;
@@ -965,6 +980,7 @@ export class SpeedsterController {
         this.bumpCombo('MACH SPEED RING');
         this.eventBus.emit('trigger:speedRing', { pos: { x: t.x, y: t.y, z: t.z }, id: t.id });
       } else if (t.type === 'checkpoint') {
+        if (this.config.isFreeRoam || this.config.isSandbox) continue;
         const idx = t.data.index ?? 0;
         if (!this._passedCheckpoints.has(idx)) {
           this._passedCheckpoints.add(idx);
@@ -982,15 +998,40 @@ export class SpeedsterController {
             pos: { x: t.x, y: t.y, z: t.z },
           });
         }
-      } else if (t.type === 'finish' && !this.finished && !this.config.isFreeRoam) {
+      } else if (t.type === 'finish' && !this.finished && !this.config.isFreeRoam && !this.config.isSandbox) {
+        const required = t.data?.requiredCheckpoints ?? 0;
+        if (this._passedCheckpoints.size < required) {
+          if (!this._triggerCooldowns.has('finish_blocked_toast')) {
+            this._triggerCooldowns.set('finish_blocked_toast', 1.4);
+            this.eventBus.emit('trigger:finishBlocked', {
+              passed: this._passedCheckpoints.size,
+              required,
+              pos: { x: t.x, y: t.y, z: t.z },
+            });
+          }
+          continue;
+        }
         this.finished = true;
         this.eventBus.emit('trigger:finish', { pos: { x: t.x, y: t.y, z: t.z } });
       }
     }
   }
 
+  recenterCamera() {
+    this.cameraYaw = this.yaw - Math.PI;
+    this.cameraPitch = 0.22;
+    this._manualOrbitCooldown = 0;
+  }
+
   getPassedCheckpointCount() {
     return this._passedCheckpoints.size;
+  }
+
+  getNextUnpassedCheckpointIndex(total) {
+    for (let i = 0; i < total; i++) {
+      if (!this._passedCheckpoints.has(i)) return i;
+    }
+    return -1;
   }
 
   toCompactFrame(elapsedMs) {
@@ -1010,6 +1051,7 @@ export class SpeedsterController {
       Math.round(this.yaw * 1000) / 1000,
       Math.round(this.speed * 10) / 10,
       tierIdx,
+      this.isWallClimbing ? 1 : 0,
     ];
   }
 }

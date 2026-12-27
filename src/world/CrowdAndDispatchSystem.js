@@ -195,9 +195,27 @@ export class CrowdAndDispatchSystem {
   }
 
   _spawnPedestrian(def, dynamic, chunkKey = null) {
-    if (this.pedestrians.length >= MAX_PEDS) return null;
-    const idx = this.pedestrians.length;
+    let idx = this.pedestrians.length;
     const role = def.role || 'commuter';
+
+    if (idx >= MAX_PEDS) {
+      if (!dynamic) return null;
+      // Recycle farthest non-dynamic pedestrian slot so Sandbox Spawn Civilian always shows a civilian!
+      let farIdx = -1;
+      let farDistSq = -1;
+      for (let i = 0; i < this.pedestrians.length; i++) {
+        const p = this.pedestrians[i];
+        if (p.dynamic) continue;
+        const dSq = (p.x - def.x) * (p.x - def.x) + (p.z - def.z) * (p.z - def.z);
+        if (dSq > farDistSq) {
+          farDistSq = dSq;
+          farIdx = i;
+        }
+      }
+      if (farIdx < 0) farIdx = 0;
+      idx = farIdx;
+    }
+
     this._tmpColor.setHex(ROLE_COLORS[role] || ROLE_COLORS.commuter);
     this._bodyInst.setColorAt(idx, this._tmpColor);
     if (this._bodyInst.instanceColor) this._bodyInst.instanceColor.needsUpdate = true;
@@ -219,7 +237,11 @@ export class CrowdAndDispatchSystem {
       dynamic,
       chunkKey,
     };
-    this.pedestrians.push(ped);
+    if (idx < this.pedestrians.length) {
+      this.pedestrians[idx] = ped;
+    } else {
+      this.pedestrians.push(ped);
+    }
     this._bodyInst.count = this.pedestrians.length;
     this._headInst.count = this.pedestrians.length;
     return ped;
@@ -273,8 +295,9 @@ export class CrowdAndDispatchSystem {
 
     this.dispatchGroup.add(group);
 
+    this._nextDispatchId = (this._nextDispatchId || 0) + 1;
     const disp = {
-      id: `disp_${chunkKey || 'dyn'}_${this.dispatches.length + 1}`,
+      id: `disp_${chunkKey || 'dyn'}_${this._nextDispatchId}`,
       type,
       label: meta.label,
       verb: meta.verb,
@@ -413,6 +436,9 @@ export class CrowdAndDispatchSystem {
           type: closest.type,
           label: closest.label,
           verb: closest.verb,
+          x: closest.x,
+          y: closest.y,
+          z: closest.z,
           distance: Math.round(closestDist),
           inRange: Boolean(activeInRange && activeInRange.id === closest.id),
           colorHex: closest.colorHex,

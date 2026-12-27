@@ -21,10 +21,10 @@ export class ReplaySystem {
     };
   }
 
-  startRun() {
+  startRun(currentSeed = null) {
     this.currentFrames = [];
     this._recordAccumMs = 0;
-    this.activeGhost = this.storage.getGhost();
+    this.activeGhost = this.storage.getGhost(currentSeed);
   }
 
   captureTick(controller, elapsedMs, dtMs) {
@@ -54,8 +54,8 @@ export class ReplaySystem {
     return ok;
   }
 
-  clearGhost() {
-    this.storage.clearGhost();
+  clearGhost(seed = null) {
+    this.storage.clearGhost(seed);
     this.activeGhost = null;
   }
 
@@ -69,18 +69,30 @@ export class ReplaySystem {
     return this.routeMarker;
   }
 
-  sampleGhost(elapsedMs) {
+  sampleGhost(elapsedMs, currentSeed = null) {
     if (!this.ghostPlaybackEnabled || !this.activeGhost || this.activeGhost.frames.length < 2) {
+      return null;
+    }
+    if (currentSeed && this.activeGhost.seed && this.activeGhost.seed !== currentSeed) {
       return null;
     }
     const frames = this.activeGhost.frames;
     if (elapsedMs <= frames[0][0]) {
       const f = frames[0];
-      return { x: f[1], y: f[2], z: f[3], yaw: f[4], speed: f[5], tierIdx: f[6] };
+      return { x: f[1], y: f[2], z: f[3], yaw: f[4], speed: f[5], tierIdx: f[6], wallClimbing: Boolean(f[7]) };
     }
     const last = frames[frames.length - 1];
     if (elapsedMs >= last[0]) {
-      return { x: last[1], y: last[2], z: last[3], yaw: last[4], speed: last[5], tierIdx: last[6], done: true };
+      return {
+        x: last[1],
+        y: last[2],
+        z: last[3],
+        yaw: last[4],
+        speed: last[5],
+        tierIdx: last[6],
+        wallClimbing: Boolean(last[7]),
+        done: true,
+      };
     }
 
     let lo = 0;
@@ -106,6 +118,7 @@ export class ReplaySystem {
       yaw: a[4] + dyaw * t,
       speed: a[5] + (b[5] - a[5]) * t,
       tierIdx: a[6],
+      wallClimbing: Boolean(a[7]),
       done: false,
     };
   }

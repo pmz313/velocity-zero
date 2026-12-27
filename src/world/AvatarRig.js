@@ -351,6 +351,9 @@ export class AvatarRig {
     this.root.visible = true;
     this.root.position.set(sample.x, sample.y, sample.z);
     this.root.rotation.y = sample.yaw;
+    this.bodyPivot.rotation.x = sample.wallClimbing ? -Math.PI * 0.5 : 0;
+    this.bodyPivot.position.z = sample.wallClimbing ? 0.35 : 0;
+    this.bodyPivot.position.y = sample.wallClimbing ? 0.85 : 0;
     const phase = timeSec * (5 + sample.speed * 0.4);
     const amp = Math.min(1.1, 0.3 + sample.speed * 0.02);
     this.pelvis.position.y = 0.94;

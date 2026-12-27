@@ -73,54 +73,51 @@ export class DebugGizmos {
     for (const d of this._staticDisposables) d.dispose();
     this._staticDisposables.length = 0;
 
-    const solidMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.5 });
-    const rampMat = new THREE.LineBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.7 });
-    const trigMat = new THREE.LineBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.75 });
-    this._staticDisposables.push(solidMat, rampMat, trigMat);
+    const pushBoxEdges = (arr, x0, x1, y0, y1, z0, z1) => {
+      // Bottom 4 edges
+      arr.push(x0, y0, z0, x1, y0, z0, x1, y0, z0, x1, y0, z1, x1, y0, z1, x0, y0, z1, x0, y0, z1, x0, y0, z0);
+      // Top 4 edges
+      arr.push(x0, y1, z0, x1, y1, z0, x1, y1, z0, x1, y1, z1, x1, y1, z1, x0, y1, z1, x0, y1, z1, x0, y1, z0);
+      // Vertical 4 edges
+      arr.push(x0, y0, z0, x0, y1, z0, x1, y0, z0, x1, y1, z0, x1, y0, z1, x1, y1, z1, x0, y0, z1, x0, y1, z1);
+    };
 
-    for (const b of this.physics.solids) {
-      const boxGeo = new THREE.BoxGeometry(b.maxX - b.minX, b.maxY - b.minY, b.maxZ - b.minZ);
-      const edges = new THREE.EdgesGeometry(boxGeo);
-      boxGeo.dispose();
-      const seg = new THREE.LineSegments(edges, solidMat);
-      seg.position.set((b.minX + b.maxX) * 0.5, (b.minY + b.maxY) * 0.5, (b.minZ + b.maxZ) * 0.5);
+    const addBatchedLines = (verts, color, opacity) => {
+      if (verts.length === 0) return;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+      const seg = new THREE.LineSegments(geo, mat);
+      seg.frustumCulled = false;
       this.staticWireframes.add(seg);
-      this._staticDisposables.push(edges);
-    }
+      this._staticDisposables.push(geo, mat);
+    };
 
+    const solidVerts = [];
+    for (const b of this.physics.solids) {
+      pushBoxEdges(solidVerts, b.minX, b.maxX, b.minY, b.maxY, b.minZ, b.maxZ);
+    }
+    addBatchedLines(solidVerts, 0x38bdf8, 0.5);
+
+    const rampVerts = [];
     for (const r of this.physics.ramps) {
       const h = Math.max(0.2, r.topY - r.baseY);
-      const boxGeo = new THREE.BoxGeometry(r.maxX - r.minX, h, r.maxZ - r.minZ);
-      const edges = new THREE.EdgesGeometry(boxGeo);
-      boxGeo.dispose();
-      const seg = new THREE.LineSegments(edges, rampMat);
-      seg.position.set((r.minX + r.maxX) * 0.5, r.baseY + h * 0.5, (r.minZ + r.maxZ) * 0.5);
-      this.staticWireframes.add(seg);
-      this._staticDisposables.push(edges);
+      pushBoxEdges(rampVerts, r.minX, r.maxX, r.baseY, r.baseY + h, r.minZ, r.maxZ);
     }
+    addBatchedLines(rampVerts, 0xf97316, 0.7);
 
+    const trigVerts = [];
     for (const t of this.physics.triggers) {
-      const boxGeo = new THREE.BoxGeometry(t.rx * 2, t.ry * 2, t.rz * 2);
-      const edges = new THREE.EdgesGeometry(boxGeo);
-      boxGeo.dispose();
-      const seg = new THREE.LineSegments(edges, trigMat);
-      seg.position.set(t.x, t.y, t.z);
-      this.staticWireframes.add(seg);
-      this._staticDisposables.push(edges);
+      pushBoxEdges(trigVerts, t.x - t.rx, t.x + t.rx, t.y - t.ry, t.y + t.ry, t.z - t.rz, t.z + t.rz);
     }
+    addBatchedLines(trigVerts, 0xa855f7, 0.75);
 
-    const propMat = new THREE.LineBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.85 });
-    this._staticDisposables.push(propMat);
+    const propVerts = [];
     for (const pc of this.physics.propColliders) {
       if (!pc.active) continue;
-      const boxGeo = new THREE.BoxGeometry(pc.maxX - pc.minX, pc.maxY - pc.minY, pc.maxZ - pc.minZ);
-      const edges = new THREE.EdgesGeometry(boxGeo);
-      boxGeo.dispose();
-      const seg = new THREE.LineSegments(edges, propMat);
-      seg.position.set((pc.minX + pc.maxX) * 0.5, (pc.minY + pc.maxY) * 0.5, (pc.minZ + pc.maxZ) * 0.5);
-      this.staticWireframes.add(seg);
-      this._staticDisposables.push(edges);
+      pushBoxEdges(propVerts, pc.minX, pc.maxX, pc.minY, pc.maxY, pc.minZ, pc.maxZ);
     }
+    addBatchedLines(propVerts, 0xfacc15, 0.85);
   }
 
   setRouteMarker(marker) {

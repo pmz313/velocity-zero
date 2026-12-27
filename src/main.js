@@ -112,12 +112,19 @@ class GameApp {
           this.world.syncWaterEnvironment(p.fog, p.skyMid, p.fogNear, p.fogFar);
         },
         onToggleMute: () => this.sound.setMuted(!this.sound.muted),
+        onVolumeChange: (vol) => this.sound.setVolume(vol),
         onTriggerAct: () => {
           this.input.actionState.actJustPressed = true;
         },
-        onDrawerStateChange: ({ open, shouldPauseSim }) => {
+        onDrawerStateChange: ({ open, name, shouldPauseSim, closedDebug }) => {
           this.drawerPaused = Boolean(open && shouldPauseSim);
-          this.input.setGameplayActive(this.mode === 'PLAYING' && !open);
+          if (closedDebug && this.debugFrozen) {
+            this.debugFrozen = false;
+            this.hud.syncDebugFreezeLabel(false);
+          }
+          // Keep gameplay controls LIVE when Debug drawer is open (non-modal)!
+          const allowLiveInput = this.mode === 'PLAYING' && (!open || name === 'debug');
+          this.input.setGameplayActive(allowLiveInput);
           this.sound.setPaused(this.drawerPaused || this.tabHidden);
           if (open) this.hud.syncSandboxUi(this._describeGhostStatus());
         },
@@ -137,6 +144,7 @@ class GameApp {
           }
           this.world.updateStreaming(this.replay.routeMarker.x, this.replay.routeMarker.z, Infinity);
           this.controller.teleportTo(this.replay.routeMarker, true);
+          this._smoothCamY = null;
           this.vfx.resetTrails(this.avatar);
           this.hud.pushToast('Warped to route marker', '#38bdf8');
         },
@@ -188,6 +196,7 @@ class GameApp {
     this.contextLost = false;
 
     this.runElapsedMs = 0;
+    this.runSplits = [];
     this.totalTimeSec = 0;
     this._accumulator = 0;
     this._lastRafTime = performance.now();
@@ -205,6 +214,7 @@ class GameApp {
     this._fovKick = 0;
     this._wallCamBlend = 0;
     this._lastWallNormal = null;
+    this._smoothCamY = null;
     this._debugUiTimer = 0;
 
     this._wireCrossCuttingEvents();
@@ -226,6 +236,16 @@ class GameApp {
     });
     this.eventBus.on('ui:toggleDebug', () => {
       this.hud.toggleDrawer('debug');
+    });
+    this.eventBus.on('ui:toggleHudHidden', () => {
+      if (this.mode === 'PLAYING' && !this.hud.isAnyDrawerOpen()) {
+        this.hud.togglePhotoMode();
+      }
+    });
+    this.eventBus.on('camera:recenter', () => {
+      if (this.mode === 'PLAYING') {
+        this.controller.recenterCamera();
+      }
     });
     this.eventBus.on('game:restart', () => {
       if (this.mode === 'PLAYING' || this.mode === 'FINISHED') {
@@ -367,9 +387,18 @@ class GameApp {
     this.eventBus.on('trigger:checkpoint', ({ index, total, pos }) => {
       this.sound.playCheckpoint();
       this.world.markCheckpointPassed(index);
+      this.runSplits[index] = Math.round(this.runElapsedMs);
+      const pb = this.storage.getRecordForSeed(this.world.seedString);
+      if (pb && Array.isArray(pb.splits) && typeof pb.splits[index] === 'number') {
+        this.hud.showSplitDelta(this.runElapsedMs - pb.splits[index]);
+      }
       this.vfx.spawnShockwave(pos, 0x22c55e, 7.4, 0.42);
       this.vfx.spawnSparkBurst(pos, 0x22c55e, 10, 8, 5);
       this.hud.pushToast(`CHECKPOINT ${index + 1}/${total}`, '#22c55e');
+    });
+    this.eventBus.on('trigger:finishBlocked', ({ passed, required }) => {
+      this.sound.playJumpMissed();
+      this.hud.pushToast(`PASS ALL CHECKPOINTS FIRST (${passed}/${required})`, '#ef4444');
     });
     this.eventBus.on('trigger:finish', () => this._handleCircuitFinish());
 
@@ -459,7 +488,9 @@ class GameApp {
     const cap = s.dprCap === 'auto' ? 2.0 : Number(s.dprCap) || 2.0;
     this.renderer.setPixelRatio(Math.min(rawDpr, cap));
     this.crowds.setBypassDispatches(s.profile === 'time-trial');
-    this.vfx.applyWeather(s.weather);
+    this.simConfig.autoFollowCamera = s.autoFollowCamera !== false;
+    const p = this.vfx.applyWeather(s.weather);
+    this.world.syncWaterEnvironment(p.fog, p.skyMid, p.fogNear, p.fogFar);
     this.hud.applySettingsToUi();
   }
 
@@ -475,14 +506,21 @@ class GameApp {
   initMetropolis(seed, startImmediately = false) {
     try {
       const summary = this.world.initWorld(seed);
+      const s = this.storage.state.settings;
+      const p = this.vfx.applyWeather(s.weather);
+      this.world.syncWaterEnvironment(p.fog, p.skyMid, p.fogNear, p.fogFar);
+      this.world.setCircuitVisible(this.simConfig.mode === 'ranked');
+
       this.controller.fallResetY = summary.fallResetY;
       this.controller.resetToSpawn(summary.spawn);
+      this._smoothCamY = null;
       this.avatar.updateFromController(this.controller);
       this.vfx.resetTrails(this.avatar);
       this.replay.routeMarker = null;
       this.gizmos.setRouteMarker(null);
       if (this.gizmos.enabled) this.gizmos.rebuildStaticWireframes();
       this.hud.syncSeedUi(summary.seed);
+      this.hud.refreshTitlePb(summary.seed);
       this.hud.populateCheckpointWarps(summary.checkpoints);
       if (startImmediately) this.restartRun();
     } catch (err) {
@@ -495,6 +533,7 @@ class GameApp {
     this.simConfig.mode = cleanMode;
     this.simConfig.isSandbox = cleanMode === 'sandbox';
     this.simConfig.isFreeRoam = cleanMode === 'freeroam';
+    this.world.setCircuitVisible(cleanMode === 'ranked');
 
     if (cleanMode === 'ranked') {
       this.simConfig.infiniteOverdrive = false;
@@ -522,6 +561,7 @@ class GameApp {
     this.simConfig.mode = cleanMode;
     this.simConfig.isSandbox = cleanMode === 'sandbox';
     this.simConfig.isFreeRoam = cleanMode === 'freeroam';
+    this.world.setCircuitVisible(cleanMode === 'ranked');
 
     if (cleanMode !== 'sandbox') {
       this.simConfig.infiniteOverdrive = false;
@@ -537,6 +577,7 @@ class GameApp {
     this.hud.showGameplay();
     this.hud.syncSandboxUi(this._describeGhostStatus());
     this.restartRun();
+    this.input.setInSession(true);
     this.input.setGameplayActive(true);
   }
 
@@ -544,19 +585,24 @@ class GameApp {
     try {
       this.mode = 'PLAYING';
       this.runElapsedMs = 0;
+      this.runSplits = [];
       this._accumulator = 0;
+      this._smoothCamY = null;
       this.world.resetCheckpointVisuals();
       this.world.clearDynamicSpawns();
+      this.world.setCircuitVisible(this.simConfig.mode === 'ranked');
       this.world.updateStreaming(this.world.spawn.x, this.world.spawn.z, Infinity);
       this.destruction.resetAllIntact();
       this.crowds.resetLiveEntities();
       this.controller.resetToSpawn(this.world.spawn);
       this.avatar.updateFromController(this.controller);
       this.vfx.resetTrails(this.avatar);
-      this.replay.startRun();
+      this.replay.startRun(this.world.seedString);
       this.ghostRig.root.visible = false;
       if (this.gizmos.enabled) this.gizmos.rebuildStaticWireframes();
-      this.input.setGameplayActive(!this.hud.isAnyDrawerOpen());
+      const openName = this.hud.getOpenDrawerName();
+      this.input.setInSession(true);
+      this.input.setGameplayActive(!openName || openName === 'debug');
     } catch (err) {
       this.hud.showError(`Restart recovery triggered: ${err?.message || err}`);
     } finally {
@@ -568,6 +614,7 @@ class GameApp {
     this.mode = 'TITLE';
     this.drawerPaused = false;
     this.debugFrozen = false;
+    this.input.setInSession(false);
     this.input.setGameplayActive(false);
     this.hud.closeAllDrawers(false);
     this.hud.showTitle();
@@ -588,6 +635,7 @@ class GameApp {
 
     this.world.updateStreaming(pt.x, pt.z, Infinity);
     this.controller.teleportTo(pt, true);
+    this._smoothCamY = null;
     this.vfx.resetTrails(this.avatar);
     this.hud.pushToast(idx < 0 ? 'Warped to Grand Plaza' : `Warped to Checkpoint ${idx + 1}`, '#38bdf8');
   }
@@ -603,9 +651,9 @@ class GameApp {
     if (kind === 't1') this.destruction.spawnProp(1, pos, this.controller.yaw);
     else if (kind === 't2') this.destruction.spawnProp(2, pos, this.controller.yaw);
     else if (kind === 't3') this.destruction.spawnProp(3, pos, this.controller.yaw);
-    else if (kind === 'ramp') this.world.spawnLaunchRamp(pos);
+    else if (kind === 'ramp') this.world.spawnLaunchRamp(pos, this.controller.yaw);
     else if (kind === 'boost') this.world.spawnBoostPad(pos, this.controller.yaw);
-    else if (kind === 'ring') this.world.spawnSpeedRing(pos);
+    else if (kind === 'ring') this.world.spawnSpeedRing(pos, this.controller.yaw);
     else if (kind === 'getaway') this.crowds.spawnGetawayAt(pos);
     else if (kind === 'civilian') this.crowds.spawnCivilianAt(pos);
 
@@ -630,13 +678,17 @@ class GameApp {
     const p = this.vfx.applyWeather(next);
     this.world.syncWaterEnvironment(p.fog, p.skyMid, p.fogNear, p.fogFar);
     this.hud.applySettingsToUi();
-    this.hud.pushToast(`Weather: ${WEATHER_PRESETS[next].label}`, '#ffb703');
+    const label = WEATHER_PRESETS[next].label;
+    this.hud.pushToast(`Weather: ${label}`, '#ffb703');
+    return label;
   }
 
   _describeGhostStatus() {
     const g = this.replay.activeGhost;
-    if (!g) return 'No ghost saved yet';
-    return `${g.frames.length} frames (${(g.durationMs / 1000).toFixed(2)}s) · ${
+    if (!g || (g.seed && g.seed !== this.world.seedString)) {
+      return `No ghost saved for seed ${this.world.seedString}`;
+    }
+    return `${g.frames.length} frames (${(g.durationMs / 1000).toFixed(2)}s · ${g.seed}) · ${
       this.replay.ghostPlaybackEnabled ? 'ON' : 'OFF'
     }`;
   }
@@ -648,6 +700,7 @@ class GameApp {
     this.vfx.spawnShockwave(this.controller.pos, 0xffb703, 13, 0.65);
     this.vfx.spawnSparkBurst(this.controller.pos, 0xffb703, 24, 14, 8);
     this.vfx.triggerScreenFlash(0xffb703, 0.32);
+    this.input.setInSession(false);
     this.input.setGameplayActive(false);
 
     const cleanRating = this.destruction.getCleanChaosRating();
@@ -658,6 +711,7 @@ class GameApp {
         cleanRating,
         rescues: this.crowds.stats.dispatchesCleared,
         seed: this.world.seedString,
+        splits: this.runSplits.slice(),
       },
       {
         isSandbox: this.simConfig.isSandbox || this.simConfig.isFreeRoam,
@@ -769,7 +823,7 @@ class GameApp {
       }
 
       this.avatar.updateFromController(this.controller);
-      const ghostSample = this.replay.sampleGhost(this.runElapsedMs);
+      const ghostSample = this.replay.sampleGhost(this.runElapsedMs, this.world.seedString);
       this.ghostRig.updateFromGhostSample(ghostSample, this.totalTimeSec);
 
       this._fovKick *= Math.max(0, 1 - 7.5 * frameDt);
@@ -781,7 +835,14 @@ class GameApp {
       this.camera.updateProjectionMatrix();
 
       const ox = this.controller.pos.x;
-      const oy = this.controller.pos.y + (this.controller.isSliding ? 1.08 : 1.65) - this.controller.cameraDip;
+      const rawOy = this.controller.pos.y + (this.controller.isSliding ? 1.08 : 1.65) - this.controller.cameraDip;
+      // Smooth small vertical curb/terrace step-ups (< 0.85m) so crossing sidewalks at 300 km/h never jolts the camera!
+      if (this._smoothCamY === null || Math.abs(rawOy - this._smoothCamY) > 0.85) {
+        this._smoothCamY = rawOy;
+      } else {
+        this._smoothCamY += (rawOy - this._smoothCamY) * Math.min(1, 18 * frameDt);
+      }
+      const oy = this._smoothCamY;
       const oz = this.controller.pos.z;
 
       // Speed- & turn-responsive camera distance so the runner NEVER outruns or leaves frame during sharp turns!
@@ -855,6 +916,40 @@ class GameApp {
       this.sound.updateWind(activeSpd, this.controller.isBoosting);
       this.gizmos.update(this.controller, this._camOrigin, this._camActual);
 
+      // Compute primary directional compass waypoint (Ranked CP/Finish > Active Dispatch > Route Marker)
+      let wpTarget = null;
+      if (this.simConfig.mode === 'ranked') {
+        const nextIdx = this.controller.getNextUnpassedCheckpointIndex(this.world.checkpoints.length);
+        if (nextIdx >= 0) {
+          const cp = this.world.checkpoints[nextIdx];
+          wpTarget = { x: cp.x, z: cp.z, label: `CP ${nextIdx + 1}`, color: '#00e5ff' };
+        } else {
+          wpTarget = { x: this.world.finish.x, z: this.world.finish.z, label: 'FINISH', color: '#ffb703' };
+        }
+      } else if (this.crowds.nearestDispatchInfo) {
+        const d = this.crowds.nearestDispatchInfo;
+        wpTarget = {
+          x: d.x,
+          z: d.z,
+          label: d.label.split(' ')[0],
+          color: `#${d.colorHex.toString(16).padStart(6, '0')}`,
+        };
+      } else if (this.replay.routeMarker) {
+        wpTarget = { x: this.replay.routeMarker.x, z: this.replay.routeMarker.z, label: 'MARKER', color: '#38bdf8' };
+      }
+
+      let waypoint = null;
+      if (wpTarget) {
+        const dx = wpTarget.x - this.controller.pos.x;
+        const dz = wpTarget.z - this.controller.pos.z;
+        const dist = Math.round(Math.hypot(dx, dz));
+        // Camera forward is (-sin(camYaw), -cos(camYaw)); right is (cos(camYaw), -sin(camYaw))
+        const fwdDot = dx * -Math.sin(camYaw) + dz * -Math.cos(camYaw);
+        const rightDot = dx * Math.cos(camYaw) + dz * -Math.sin(camYaw);
+        const relDeg = (Math.atan2(rightDot, fwdDot) * 180) / Math.PI;
+        waypoint = { label: wpTarget.label, distance: dist, relDeg, color: wpTarget.color };
+      }
+
       const ch = this.world.worldToChunk(this.controller.pos.x, this.controller.pos.z);
       this.hud.updateTelemetry({
         speed: activeSpd,
@@ -874,6 +969,8 @@ class GameApp {
         dispatchesCleared: this.crowds.stats.dispatchesCleared,
         comboCount: this.controller.comboCount,
         nearestDispatch: this.crowds.nearestDispatchInfo,
+        cameraYaw: camYaw,
+        waypoint,
       });
     }
 

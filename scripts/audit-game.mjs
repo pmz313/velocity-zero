@@ -397,8 +397,76 @@ let totalPropsTested = 0;
   assert.ok(physics.solids.length <= initialSolids * 2.5, `Colliders must stay bounded (${physics.solids.length})`);
   assert.ok(msPerTick < 1.0, `Simulation tick too slow: ${msPerTick.toFixed(4)} ms/tick`);
 
+  // Test E: Ranked Anti-Skip, Directional Spawners, Pedestrian Cap Recycling, Wall-Climb Ceiling Guard & Recenter
+  {
+    const rigE = createTestRig('SOLAR-777');
+    const { bus: busE, physics: physE, cfg: cfgE, crowds: crowdsE, world: worldE, ctrl: ctrlE } = rigE;
+
+    // E1. Ranked Circuit anti-skip: 0/4 checkpoints MUST NOT finish!
+    cfgE.mode = 'ranked';
+    cfgE.isFreeRoam = false;
+    cfgE.isSandbox = false;
+    let blockedCount = 0;
+    busE.on('trigger:finishBlocked', () => blockedCount++);
+    ctrlE.teleportTo({ x: worldE.finish.x, y: worldE.finish.y + 0.2, z: worldE.finish.z + 2.5, yaw: Math.PI }, true);
+    ctrlE.cameraYaw = 0;
+    for (let i = 0; i < 15; i++) ctrlE.step(DT, { ...IDLE, moveY: 1 });
+    assert.equal(ctrlE.finished, false, 'Ranked Finish Gate MUST NOT finish with 0/4 checkpoints');
+    assert.ok(blockedCount >= 1, 'Crossing Finish Gate early MUST emit trigger:finishBlocked');
+
+    // Pass all 4 checkpoints, then cross finish -> MUST finish cleanly!
+    for (const cp of worldE.checkpoints) {
+      ctrlE.teleportTo({ x: cp.x, y: cp.y + 0.3, z: cp.z, yaw: Math.PI }, true);
+      ctrlE.step(DT, IDLE);
+    }
+    assert.equal(ctrlE.getPassedCheckpointCount(), worldE.checkpoints.length, 'All 4 checkpoints must register in Ranked');
+    ctrlE.teleportTo({ x: worldE.finish.x, y: worldE.finish.y + 0.2, z: worldE.finish.z, yaw: Math.PI }, true);
+    ctrlE.step(DT, IDLE);
+    assert.equal(ctrlE.finished, true, 'Ranked Finish Gate MUST succeed after all 4 checkpoints');
+
+    // E2. Directional Sandbox Spawners (East yaw = +PI/2 -> dir='+x')
+    const rampsBefore = physE.ramps.length;
+    worldE.spawnLaunchRamp({ x: 50, y: 0, z: 50 }, Math.PI / 2);
+    assert.equal(physE.ramps[rampsBefore].dir, '+x', 'East-facing Launch Ramp must orient dir=+x');
+    const trigsBefore = physE.triggers.length;
+    worldE.spawnBoostPad({ x: 60, y: 0, z: 50 }, Math.PI / 2);
+    assert.ok(
+      physE.triggers[trigsBefore].rx > physE.triggers[trigsBefore].rz,
+      'East-facing Boost Pad trigger must rotate rx > rz'
+    );
+
+    // E3. Pedestrian cap recycling + unique dispatch IDs
+    for (let i = 0; i < 20; i++) {
+      crowdsE.spawnCivilianAt({ x: i * 3, y: 0, z: 12 });
+    }
+    const dynCivilians = crowdsE.pedestrians.filter((p) => p.dynamic && p.role === 'civilian').length;
+    assert.ok(dynCivilians >= 15, `Expected dynamic civilians to recycle static slots at cap, got ${dynCivilians}`);
+    const dispIds = new Set(crowdsE.dispatches.map((d) => d.id));
+    assert.equal(dispIds.size, crowdsE.dispatches.length, 'Every dispatch ID MUST be globally unique');
+
+    // E4. Wall-climb overhead ceiling guard
+    physE.addBox({ minX: 400, maxX: 410, minY: 0, maxY: 30, minZ: 400, maxZ: 410, tag: 'roof', wallRunnable: true });
+    physE.addBox({ minX: 396, maxX: 410, minY: 10, maxY: 12, minZ: 400, maxZ: 410, tag: 'roof', wallRunnable: false });
+    ctrlE.finished = false;
+    ctrlE.teleportTo({ x: 399.5, y: 6.5, z: 405, yaw: Math.PI / 2 }, true);
+    ctrlE.cameraYaw = -Math.PI / 2;
+    ctrlE.vel.x = 30;
+    for (let i = 0; i < 25; i++) ctrlE.step(DT, { ...IDLE, moveY: 1, boostHeld: true });
+    assert.ok(ctrlE.pos.y <= 9.0, `Wall-climb MUST NOT clip through overhead ceiling at y=10 (pos.y=${ctrlE.pos.y.toFixed(2)})`);
+
+    // E5. Camera Recenter
+    ctrlE.yaw = 1.25;
+    ctrlE.cameraYaw = 0;
+    ctrlE.cameraPitch = 0.85;
+    ctrlE.recenterCamera();
+    assert.ok(Math.abs(ctrlE.cameraYaw - (1.25 - Math.PI)) < 1e-6, 'recenterCamera must align behind runner yaw');
+    assert.ok(Math.abs(ctrlE.cameraPitch - 0.22) < 1e-6, 'recenterCamera must reset pitch to 0.22');
+
+    disposeRig(rigE);
+  }
+
   console.log(
-    `AUDIT PASSED [v5.0 GRAND METROPOLIS]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Stop->Sink->Nearby Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Turn + Camera Chase (heading=${headingAfterTurn.toFixed(2)} rad), 78m Suspension Pylon Climb (${pylonPeakY.toFixed(1)}m), ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
+    `AUDIT PASSED [v5.0 GRAND METROPOLIS]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Stop->Sink->Nearby Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Turn + Camera Chase (heading=${headingAfterTurn.toFixed(2)} rad), 78m Suspension Pylon Climb (${pylonPeakY.toFixed(1)}m), Ranked Anti-Skip + Directional Spawners + Wall Ceiling Guard verified, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
   );
 
   disposeRig(rig);

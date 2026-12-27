@@ -1452,71 +1452,111 @@ export class VoxelCityWorld {
       rx: 5.8,
       ry: 5.2,
       rz: 2.2,
+      data: { requiredCheckpoints: this.checkpoints.length },
     });
   }
 
-  // Sandbox Dynamic Spawners
-  spawnLaunchRamp(pos) {
-    const r = { x: pos.x, y: pos.y, z: pos.z, w: 7, d: 9, rise: 3.2, dir: '-z' };
+  setCircuitVisible(visible) {
+    if (this.circuitGroup) {
+      this.circuitGroup.visible = Boolean(visible);
+    }
+  }
+
+  // Sandbox Dynamic Spawners (oriented along player running yaw!)
+  spawnLaunchRamp(pos, yaw = Math.PI) {
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    let dir = '-z';
+    let rotY = Math.PI / 2;
+    let w = 7;
+    let d = 9;
+    if (Math.abs(fx) >= Math.abs(fz)) {
+      if (fx >= 0) {
+        dir = '+x';
+        rotY = 0;
+      } else {
+        dir = '-x';
+        rotY = Math.PI;
+      }
+      w = 9;
+      d = 7;
+    } else if (fz >= 0) {
+      dir = '+z';
+      rotY = -Math.PI / 2;
+    }
+
+    const rise = 3.2;
+    const len = 9;
+    const wid = 7;
     const shape = new THREE.Shape();
     shape.moveTo(0, 0);
-    shape.lineTo(r.d, 0);
-    shape.lineTo(r.d, r.rise);
+    shape.lineTo(len, 0);
+    shape.lineTo(len, rise);
     shape.closePath();
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: r.w, bevelEnabled: false });
-    geo.translate(-r.d * 0.5, 0, -r.w * 0.5);
-    geo.rotateY(Math.PI / 2);
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: wid, bevelEnabled: false });
+    geo.translate(-len * 0.5, 0, -wid * 0.5);
+    geo.rotateY(rotY);
     this._dynamicDisposables.geos.push(geo);
 
     const mesh = new THREE.Mesh(geo, this.palette.ramp);
-    mesh.position.set(r.x, r.y, r.z);
+    mesh.position.set(pos.x, pos.y, pos.z);
     mesh.castShadow = true;
     this.dynamicGroup.add(mesh);
 
     this.physics.addRamp({
-      minX: r.x - r.w * 0.5,
-      maxX: r.x + r.w * 0.5,
-      minZ: r.z - r.d * 0.5,
-      maxZ: r.z + r.d * 0.5,
-      baseY: r.y,
-      topY: r.y + r.rise,
-      dir: '-z',
+      minX: pos.x - w * 0.5,
+      maxX: pos.x + w * 0.5,
+      minZ: pos.z - d * 0.5,
+      maxZ: pos.z + d * 0.5,
+      baseY: pos.y,
+      topY: pos.y + rise,
+      dir,
       dynamic: true,
     });
   }
 
-  spawnBoostPad(pos, yaw) {
-    const geo = new THREE.BoxGeometry(4.5, 0.14, 6.5);
+  spawnBoostPad(pos, yaw = Math.PI) {
+    const halfW = 2.25;
+    const halfD = 3.25;
+    const geo = new THREE.BoxGeometry(halfW * 2, 0.14, halfD * 2);
     this._dynamicDisposables.geos.push(geo);
     const mesh = new THREE.Mesh(geo, this.palette.trimCyan);
     mesh.position.set(pos.x, pos.y + 0.08, pos.z);
+    mesh.rotation.y = yaw;
     this.dynamicGroup.add(mesh);
+
+    const c = Math.abs(Math.cos(yaw));
+    const s = Math.abs(Math.sin(yaw));
     this.physics.addTrigger({
       type: 'boost',
       x: pos.x,
       y: pos.y + 0.6,
       z: pos.z,
-      rx: 2.25,
+      rx: halfW * c + halfD * s,
       ry: 1.2,
-      rz: 3.25,
+      rz: halfW * s + halfD * c,
       data: { speed: 84, dirX: Math.sin(yaw), dirZ: Math.cos(yaw) },
       dynamic: true,
     });
   }
 
-  spawnSpeedRing(pos) {
+  spawnSpeedRing(pos, yaw = Math.PI) {
     const mesh = new THREE.Mesh(this._ringGeo, this.palette.trimGold);
     mesh.position.set(pos.x, pos.y + 3.2, pos.z);
+    mesh.rotation.y = yaw;
     this.dynamicGroup.add(mesh);
     this.animatedRings.push({ mesh, chunkKey: null, dynamic: true });
+
+    const c = Math.abs(Math.cos(yaw));
+    const s = Math.abs(Math.sin(yaw));
     this.physics.addTrigger({
       type: 'ring',
       x: pos.x,
       y: pos.y + 3.2,
       z: pos.z,
-      rx: 2.9,
+      rx: 2.9 * c + 1.5 * s,
       ry: 2.9,
-      rz: 1.5,
+      rz: 2.9 * s + 1.5 * c,
       dynamic: true,
     });
   }

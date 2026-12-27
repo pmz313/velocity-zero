@@ -1,4 +1,5 @@
 import { generateRandomSeedString } from '../world/VoxelCityFramework.js';
+import { WEATHER_PRESETS } from '../vfx/VfxPool.js';
 
 export function formatTimeMs(ms) {
   const safe = Math.max(0, Math.floor(ms));
@@ -7,6 +8,14 @@ export function formatTimeMs(ms) {
   const millis = safe % 1000;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(millis).padStart(3, '0')}`;
 }
+
+export function formatSplitDeltaMs(deltaMs) {
+  const sign = deltaMs <= 0 ? '-' : '+';
+  const absSec = Math.abs(deltaMs) / 1000;
+  return `${sign}${absSec.toFixed(2)}s`;
+}
+
+const COMPASS_CARDINALS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
 /**
  * Split-layer HUD & native <dialog> Drawer Controller for Infinite Voxel Metropolis.
@@ -17,6 +26,8 @@ export class HudController {
     this.simConfig = simConfig;
     this.cb = callbacks;
     this._lastTelemetry = {};
+    this._splitTimer = null;
+    this.photoMode = false;
 
     this._cacheElements();
     this._bindEvents();
@@ -39,6 +50,8 @@ export class HudController {
       titleSeedRandom: $('title-seed-random'),
       titleSeedApply: $('title-seed-apply'),
       seedPresets: document.querySelectorAll('[data-seed-preset]'),
+      btnTitleMute: $('btn-title-mute'),
+      btnTitleMuteLabel: $('btn-title-mute-label'),
       btnLaunchRanked: $('btn-launch-ranked'),
       btnLaunchFreeroam: $('btn-launch-freeroam'),
       btnLaunchSandbox: $('btn-launch-sandbox'),
@@ -59,8 +72,16 @@ export class HudController {
       btnMute: $('btn-hud-mute'),
       btnMuteLabel: $('btn-hud-mute-label'),
       btnPause: $('btn-hud-pause'),
+      btnHudRestore: $('btn-hud-restore'),
 
-      // Mid HUD
+      // Mid HUD & Compass
+      hudCompass: $('hud-compass'),
+      compassHeading: $('compass-heading'),
+      compassWaypoint: $('compass-waypoint'),
+      compassArrow: $('compass-arrow'),
+      compassWpLabel: $('compass-wp-label'),
+      compassIdle: $('compass-idle'),
+      splitDeltaPill: $('split-delta-pill'),
       dispatchBanner: $('dispatch-banner'),
       dispatchDot: $('dispatch-dot'),
       dispatchText: $('dispatch-text'),
@@ -92,6 +113,7 @@ export class HudController {
       pauseResume: $('pause-resume'),
       pauseRestart: $('pause-restart'),
       pauseOpenSandbox: $('pause-open-sandbox'),
+      pauseMuteBtn: $('pause-mute-btn'),
       pauseToTitle: $('pause-to-title'),
       pauseSeedInput: $('pause-seed-input'),
       pauseSeedRandom: $('pause-seed-random'),
@@ -101,11 +123,22 @@ export class HudController {
       pauseDprSelect: $('pause-dpr-select'),
       pauseTouchSelect: $('pause-touch-select'),
       pauseWeatherSelect: $('pause-weather-select'),
+      pauseVolume: $('pause-volume'),
+      pauseVolumeVal: $('pause-volume-val'),
+      pauseMouseSens: $('pause-mouse-sens'),
+      pauseMouseSensVal: $('pause-mouse-sens-val'),
+      pauseDeadzone: $('pause-deadzone'),
+      pauseDeadzoneVal: $('pause-deadzone-val'),
+      pauseAutoFollow: $('pause-autofollow'),
 
       // Sandbox Drawer
       sandboxDrawer: $('sandbox-drawer'),
       sandboxClose: $('sandbox-close'),
+      sbxInlineStatus: $('sbx-inline-status'),
+      sbxRankedGuard: $('sbx-ranked-guard'),
+      sbxConfirmSwitch: $('sbx-confirm-switch'),
       sbxEnterBtn: $('sbx-enter-btn'),
+      sbxWeatherBtn: $('sbx-weather-btn'),
       sbxTabs: document.querySelectorAll('[data-sbx-tab]'),
       sbxPanes: document.querySelectorAll('[data-sbx-pane]'),
       sbxInfOverdrive: $('sbx-inf-overdrive'),
@@ -153,13 +186,43 @@ export class HudController {
     };
   }
 
-  refreshTitlePb() {
-    const rec = this.storage.state.record;
+  refreshTitlePb(seedOverride = null) {
+    const seed = seedOverride || this.storage.state.settings.citySeed || 'SOLAR-777';
+    const rec = this.storage.getRecordForSeed(seed);
     if (this.el.titlePbText) {
       this.el.titlePbText.textContent = rec
-        ? `RANKED PB ${formatTimeMs(rec.bestTimeMs)} · ${rec.cleanRating} (${rec.seed})`
-        : 'RANKED CIRCUIT PB · NOT SET YET';
+        ? `PB (${rec.seed}) ${formatTimeMs(rec.bestTimeMs)} · ${rec.cleanRating}`
+        : `RANKED PB (${seed}) · NOT SET YET`;
     }
+  }
+
+  setSandboxStatus(msg) {
+    if (this.el.sbxInlineStatus) {
+      this.el.sbxInlineStatus.textContent = msg;
+    }
+  }
+
+  setPhotoMode(hidden) {
+    this.photoMode = Boolean(hidden);
+    this.el.hudRoot.classList.toggle('photo-hidden', this.photoMode);
+  }
+
+  togglePhotoMode() {
+    this.setPhotoMode(!this.photoMode);
+    if (!this.photoMode) {
+      this.pushToast('HUD restored (H to hide)', '#00e5ff');
+    }
+  }
+
+  showSplitDelta(deltaMs) {
+    if (!this.el.splitDeltaPill) return;
+    const isAhead = deltaMs <= 0;
+    this.el.splitDeltaPill.textContent = `SPLIT ${formatSplitDeltaMs(deltaMs)}`;
+    this.el.splitDeltaPill.className = `split-delta-pill ${isAhead ? 'is-ahead' : 'is-behind'}`;
+    if (this._splitTimer) clearTimeout(this._splitTimer);
+    this._splitTimer = setTimeout(() => {
+      this.el.splitDeltaPill?.classList.add('is-hidden');
+    }, 2800);
   }
 
   _bindEvents() {
@@ -167,10 +230,16 @@ export class HudController {
       this.el.errorBanner.classList.add('is-hidden');
     });
 
+    const toggleMuteAll = () => {
+      this.cb.onToggleMute();
+      this.applySettingsToUi();
+    };
+
     const applySeed = (rawSeed, closeDrawersAfter = false) => {
       const cleaned = String(rawSeed || '').trim().toUpperCase().slice(0, 32) || 'SOLAR-777';
       this.storage.updateSettings({ citySeed: cleaned });
       this.syncSeedUi(cleaned);
+      this.refreshTitlePb(cleaned);
       if (closeDrawersAfter) this.closeAllDrawers(false);
       this.cb.onSeedChanged(cleaned);
     };
@@ -186,6 +255,14 @@ export class HudController {
 
     this.el.pauseSeedRandom?.addEventListener('click', () => applySeed(generateRandomSeedString(), true));
     this.el.pauseSeedApply?.addEventListener('click', () => applySeed(this.el.pauseSeedInput?.value, true));
+    this.el.pauseSeedInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) applySeed(this.el.pauseSeedInput.value, true);
+    });
+
+    this.el.btnTitleMute?.addEventListener('click', toggleMuteAll);
+    this.el.pauseMuteBtn?.addEventListener('click', toggleMuteAll);
+    this.el.btnMute.addEventListener('click', toggleMuteAll);
+    this.el.btnHudRestore?.addEventListener('click', () => this.setPhotoMode(false));
 
     this.el.btnLaunchFreeroam.addEventListener('click', () => this.cb.onStartRun('freeroam'));
     this.el.btnLaunchRanked.addEventListener('click', () => this.cb.onStartRun('ranked'));
@@ -209,10 +286,6 @@ export class HudController {
     this.el.btnRestart.addEventListener('click', () => this.cb.onRestart());
     this.el.btnSandbox.addEventListener('click', () => this.toggleDrawer('sandbox'));
     this.el.btnDebug.addEventListener('click', () => this.toggleDrawer('debug'));
-    this.el.btnMute.addEventListener('click', () => {
-      this.cb.onToggleMute();
-      this.applySettingsToUi();
-    });
     this.el.btnPause.addEventListener('click', () => this.toggleDrawer('pause'));
     this.el.contextActBtn.addEventListener('click', () => this.cb.onTriggerAct());
 
@@ -224,21 +297,23 @@ export class HudController {
       });
     });
 
-    const wireDialog = (dlg, closeBtn) => {
+    const wireDialog = (dlg, closeBtn, modal = true) => {
       closeBtn.addEventListener('click', () => this.closeAllDrawers());
-      dlg.addEventListener('click', (e) => {
-        const panel = dlg.querySelector('.drawer-panel');
-        if (panel && !panel.contains(e.target)) this.closeAllDrawers();
-      });
+      if (modal) {
+        dlg.addEventListener('click', (e) => {
+          const panel = dlg.querySelector('.drawer-panel');
+          if (panel && !panel.contains(e.target)) this.closeAllDrawers();
+        });
+      }
       dlg.addEventListener('cancel', (e) => {
         e.preventDefault();
         this.closeAllDrawers();
       });
     };
 
-    wireDialog(this.el.pauseDrawer, this.el.pauseClose);
-    wireDialog(this.el.sandboxDrawer, this.el.sandboxClose);
-    wireDialog(this.el.debugDrawer, this.el.debugClose);
+    wireDialog(this.el.pauseDrawer, this.el.pauseClose, true);
+    wireDialog(this.el.sandboxDrawer, this.el.sandboxClose, true);
+    wireDialog(this.el.debugDrawer, this.el.debugClose, false);
 
     this.el.pauseResume.addEventListener('click', () => this.closeAllDrawers());
     this.el.pauseRestart.addEventListener('click', () => {
@@ -278,43 +353,82 @@ export class HudController {
     this.el.pauseWeatherSelect.addEventListener('change', (e) => {
       this.storage.updateSettings({ weather: e.target.value });
       this.cb.onWeatherChange(e.target.value);
+      this.applySettingsToUi();
+    });
+
+    this.el.pauseVolume?.addEventListener('input', (e) => {
+      const pct = Number(e.target.value);
+      if (this.el.pauseVolumeVal) this.el.pauseVolumeVal.textContent = `${pct}%`;
+      this.cb.onVolumeChange(pct / 100);
+    });
+
+    this.el.pauseMouseSens?.addEventListener('input', (e) => {
+      const val = Number(e.target.value);
+      this.storage.updateSettings({ mouseSensitivity: val });
+      if (this.el.pauseMouseSensVal) this.el.pauseMouseSensVal.textContent = `${val.toFixed(1)}x`;
+    });
+
+    this.el.pauseDeadzone?.addEventListener('input', (e) => {
+      const pct = Number(e.target.value);
+      this.storage.updateSettings({ stickDeadzone: pct / 100 });
+      if (this.el.pauseDeadzoneVal) this.el.pauseDeadzoneVal.textContent = `${pct}%`;
+    });
+
+    this.el.pauseAutoFollow?.addEventListener('change', (e) => {
+      this.storage.updateSettings({ autoFollowCamera: e.target.checked });
+      this.cb.onSettingsChanged();
+    });
+
+    this.el.sbxConfirmSwitch?.addEventListener('click', () => {
+      this.cb.onSwitchMode('sandbox');
+      this.setSandboxStatus('Switched to unranked Sandbox · PBs safe');
+      this.syncSandboxUi();
     });
 
     this.el.sbxEnterBtn.addEventListener('click', () => {
       this.cb.onSwitchMode(this.simConfig.isSandbox ? 'freeroam' : 'sandbox');
+      this.setSandboxStatus(this.simConfig.isSandbox ? 'Sandbox active · PBs isolated' : 'Returned to Free Roam');
       this.syncSandboxUi();
     });
 
+    // Protect active Ranked runs from accidental one-click Sandbox conversion!
     const ensureSandboxForMutator = () => {
+      if (this.simConfig.mode === 'ranked') {
+        this.el.sbxRankedGuard?.classList.remove('is-hidden');
+        this.setSandboxStatus('Confirm switch above to unlock Sandbox');
+        this.syncSandboxUi();
+        return false;
+      }
       if (!this.simConfig.isSandbox) this.cb.onSwitchMode('sandbox');
+      return true;
     };
 
     this.el.sbxInfOverdrive.addEventListener('change', (e) => {
-      ensureSandboxForMutator();
+      if (!ensureSandboxForMutator()) return;
       this.simConfig.infiniteOverdrive = e.target.checked;
       this.syncSandboxUi();
     });
 
     this.el.sbxGravity.addEventListener('input', (e) => {
-      ensureSandboxForMutator();
+      if (!ensureSandboxForMutator()) return;
       this.simConfig.gravityScale = Number(e.target.value);
       this.el.sbxGravityVal.textContent = `${this.simConfig.gravityScale.toFixed(2)}x`;
     });
 
     this.el.sbxAirDrag.addEventListener('input', (e) => {
-      ensureSandboxForMutator();
+      if (!ensureSandboxForMutator()) return;
       this.simConfig.airDragScale = Number(e.target.value);
       this.el.sbxAirDragVal.textContent = `${this.simConfig.airDragScale.toFixed(2)}x`;
     });
 
     this.el.sbxPracticeGrace.addEventListener('change', (e) => {
-      ensureSandboxForMutator();
+      if (!ensureSandboxForMutator()) return;
       this.simConfig.practiceGrace = e.target.checked;
       this.syncSandboxUi();
     });
 
     this.el.sbxCrowdMode.addEventListener('change', (e) => {
-      ensureSandboxForMutator();
+      if (!ensureSandboxForMutator()) return;
       this.simConfig.crowdMode = e.target.value;
     });
 
@@ -327,15 +441,16 @@ export class HudController {
       this.el.dbgTimeScaleVal.textContent = `${clamped.toFixed(2)}x`;
     };
     this.el.sbxTimeScale.addEventListener('input', (e) => {
-      ensureSandboxForMutator();
+      if (!ensureSandboxForMutator()) return;
       syncTimeScale(e.target.value);
     });
     this.el.dbgTimeScale.addEventListener('input', (e) => syncTimeScale(e.target.value));
 
     document.querySelectorAll('[data-spawn]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        ensureSandboxForMutator();
+        if (!ensureSandboxForMutator()) return;
         this.cb.onSandboxSpawn(btn.dataset.spawn);
+        this.setSandboxStatus(`Spawned ${btn.textContent.trim()} ahead`);
         this.syncSandboxUi();
       });
     });
@@ -343,10 +458,16 @@ export class HudController {
     document.querySelectorAll('[data-sbx-action]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const act = btn.dataset.sbxAction;
-        if (act === 'reset-world') this.cb.onSandboxResetWorld();
-        else if (act === 'cycle-weather') this.cb.onCycleWeather();
-        else if (act === 'drop-marker') this.cb.onDropMarker();
-        else if (act === 'warp-marker') {
+        if (act === 'reset-world') {
+          this.cb.onSandboxResetWorld();
+          this.setSandboxStatus('Props, spawns & crowds reset');
+        } else if (act === 'cycle-weather') {
+          const label = this.cb.onCycleWeather();
+          if (label) this.setSandboxStatus(`Atmosphere: ${label}`);
+        } else if (act === 'drop-marker') {
+          this.cb.onDropMarker();
+          this.setSandboxStatus('Route marker dropped at runner');
+        } else if (act === 'warp-marker') {
           this.closeAllDrawers();
           this.cb.onWarpMarker();
         } else if (act === 'save-ghost') {
@@ -365,9 +486,12 @@ export class HudController {
     this.el.dbgGizmosToggle.addEventListener('change', (e) => this.cb.onToggleGizmos(e.target.checked));
     this.el.dbgStepPause.addEventListener('click', () => {
       const paused = this.cb.onToggleDebugStepPause();
-      this.el.dbgStepPause.textContent = paused ? 'Resume Sim' : 'Freeze Sim';
+      this.syncDebugFreezeLabel(paused);
     });
-    this.el.dbgStepTick.addEventListener('click', () => this.cb.onDebugStepSingleTick());
+    this.el.dbgStepTick.addEventListener('click', () => {
+      this.cb.onDebugStepSingleTick();
+      this.syncDebugFreezeLabel(true);
+    });
     this.el.dbgExportJson.addEventListener('click', () => this.cb.onExportDiagnostics());
     this.el.dbgResetSaves.addEventListener('click', () => {
       this.cb.onResetSaves();
@@ -390,6 +514,12 @@ export class HudController {
     });
   }
 
+  syncDebugFreezeLabel(frozen) {
+    if (this.el.dbgStepPause) {
+      this.el.dbgStepPause.textContent = frozen ? 'Resume Sim' : 'Freeze Sim';
+    }
+  }
+
   applySettingsToUi() {
     const s = this.storage.state.settings;
     this.el.hudRoot.classList.toggle('profile-left-handed', s.profile === 'left-handed');
@@ -403,6 +533,23 @@ export class HudController {
     this.el.pauseTouchSelect.value = s.touchControlsOverride;
     this.el.pauseWeatherSelect.value = s.weather;
 
+    const volPct = Math.round((s.masterVolume ?? 0.65) * 100);
+    if (this.el.pauseVolume) this.el.pauseVolume.value = String(volPct);
+    if (this.el.pauseVolumeVal) this.el.pauseVolumeVal.textContent = `${volPct}%`;
+
+    const sens = s.mouseSensitivity ?? 1.0;
+    if (this.el.pauseMouseSens) this.el.pauseMouseSens.value = String(sens);
+    if (this.el.pauseMouseSensVal) this.el.pauseMouseSensVal.textContent = `${sens.toFixed(1)}x`;
+
+    const dzPct = Math.round((s.stickDeadzone ?? 0.12) * 100);
+    if (this.el.pauseDeadzone) this.el.pauseDeadzone.value = String(dzPct);
+    if (this.el.pauseDeadzoneVal) this.el.pauseDeadzoneVal.textContent = `${dzPct}%`;
+
+    if (this.el.pauseAutoFollow) this.el.pauseAutoFollow.checked = s.autoFollowCamera !== false;
+
+    const weatherLabel = WEATHER_PRESETS[s.weather]?.label || 'Golden Noon';
+    if (this.el.sbxWeatherBtn) this.el.sbxWeatherBtn.textContent = `Weather: ${weatherLabel}`;
+
     const coarse = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
     const showTouch = s.touchControlsOverride === 'on' || (s.touchControlsOverride === 'auto' && coarse);
     this.el.hudRoot.classList.toggle('touch-visible', showTouch);
@@ -411,8 +558,13 @@ export class HudController {
       sh.classList.toggle('dock-left', s.profile === 'left-handed');
     });
 
-    if (this.el.btnMuteLabel) this.el.btnMuteLabel.textContent = s.soundMuted ? 'Muted' : 'Audio';
+    const muteLabel = s.soundMuted ? 'Muted' : 'Audio';
+    if (this.el.btnMuteLabel) this.el.btnMuteLabel.textContent = muteLabel;
     this.el.btnMute.classList.toggle('is-active', !s.soundMuted);
+    if (this.el.btnTitleMuteLabel) this.el.btnTitleMuteLabel.textContent = muteLabel;
+    this.el.btnTitleMute?.classList.toggle('is-active', !s.soundMuted);
+    if (this.el.pauseMuteBtn) this.el.pauseMuteBtn.textContent = s.soundMuted ? 'Audio: MUTED' : 'Audio: ON';
+
     this.syncSeedUi(s.citySeed || 'SOLAR-777');
   }
 
@@ -433,7 +585,11 @@ export class HudController {
     this.el.btnSandbox.classList.toggle('is-active', c.isSandbox);
     this.el.pauseModeSelect.value = c.mode;
 
+    const isRanked = c.mode === 'ranked';
+    this.el.sbxRankedGuard?.classList.toggle('is-hidden', !isRanked);
+    this.el.sbxEnterBtn.classList.toggle('is-hidden', isRanked);
     this.el.sbxEnterBtn.textContent = c.isSandbox ? 'Exit Sandbox -> Free Roam' : 'Activate Sandbox Mode';
+
     this.el.sbxInfOverdrive.checked = c.infiniteOverdrive;
     this.el.sbxGravity.value = String(c.gravityScale);
     this.el.sbxGravityVal.textContent = `${c.gravityScale.toFixed(2)}x`;
@@ -441,8 +597,14 @@ export class HudController {
     this.el.sbxAirDragVal.textContent = `${c.airDragScale.toFixed(2)}x`;
     this.el.sbxPracticeGrace.checked = c.practiceGrace;
     this.el.sbxCrowdMode.value = c.crowdMode;
-    this.el.sbxTimeScale.value = String(c.timeScale);
-    this.el.sbxTimeScaleVal.textContent = `${c.timeScale.toFixed(2)}x`;
+
+    // Keep BOTH Sandbox & Debug Time Scale sliders 100% synchronized!
+    const tsStr = String(c.timeScale);
+    const tsLabel = `${c.timeScale.toFixed(2)}x`;
+    this.el.sbxTimeScale.value = tsStr;
+    this.el.sbxTimeScaleVal.textContent = tsLabel;
+    this.el.dbgTimeScale.value = tsStr;
+    this.el.dbgTimeScaleVal.textContent = tsLabel;
 
     if (ghostInfo) this.el.sbxGhostStatus.textContent = ghostInfo;
   }
@@ -473,6 +635,7 @@ export class HudController {
   }
 
   showTitle() {
+    this.setPhotoMode(false);
     this.refreshTitlePb();
     this.el.titleOverlay.classList.remove('is-hidden');
     this.el.hudRoot.classList.add('is-hidden');
@@ -480,12 +643,14 @@ export class HudController {
   }
 
   showGameplay() {
+    this.setPhotoMode(false);
     this.el.titleOverlay.classList.add('is-hidden');
     this.el.finishOverlay.classList.add('is-hidden');
     this.el.hudRoot.classList.remove('is-hidden');
   }
 
   showFinish(summary) {
+    this.setPhotoMode(false);
     this.el.finishTitle.textContent = summary.isSandbox
       ? 'SANDBOX CIRCUIT COMPLETE'
       : summary.isNewPB
@@ -515,12 +680,25 @@ export class HudController {
     return this.el.pauseDrawer.open || this.el.sandboxDrawer.open || this.el.debugDrawer.open;
   }
 
+  getOpenDrawerName() {
+    if (this.el.pauseDrawer.open) return 'pause';
+    if (this.el.sandboxDrawer.open) return 'sandbox';
+    if (this.el.debugDrawer.open) return 'debug';
+    return null;
+  }
+
   openDrawer(name) {
     const map = { pause: this.el.pauseDrawer, sandbox: this.el.sandboxDrawer, debug: this.el.debugDrawer };
     const dlg = map[name];
     if (!dlg || dlg.open) return;
     this.closeAllDrawers(false);
-    dlg.showModal();
+    if (name === 'debug') {
+      // Non-modal so player can drive runner & orbit camera LIVE while inspecting telemetry!
+      dlg.show();
+    } else {
+      dlg.showModal();
+    }
+    this.el.hudRoot.classList.add('drawer-open');
     this.cb.onDrawerStateChange({ open: true, name, shouldPauseSim: name !== 'debug' });
   }
 
@@ -533,11 +711,19 @@ export class HudController {
   }
 
   closeAllDrawers(notifyResume = true) {
+    const wasDebugOpen = this.el.debugDrawer.open;
     for (const dlg of [this.el.pauseDrawer, this.el.sandboxDrawer, this.el.debugDrawer]) {
       if (dlg.open) dlg.close();
     }
+    this.el.hudRoot.classList.remove('drawer-open');
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    if (wasDebugOpen) {
+      this.syncDebugFreezeLabel(false);
+    }
     if (notifyResume) {
-      this.cb.onDrawerStateChange({ open: false, name: null, shouldPauseSim: false });
+      this.cb.onDrawerStateChange({ open: false, name: null, shouldPauseSim: false, closedDebug: wasDebugOpen });
     }
   }
 
@@ -627,6 +813,38 @@ export class HudController {
       prev.comboKey = comboKey;
       this.el.comboPill.classList.toggle('is-hidden', t.comboCount <= 0);
       if (t.comboCount > 0) this.el.comboPill.textContent = `FLOW x${t.comboCount}`;
+    }
+
+    // Directional Compass + Waypoint Chevron
+    if (this.el.compassHeading && typeof t.cameraYaw === 'number') {
+      // cameraYaw = 0 faces North (-Z), -PI/2 faces East (+X), PI faces South (+Z), +PI/2 faces West (-X)
+      const deg = ((-t.cameraYaw * 180) / Math.PI % 360 + 360) % 360;
+      const cardIdx = Math.round(deg / 45) % 8;
+      const card = COMPASS_CARDINALS[cardIdx];
+      if (prev.compassCard !== card) {
+        prev.compassCard = card;
+        this.el.compassHeading.textContent = card;
+      }
+
+      const wp = t.waypoint;
+      const wpKey = wp ? `${wp.label}:${wp.distance}:${Math.round(wp.relDeg / 4)}:${wp.color}` : 'none';
+      if (prev.wpKey !== wpKey) {
+        prev.wpKey = wpKey;
+        if (!wp) {
+          this.el.compassWaypoint?.classList.add('is-hidden');
+          this.el.compassIdle?.classList.remove('is-hidden');
+        } else {
+          this.el.compassWaypoint?.classList.remove('is-hidden');
+          this.el.compassIdle?.classList.add('is-hidden');
+          if (this.el.compassArrow) {
+            this.el.compassArrow.style.transform = `rotate(${Math.round(wp.relDeg)}deg)`;
+            this.el.compassArrow.style.color = wp.color || 'var(--gold)';
+          }
+          if (this.el.compassWpLabel) {
+            this.el.compassWpLabel.textContent = `${wp.label} · ${wp.distance}m`;
+          }
+        }
+      }
     }
 
     const d = t.nearestDispatch;

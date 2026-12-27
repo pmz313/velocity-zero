@@ -90,8 +90,19 @@ export class SoundEngine {
   setMuted(muted) {
     this.muted = Boolean(muted);
     this.storage.updateSettings({ soundMuted: this.muted });
+    if (!this.muted) {
+      this.ensureUnlocked();
+    }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.03);
+    }
+  }
+
+  setVolume(vol) {
+    this.volume = Math.min(1, Math.max(0, Number(vol) || 0));
+    this.storage.updateSettings({ masterVolume: this.volume });
+    if (this.masterGain && this.ctx && !this.muted) {
+      this.masterGain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.03);
     }
   }
 

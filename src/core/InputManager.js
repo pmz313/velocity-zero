@@ -42,14 +42,22 @@ export class InputManager {
     };
 
     this._mouseDragging = false;
+    this._mouseDownButton = -1;
+    this._mouseDownStart = { x: 0, y: 0 };
+    this._mouseDragDist = 0;
     this._mouseLast = { x: 0, y: 0 };
     this.pointerLocked = false;
     this.isGameplayActive = false;
+    this.isInSession = false;
 
     this._prevGamepadButtons = [];
     this._boundHandlers = {};
 
     this._bindEvents();
+  }
+
+  setInSession(inSession) {
+    this.isInSession = Boolean(inSession);
   }
 
   setGameplayActive(active) {
@@ -73,6 +81,8 @@ export class InputManager {
     this._stickVec.y = 0;
     this._orbitPointerId = null;
     this._mouseDragging = false;
+    this._mouseDownButton = -1;
+    this._mouseDragDist = 0;
     for (const set of Object.values(this._padPointers)) set.clear();
     document.querySelectorAll('.touch-pad.is-pressed').forEach((el) => el.classList.remove('is-pressed'));
     this.actionState.camDeltaX = 0;
@@ -98,17 +108,18 @@ export class InputManager {
       }
 
       const code = e.code;
+      const key = (e.key || '').toLowerCase();
 
-      if (code === 'Escape' || code === 'KeyP') {
-        if (this.isGameplayActive) {
+      if (code === 'Escape' || code === 'KeyP' || key === 'p') {
+        if (this.isInSession || this.isGameplayActive) {
           e.preventDefault();
           this.eventBus.emit('ui:togglePause');
         }
         return;
       }
 
-      if (code === 'KeyB') {
-        if (this.isGameplayActive) {
+      if (code === 'KeyB' || key === 'b') {
+        if (this.isInSession || this.isGameplayActive) {
           e.preventDefault();
           this.eventBus.emit('ui:toggleSandbox');
         }
@@ -121,7 +132,19 @@ export class InputManager {
         return;
       }
 
+      if ((code === 'KeyH' || key === 'h') && !e.repeat && (this.isInSession || this.isGameplayActive)) {
+        e.preventDefault();
+        this.eventBus.emit('ui:toggleHudHidden');
+        return;
+      }
+
       if (!this.isGameplayActive) return;
+
+      if ((code === 'KeyQ' || key === 'q') && !e.repeat) {
+        e.preventDefault();
+        this.eventBus.emit('camera:recenter');
+        return;
+      }
 
       if (code === 'KeyR' && !e.repeat) {
         e.preventDefault();
@@ -170,6 +193,7 @@ export class InputManager {
       } else if (this._mouseDragging) {
         const dx = e.clientX - this._mouseLast.x;
         const dy = e.clientY - this._mouseLast.y;
+        this._mouseDragDist += Math.hypot(dx, dy);
         this._mouseLast.x = e.clientX;
         this._mouseLast.y = e.clientY;
         this.actionState.camDeltaX += dx * sens * 1.45;
@@ -180,20 +204,36 @@ export class InputManager {
     this._boundHandlers.onMouseDown = (e) => {
       if (!this.isGameplayActive) return;
       if (this._isUiHit(e.target)) return;
-      if (e.button === 0) {
-        this.actionState.actJustPressed = true;
+      if (e.button === 1) {
+        e.preventDefault();
+        this.eventBus.emit('camera:recenter');
+        return;
+      }
+      if (e.button === 0 || e.button === 2) {
         this._mouseDragging = true;
-        this._mouseLast.x = e.clientX;
-        this._mouseLast.y = e.clientY;
-      } else if (e.button === 2) {
-        this._mouseDragging = true;
+        this._mouseDownButton = e.button;
+        this._mouseDragDist = 0;
+        this._mouseDownStart.x = e.clientX;
+        this._mouseDownStart.y = e.clientY;
         this._mouseLast.x = e.clientX;
         this._mouseLast.y = e.clientY;
       }
     };
 
-    this._boundHandlers.onMouseUp = () => {
+    this._boundHandlers.onMouseUp = (e) => {
+      // Only fire click-Act on a clean short left-click (never after dragging to orbit camera!)
+      if (
+        this.isGameplayActive &&
+        this._mouseDragging &&
+        this._mouseDownButton === 0 &&
+        this._mouseDragDist < 6 &&
+        !this._isUiHit(e.target)
+      ) {
+        this.actionState.actJustPressed = true;
+      }
       this._mouseDragging = false;
+      this._mouseDownButton = -1;
+      this._mouseDragDist = 0;
     };
 
     this._boundHandlers.onCanvasDblClick = (e) => {
@@ -407,6 +447,7 @@ export class InputManager {
       sandboxJustPressed: justPressed(3),
       restartJustPressed: justPressed(8),
       pauseJustPressed: justPressed(9),
+      recenterJustPressed: justPressed(11),
     };
 
     this._prevGamepadButtons = pad.buttons.map((b) => Boolean(b?.pressed));
@@ -426,6 +467,7 @@ export class InputManager {
       if (gp.sandboxJustPressed) this.eventBus.emit('ui:toggleSandbox');
       if (gp.restartJustPressed) this.eventBus.emit('game:restart');
       if (gp.pauseJustPressed) this.eventBus.emit('ui:togglePause');
+      if (gp.recenterJustPressed) this.eventBus.emit('camera:recenter');
     }
 
     let moveX = kbX + this._stickVec.x + (gp ? gp.moveX : 0);

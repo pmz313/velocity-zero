@@ -10,8 +10,9 @@ const SCHEMA_VERSION = 4;
 export function createDefaultSave() {
   return {
     version: SCHEMA_VERSION,
-    // Ranked Circuit PB ONLY — Sandbox & Free-Roam runs never write here.
-    record: null, // { bestTimeMs, maxSpeed, cleanRating, rescues, seed, recordedAt }
+    // Ranked Circuit PBs keyed by seed — Sandbox & Free-Roam runs never write here.
+    record: null, // Legacy / latest overall record mirror for backwards compatibility
+    recordsBySeed: {}, // { [seed]: { bestTimeMs, maxSpeed, cleanRating, rescues, seed, splits, recordedAt } }
     settings: {
       profile: 'default', // 'default' | 'left-handed' | 'time-trial'
       dprCap: 'auto', // 'auto' | '1' | '1.5' | '2'
@@ -20,6 +21,7 @@ export function createDefaultSave() {
       stickDeadzone: 0.12,
       touchControlsOverride: 'auto', // 'auto' | 'on' | 'off'
       mouseSensitivity: 1.0,
+      autoFollowCamera: true,
       weather: 'golden-noon',
       citySeed: 'SOLAR-777',
     },
@@ -36,12 +38,16 @@ function validateRecord(rec) {
   if (typeof rec.bestTimeMs !== 'number' || !Number.isFinite(rec.bestTimeMs) || rec.bestTimeMs <= 0) {
     return null;
   }
+  const splits = Array.isArray(rec.splits)
+    ? rec.splits.filter((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0).slice(0, 16)
+    : [];
   return {
     bestTimeMs: Math.round(rec.bestTimeMs),
     maxSpeed: typeof rec.maxSpeed === 'number' && Number.isFinite(rec.maxSpeed) ? Number(rec.maxSpeed.toFixed(1)) : 0,
     cleanRating: typeof rec.cleanRating === 'string' ? rec.cleanRating.slice(0, 24) : 'CLEAN',
     rescues: typeof rec.rescues === 'number' && Number.isFinite(rec.rescues) ? Math.max(0, Math.floor(rec.rescues)) : 0,
     seed: typeof rec.seed === 'string' ? rec.seed.slice(0, 32) : 'SOLAR-777',
+    splits,
     recordedAt: typeof rec.recordedAt === 'string' ? rec.recordedAt.slice(0, 32) : '',
   };
 }
@@ -87,6 +93,15 @@ export class StorageManager {
       if (!isPlainObject(parsed) || parsed.version !== SCHEMA_VERSION) return base;
 
       base.record = validateRecord(parsed.record);
+      if (isPlainObject(parsed.recordsBySeed)) {
+        for (const [k, v] of Object.entries(parsed.recordsBySeed)) {
+          const valid = validateRecord(v);
+          if (valid) base.recordsBySeed[k.slice(0, 32)] = valid;
+        }
+      }
+      if (base.record && !base.recordsBySeed[base.record.seed]) {
+        base.recordsBySeed[base.record.seed] = base.record;
+      }
       base.ghost = validateGhost(parsed.ghost);
 
       if (isPlainObject(parsed.settings)) {
@@ -105,6 +120,9 @@ export class StorageManager {
         }
         if (typeof s.mouseSensitivity === 'number' && Number.isFinite(s.mouseSensitivity)) {
           base.settings.mouseSensitivity = Math.min(2.5, Math.max(0.3, s.mouseSensitivity));
+        }
+        if (typeof s.autoFollowCamera === 'boolean') {
+          base.settings.autoFollowCamera = s.autoFollowCamera;
         }
         if (['golden-noon', 'solar-dawn', 'amber-dusk', 'neon-overcast'].includes(s.weather)) {
           base.settings.weather = s.weather;
@@ -132,21 +150,30 @@ export class StorageManager {
     }
   }
 
+  getRecordForSeed(seed) {
+    const key = String(seed || this.state.settings.citySeed || 'SOLAR-777').slice(0, 32);
+    return this.state.recordsBySeed?.[key] || (this.state.record?.seed === key ? this.state.record : null);
+  }
+
   recordRunResult(result, { isSandbox, practiceGraceUsed }) {
     if (isSandbox || practiceGraceUsed) {
       return { saved: false, isNewPB: false, reason: 'SANDBOX_ISOLATED' };
     }
-    const existing = this.state.record;
+    const seedKey = String(result.seed || this.state.settings.citySeed || 'SOLAR-777').slice(0, 32);
+    const existing = this.getRecordForSeed(seedKey);
     const isNewPB = !existing || result.timeMs < existing.bestTimeMs;
     if (isNewPB) {
-      this.state.record = {
+      const rec = {
         bestTimeMs: Math.round(result.timeMs),
         maxSpeed: Number(result.maxSpeed.toFixed(1)),
         cleanRating: result.cleanRating,
         rescues: result.rescues,
-        seed: result.seed || this.state.settings.citySeed,
+        seed: seedKey,
+        splits: Array.isArray(result.splits) ? result.splits.map((n) => Math.round(n)) : [],
         recordedAt: new Date().toISOString(),
       };
+      this.state.recordsBySeed[seedKey] = rec;
+      this.state.record = rec;
       this.save();
     }
     return { saved: isNewPB, isNewPB, reason: isNewPB ? 'NEW_PB' : 'SLOWER_THAN_PB' };
@@ -159,8 +186,11 @@ export class StorageManager {
     return this.save();
   }
 
-  getGhost() {
-    return this.state.ghost || null;
+  getGhost(seed = null) {
+    const g = this.state.ghost || null;
+    if (!g) return null;
+    if (seed && g.seed && g.seed !== seed) return null;
+    return g;
   }
 
   clearGhost() {
@@ -188,7 +218,7 @@ export class StorageManager {
   buildSanitizedDiagnostics(runtimeStats) {
     return {
       app: 'VELOCITY // ZERO',
-      version: '4.0.0-infinite-voxel',
+      version: '5.0.0-grand-metropolis',
       schemaVersion: SCHEMA_VERSION,
       exportedAtUtc: new Date().toISOString(),
       storageAvailable: this.available,
@@ -200,8 +230,15 @@ export class StorageManager {
         coarsePointer: window.matchMedia?.('(pointer: coarse)')?.matches ?? false,
       },
       settings: { ...this.state.settings },
-      rankedRecord: this.state.record ? { bestTimeMs: this.state.record.bestTimeMs, seed: this.state.record.seed } : null,
+      rankedRecord: this.getRecordForSeed(this.state.settings.citySeed)
+        ? {
+            bestTimeMs: this.getRecordForSeed(this.state.settings.citySeed).bestTimeMs,
+            seed: this.state.settings.citySeed,
+          }
+        : null,
+      rankedSeedCount: Object.keys(this.state.recordsBySeed || {}).length,
       ghostFrames: this.state.ghost ? this.state.ghost.frames.length : 0,
+      ghostSeed: this.state.ghost ? this.state.ghost.seed : null,
       runtime: runtimeStats,
     };
   }
