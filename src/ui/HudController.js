@@ -677,6 +677,14 @@ export class HudController {
     this.el.titleOverlay.classList.add('is-hidden');
     this.el.finishOverlay.classList.add('is-hidden');
     this.el.hudRoot.classList.remove('is-hidden');
+    const hintBar = document.getElementById('controls-hint-bar');
+    if (hintBar) {
+      hintBar.classList.remove('is-faded');
+      if (this._hintFadeTimer) clearTimeout(this._hintFadeTimer);
+      this._hintFadeTimer = setTimeout(() => {
+        hintBar.classList.add('is-faded');
+      }, 5500);
+    }
   }
 
   showFinish(summary) {
@@ -979,16 +987,26 @@ export class HudController {
       .join('');
   }
 
-  pushToast(message, accent = '#00e5ff') {
+  pushToast(message, accent = '#00e5ff', durationMs = 1350) {
+    if (!this.el.toastFeed || !message) return;
+    const now = performance.now();
+    if (this._lastToastMsg === message && now - (this._lastToastAt || 0) < 600) return;
+    this._lastToastMsg = message;
+    this._lastToastAt = now;
+
+    if (this._toastTimer) clearTimeout(this._toastTimer);
+    this.el.toastFeed.innerHTML = '';
+
     const div = document.createElement('div');
     div.className = 'hud-toast';
     div.style.borderColor = accent;
     div.textContent = message;
     this.el.toastFeed.appendChild(div);
-    while (this.el.toastFeed.children.length > 3) {
-      this.el.toastFeed.firstChild.remove();
-    }
-    setTimeout(() => div.remove(), 2100);
+
+    this._toastTimer = setTimeout(() => {
+      div.classList.add('is-fading');
+      setTimeout(() => div.remove(), 180);
+    }, durationMs);
   }
 
   showError(msg) {

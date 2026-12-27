@@ -383,21 +383,20 @@ button:focus-visible, select:focus-visible, input:focus-visible {
 
 
 #combo-pill {
-  padding: 4px 12px;
+  padding: 3px 11px;
   border-radius: 999px;
-  background: rgba(255, 46, 151, 0.22);
-  border: 1px solid rgba(255, 46, 151, 0.6);
+  background: rgba(255, 46, 151, 0.2);
+  border: 1px solid rgba(255, 46, 151, 0.55);
   color: #fbcfe8;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.06em;
   transition: opacity 150ms ease, transform 150ms ease;
 }
 
 #combo-pill.is-hidden {
-  opacity: 0;
-  transform: scale(0.9);
+  display: none;
 }
 
 #context-act-prompt {
@@ -438,26 +437,31 @@ button:focus-visible, select:focus-visible, input:focus-visible {
 
 #toast-feed {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 6px;
-  min-height: 26px;
+  justify-content: center;
+  min-height: 0;
 }
 
 .hud-toast {
-  padding: 6px 13px;
+  padding: 4px 11px;
   border-radius: 999px;
-  background: var(--surface-strong);
+  background: rgba(9, 16, 30, 0.82);
   border: 1px solid var(--border-bright);
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.06em;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
-  animation: toastPop 160ms ease-out;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.26);
+  animation: toastPop 140ms ease-out;
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.hud-toast.is-fading {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.96);
 }
 
 @keyframes toastPop {
-  from { opacity: 0; transform: translateY(6px) scale(0.95); }
+  from { opacity: 0; transform: translateY(-4px) scale(0.96); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
@@ -1550,10 +1554,14 @@ dialog#debug-drawer::backdrop {
   transition: transform 90ms ease, filter 120ms ease;
 }
 
+#title-overlay .action-row {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
 #title-overlay .action-row > button {
-  flex: 1 1 88px;
-  padding: 11px 10px;
-  font-size: 13px;
+  padding: 11px 8px;
+  font-size: 12.5px;
   white-space: nowrap;
 }
 
@@ -1616,8 +1624,8 @@ dialog#debug-drawer::backdrop {
 
 .minimap-wrap {
   position: fixed;
-  top: calc(max(12px, var(--safe-top)) + 48px);
-  right: max(12px, var(--safe-right));
+  top: calc(max(14px, var(--safe-top)) + 48px);
+  right: max(14px, var(--safe-right));
   width: 112px;
   height: 112px;
   border-radius: 50%;
@@ -1636,7 +1644,7 @@ dialog#debug-drawer::backdrop {
 
 #hud-root.profile-left-handed .minimap-wrap {
   right: auto;
-  left: max(12px, var(--safe-left));
+  left: max(14px, var(--safe-left));
 }
 
 #hud-root.photo-hidden .minimap-wrap {
@@ -1645,7 +1653,7 @@ dialog#debug-drawer::backdrop {
 
 @media (max-width: 900px), (max-height: 540px) {
   .minimap-wrap {
-    top: calc(max(8px, var(--safe-top)) + 42px);
+    top: calc(max(14px, var(--safe-top)) + 46px);
     width: 88px;
     height: 88px;
   }
@@ -1690,4 +1698,37 @@ dialog#debug-drawer::backdrop {
   border-radius: 50%;
   margin-right: 7px;
 }
+
+/* Gameplay Declutter: single-row compact top bar & auto-fading controls hint */
+.controls-hint-bar {
+  transition: opacity 420ms ease;
+}
+
+.controls-hint-bar.is-faded {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+@media (max-width: 960px) {
+  .hud-top-bar {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .hud-cluster-actions .hud-btn span {
+    display: none;
+  }
+  .hud-cluster-actions .hud-btn {
+    padding: 6px 8px;
+  }
+  .hud-strip {
+    gap: 8px;
+    padding: 5px 10px;
+  }
+  .controls-hint-bar {
+    font-size: 10.5px;
+    gap: 6px;
+    padding: 5px 9px;
+  }
+}
+
 

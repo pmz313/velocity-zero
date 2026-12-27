@@ -272,21 +272,19 @@ class GameApp {
     this.eventBus.on('player:waterRunStart', ({ pos }) => {
       this.sound.playWaterSplash(false);
       this.vfx.spawnWaterSplash(pos, false);
-      this.hud.pushToast('HYDRO-RUN · KEEP RUNNING OR SINK!', '#38bdf8');
     });
     this.eventBus.on('player:waterSinkStart', ({ pos }) => {
       this.sound.playWaterSplash(true);
       this.vfx.spawnWaterSplash(pos, true);
       this.vfx.triggerScreenFlash(0x0ea5e9, 0.34);
       this._camShake = Math.max(this._camShake, 0.25);
-      this.hud.pushToast('SPEED TOO LOW — SINKING!', '#ef4444');
+      this.hud.pushToast('SINKING!', '#ef4444');
     });
     this.eventBus.on('player:waterRespawn', ({ to }) => {
       this.world.updateStreaming(to.x, to.z, Infinity);
       this.sound.playWaterRespawn();
       this.vfx.resetTrails(this.avatar);
       this.vfx.spawnShockwave(to, 0x00e5ff, 5.5, 0.36);
-      this.hud.pushToast('RESPAWNED AT NEARBY SHORE', '#38bdf8');
     });
     this.eventBus.on('player:slideStart', ({ pos, airborne }) => {
       this.sound.playSlide(airborne);
@@ -330,24 +328,19 @@ class GameApp {
       this.sound.playVault();
       this.vfx.spawnSparkBurst(pos, 0x38bdf8, 10, 8, 4.5);
     });
-    this.eventBus.on('player:combo', ({ count, label, gained, perkTier }) => {
+    this.eventBus.on('player:combo', ({ count }) => {
       this.sound.playCombo(count);
-      if (count >= 2) {
-        const tierSuffix = perkTier ? ` · ${perkTier}` : '';
-        this.hud.pushToast(`${label} +${gained} · x${count}${tierSuffix}`, '#ff2e97');
-      }
     });
     this.eventBus.on('player:flowBanked', ({ banked, totalFlowScore }) => {
       const isNewBest = this.storage.recordFlowScore(this.world.seedString, totalFlowScore, {
         isSandbox: this.simConfig.isSandbox,
       });
-      if (isNewBest) this.hud.refreshTitlePb(this.world.seedString);
-      if (banked >= 300) {
+      if (isNewBest) {
+        this.hud.refreshTitlePb(this.world.seedString);
         this.sound.playFlowBank();
-        this.hud.pushToast(
-          isNewBest ? `FLOW +${banked} · NEW BEST ${totalFlowScore}!` : `FLOW BANKED +${banked}`,
-          '#ffb703'
-        );
+        this.hud.pushToast(`NEW BEST FLOW · ${totalFlowScore}`, '#ffb703');
+      } else if (banked >= 500) {
+        this.sound.playFlowBank();
       }
     });
     this.eventBus.on('player:jump', ({ pos, wallJump, slideJump }) => {
@@ -359,8 +352,8 @@ class GameApp {
     });
     this.eventBus.on('player:jumpMissed', ({ airTimeMs }) => {
       this.sound.playJumpMissed();
-      if (airTimeMs <= 160) {
-        this.hud.pushToast(`LATE JUMP REJECTED (+${airTimeMs}ms · 0ms coyote)`, '#ef4444');
+      if (airTimeMs <= 90) {
+        this.hud.pushToast(`TOO LATE (+${airTimeMs}ms · 0ms coyote)`, '#ef4444');
       }
     });
     this.eventBus.on('player:land', ({ pos, impactVel, diveConverted }) => {
@@ -374,61 +367,55 @@ class GameApp {
       if (diveConverted) {
         this._fovKick = Math.max(this._fovKick, 8);
         this.vfx.triggerScreenFlash(0xffb703, 0.24);
-        this.hud.pushToast('DIVE SLIDE SURGE!', '#ffb703');
       }
     });
     this.eventBus.on('player:tierChange', ({ to }) => {
       if (to === VELOCITY_TIERS.OVERDRIVE) {
         this.sound.playBoostSurge();
         this._fovKick = Math.max(this._fovKick, 5);
-        this.vfx.triggerScreenFlash(0xffb703, 0.16);
-        this.hud.pushToast('OVERDRIVE ENGAGED', '#ffb703');
+        this.vfx.triggerScreenFlash(0xffb703, 0.14);
       } else if (to === VELOCITY_TIERS.SUPERSONIC) {
         this.sound.playBoostSurge();
         this.vfx.spawnShockwave(this.controller.pos, 0xff2e97, 9.5, 0.5);
         this.vfx.spawnSparkBurst(this.controller.pos, 0xff2e97, 18, 12, 5.5);
-        this.vfx.triggerScreenFlash(0xff2e97, 0.3);
-        this._camShake = Math.max(this._camShake, 0.28);
+        this.vfx.triggerScreenFlash(0xff2e97, 0.26);
+        this._camShake = Math.max(this._camShake, 0.24);
         this._fovKick = Math.max(this._fovKick, 10);
-        this.hud.pushToast('SUPERSONIC VELOCITY!', '#ff2e97');
       } else if (to === VELOCITY_TIERS.HYPER) {
         this.sound.playBoostSurge();
         this.vfx.spawnShockwave(this.controller.pos, 0xffffff, 12.5, 0.58);
         this.vfx.spawnSparkBurst(this.controller.pos, 0xffffff, 22, 14, 6);
-        this.vfx.triggerScreenFlash(0xffffff, 0.36);
-        this._camShake = Math.max(this._camShake, 0.34);
+        this.vfx.triggerScreenFlash(0xffffff, 0.3);
+        this._camShake = Math.max(this._camShake, 0.3);
         this._fovKick = Math.max(this._fovKick, 13);
-        this.hud.pushToast('HYPER MACH VELOCITY!!', '#ffffff');
       }
     });
     this.eventBus.on('player:fell', () => {
       this.world.updateStreaming(this.controller.pos.x, this.controller.pos.z, Infinity);
       this.vfx.resetTrails(this.avatar);
-      this.hud.pushToast('Reset to last safe point', '#94a3b8');
     });
 
     this.eventBus.on('trigger:boostPad', ({ pos }) => {
       this.sound.playBoostSurge();
       this.vfx.spawnShockwave(pos, 0x00e5ff, 7.2, 0.36);
       this.vfx.spawnSparkBurst(pos, 0x00e5ff, 12, 10, 4.5);
-      this.vfx.triggerScreenFlash(0x00e5ff, 0.22);
+      this.vfx.triggerScreenFlash(0x00e5ff, 0.2);
       this._fovKick = Math.max(this._fovKick, 8);
     });
     this.eventBus.on('trigger:jumpPad', ({ pos }) => {
       this.sound.playJump(true);
       this.vfx.spawnShockwave(pos, 0xff2e97, 7.5, 0.42);
       this.vfx.spawnSparkBurst(pos, 0xff2e97, 14, 9, 8.5);
-      this.vfx.triggerScreenFlash(0xff2e97, 0.2);
+      this.vfx.triggerScreenFlash(0xff2e97, 0.18);
     });
     this.eventBus.on('trigger:speedRing', ({ pos }) => {
       this.sound.playBoostSurge();
       this.vfx.spawnShockwave(pos, 0xffb703, 8.5, 0.42);
       this.vfx.spawnSparkBurst(pos, 0xffb703, 16, 12, 5);
-      this.vfx.triggerScreenFlash(0xffb703, 0.25);
+      this.vfx.triggerScreenFlash(0xffb703, 0.22);
       this._fovKick = Math.max(this._fovKick, 9);
-      this.hud.pushToast('SPEED RING +OVERDRIVE', '#ffb703');
     });
-    this.eventBus.on('trigger:checkpoint', ({ index, total, pos }) => {
+    this.eventBus.on('trigger:checkpoint', ({ index, pos }) => {
       this.sound.playCheckpoint();
       this.world.markCheckpointPassed(index);
       this.runSplits[index] = Math.round(this.runElapsedMs);
@@ -441,42 +428,39 @@ class GameApp {
       }
       this.vfx.spawnShockwave(pos, 0x22c55e, 7.4, 0.42);
       this.vfx.spawnSparkBurst(pos, 0x22c55e, 10, 8, 5);
-      this.hud.pushToast(`CHECKPOINT ${index + 1}/${total}`, '#22c55e');
     });
     this.eventBus.on('trigger:checkpointOutOfOrder', ({ expected }) => {
       this.sound.playWrongOrder();
-      this.hud.pushToast(`PASS CP ${expected + 1} FIRST! (ANTI-SKIP)`, '#ef4444');
+      this.hud.pushToast(`PASS CP ${expected + 1} FIRST`, '#ef4444');
     });
     this.eventBus.on('trigger:finishBlocked', ({ passed, required }) => {
       this.sound.playWrongOrder();
-      this.hud.pushToast(`PASS ALL CHECKPOINTS IN ORDER (${passed}/${required})`, '#ef4444');
+      this.hud.pushToast(`CHECKPOINTS ${passed}/${required}`, '#ef4444');
     });
     this.eventBus.on('trigger:finish', () => this._handleCircuitFinish());
 
-    this.eventBus.on('race:overtake', ({ from, to, pos }) => {
+    this.eventBus.on('race:overtake', ({ to, pos }) => {
       this.sound.playOvertake();
       if (pos) {
         this.vfx.spawnShockwave(pos, 0x00e5ff, 6.2, 0.34);
         this.vfx.spawnSparkBurst(pos, 0x00e5ff, 10, 9, 4);
       }
-      this.hud.pushToast(`OVERTAKE! P${from} → P${to}`, '#00e5ff');
+      if (to === 1) {
+        this.hud.pushToast('TAKING 1ST PLACE!', '#00e5ff');
+      }
     });
-    this.eventBus.on('race:slingshot', ({ pos, targetName }) => {
+    this.eventBus.on('race:slingshot', ({ pos }) => {
       this.sound.playSlingshot();
       if (pos) {
         this.vfx.spawnShockwave(pos, 0xffb703, 9.6, 0.44);
         this.vfx.spawnSparkBurst(pos, 0xffb703, 18, 13, 5);
       }
-      this.vfx.triggerScreenFlash(0xffb703, 0.28);
+      this.vfx.triggerScreenFlash(0xffb703, 0.24);
       this._fovKick = Math.max(this._fovKick, 11);
       this._camShake = Math.max(this._camShake, 0.2);
-      this.hud.pushToast(`SLIPSTREAM SLINGSHOT · ${targetName}!`, '#ffb703');
+      this.hud.pushToast('SLINGSHOT!', '#ffb703');
     });
-    this.eventBus.on('race:rivalFinished', ({ name }) => {
-      if (this.mode === 'PLAYING') {
-        this.hud.pushToast(`${name} FINISHED!`, '#ff3b5c');
-      }
-    });
+    this.eventBus.on('race:rivalFinished', () => {});
 
     this.eventBus.on('destruction:shatter', ({ tier, kind, pos, colorHex }) => {
       this.sound.playShatter(tier, kind);
@@ -484,9 +468,8 @@ class GameApp {
       if (tier >= 2) {
         this.vfx.spawnShockwave(pos, 0xffffff, 2.5 + tier * 1.8, 0.26);
         this.vfx.spawnSparkBurst(pos, colorHex, 10 + tier * 6, 12, 6);
-        this.vfx.triggerScreenFlash(colorHex, tier === 3 ? 0.3 : 0.16);
-        this._camShake = Math.max(this._camShake, tier === 3 ? 0.38 : 0.22);
-        this.hud.pushToast(`TIER ${tier} SHATTER!`, tier === 3 ? '#ff2e97' : '#38bdf8');
+        this.vfx.triggerScreenFlash(colorHex, tier === 3 ? 0.26 : 0.14);
+        this._camShake = Math.max(this._camShake, tier === 3 ? 0.34 : 0.2);
       } else {
         this.vfx.spawnSparkBurst(pos, colorHex, 7, 8, 4);
       }
@@ -497,7 +480,6 @@ class GameApp {
       this.sound.playNearMiss();
       this.controller.bumpCombo('NEAR MISS', 90);
       if (pos) this.vfx.spawnSparkBurst(pos, 0x00e5ff, 6, 6, 3.5);
-      this.hud.pushToast('NEAR MISS +OVERDRIVE', '#00e5ff');
     });
 
     this.eventBus.on('dispatch:resolved', ({ label, pos, colorHex }) => {
@@ -505,9 +487,9 @@ class GameApp {
       this.controller.bumpCombo(label, 250);
       this.vfx.spawnShockwave(pos, colorHex, 10.5, 0.55);
       this.vfx.spawnSparkBurst(pos, colorHex, 20, 12, 6.5);
-      this.vfx.triggerScreenFlash(colorHex, 0.26);
-      this._camShake = Math.max(this._camShake, 0.26);
-      this.hud.pushToast(`${label} CLEARED!`, '#22c55e');
+      this.vfx.triggerScreenFlash(colorHex, 0.24);
+      this._camShake = Math.max(this._camShake, 0.24);
+      this.hud.pushToast(`${label.split(' ')[0]} CLEARED`, '#22c55e');
     });
   }
 

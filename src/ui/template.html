@@ -64,7 +64,7 @@
         <canvas id="minimap-canvas" width="112" height="112"></canvas>
       </div>
 
-      <!-- Mid-Layer: Directional Compass, Split Delta, Slipstream Draft Bar, Flow Combo Chip, Context Action, Toast Feed -->
+      <!-- Mid-Layer: Directional Compass, Split Delta, Slipstream Draft Bar, Flow Combo Chip, Single-Slot Toast -->
       <div class="hud-mid-layer">
         <div class="mid-top-stack">
           <div id="hud-compass" class="hud-compass" aria-label="Compass">
@@ -82,9 +82,8 @@
             <div class="draft-bar-track"><div id="draft-bar-fill" class="draft-bar-fill"></div></div>
           </div>
           <div id="combo-pill" class="is-hidden">FLOW x1</div>
+          <div id="toast-feed" aria-live="polite"></div>
         </div>
-
-        <div id="toast-feed" aria-live="polite"></div>
 
         <button id="context-act-prompt" type="button" class="is-hidden">
           <span class="keycap">F</span>
@@ -158,14 +157,12 @@
             </div>
           </div>
 
-          <div class="hud-plate controls-hint-bar">
-            <span><kbd>WASD</kbd>Move</span>
+          <div id="controls-hint-bar" class="hud-plate controls-hint-bar">
             <span><kbd>Shift</kbd>Boost</span>
             <span><kbd>Space</kbd>Jump</span>
             <span><kbd>E</kbd>Slide</span>
             <span><kbd>X</kbd>Dash</span>
             <span><kbd>V</kbd>Focus</span>
-            <span><kbd>Q</kbd>Cam</span>
             <span><kbd>H</kbd>HUD</span>
           </div>
         </footer>
