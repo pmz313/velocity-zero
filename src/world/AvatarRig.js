@@ -139,10 +139,16 @@ export class AvatarRig {
     this.leftLeg = this._createLimb(0.16, 0.45, 0.13, 0.47, false);
     this.leftLeg.pivot.position.set(-0.14, -0.02, 0);
     this.pelvis.add(this.leftLeg.pivot);
+    this.leftFootRibbonAnchor = new THREE.Object3D();
+    this.leftFootRibbonAnchor.position.set(0, -0.43, -0.08);
+    this.leftLeg.knee.add(this.leftFootRibbonAnchor);
 
     this.rightLeg = this._createLimb(0.16, 0.45, 0.13, 0.47, false);
     this.rightLeg.pivot.position.set(0.14, -0.02, 0);
     this.pelvis.add(this.rightLeg.pivot);
+    this.rightFootRibbonAnchor = new THREE.Object3D();
+    this.rightFootRibbonAnchor.position.set(0, -0.43, -0.08);
+    this.rightLeg.knee.add(this.rightFootRibbonAnchor);
 
     // Subtle ground-contact ring right under feet for razor-sharp edge legibility
     if (!ghost) {
@@ -288,19 +294,22 @@ export class AvatarRig {
       this.rightArm.pivot.rotation.x = -0.4;
       this.rightArm.knee.rotation.x = -0.6;
     } else if (!ctrl.isGrounded && !ctrl.isWallRunning) {
-      // Dynamic midair speedster pose
+      // Dynamic midair flight/glide speedster pose that leans into aerial carving!
       this.pelvis.position.y = 0.96;
-      this.torso.rotation.x = Math.min(0.45, 0.14 + spd * 0.005);
-      this.head.rotation.x = -this.torso.rotation.x * 0.6;
+      const glideFactor = Math.min(1, Math.max(0, (spd - 14) / 36));
+      this.torso.rotation.x = Math.min(0.62, 0.16 + glideFactor * 0.42);
+      this.head.rotation.x = -this.torso.rotation.x * 0.72;
       const rising = ctrl.vel.y > 0;
-      this.leftLeg.pivot.rotation.x = rising ? -0.85 : -0.4;
-      this.leftLeg.knee.rotation.x = rising ? 1.35 : 0.75;
-      this.rightLeg.pivot.rotation.x = rising ? 0.5 : 0.25;
-      this.rightLeg.knee.rotation.x = rising ? 0.65 : 0.5;
-      this.leftArm.pivot.rotation.x = -0.9;
-      this.leftArm.knee.rotation.x = -0.8;
-      this.rightArm.pivot.rotation.x = 0.75;
-      this.rightArm.knee.rotation.x = -0.7;
+      const bankBias = Math.max(-0.35, Math.min(0.35, ctrl.bankAngle * 0.45));
+      this.leftLeg.pivot.rotation.x = rising ? -0.72 + glideFactor * 0.48 : -0.25 + glideFactor * 0.55;
+      this.leftLeg.knee.rotation.x = rising ? 1.2 - glideFactor * 0.45 : 0.65 - glideFactor * 0.25;
+      this.rightLeg.pivot.rotation.x = rising ? 0.45 + glideFactor * 0.35 : 0.32 + glideFactor * 0.42;
+      this.rightLeg.knee.rotation.x = rising ? 0.58 - glideFactor * 0.18 : 0.45 - glideFactor * 0.12;
+      // Sweep arms aerodynamically backward while soaring/carving through the air
+      this.leftArm.pivot.rotation.x = -0.65 * (1 - glideFactor) + 1.05 * glideFactor - bankBias;
+      this.leftArm.knee.rotation.x = -0.72 * (1 - glideFactor * 0.65);
+      this.rightArm.pivot.rotation.x = 0.6 * (1 - glideFactor) + 1.05 * glideFactor + bankBias;
+      this.rightArm.knee.rotation.x = -0.68 * (1 - glideFactor * 0.65);
     } else if (spd > 0.7) {
       // Velocity-mapped speedster sprint stride
       const amp = Math.min(1.38, 0.45 + spd * 0.018);
@@ -368,6 +377,14 @@ export class AvatarRig {
     this.root.updateMatrixWorld(true);
     this.leftRibbonAnchor.getWorldPosition(outLeft);
     this.rightRibbonAnchor.getWorldPosition(outRight);
+  }
+
+  getTrailAnchors(outLeft, outRight, outFootLeft, outFootRight) {
+    this.root.updateMatrixWorld(true);
+    this.leftRibbonAnchor.getWorldPosition(outLeft);
+    this.rightRibbonAnchor.getWorldPosition(outRight);
+    this.leftFootRibbonAnchor.getWorldPosition(outFootLeft);
+    this.rightFootRibbonAnchor.getWorldPosition(outFootRight);
   }
 
   dispose() {

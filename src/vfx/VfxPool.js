@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { TIER_COLORS } from '../world/AvatarRig.js';
 import { VELOCITY_TIERS } from '../sim/SpeedsterController.js';
 
-const RIBBON_SEGMENTS = 34;
+const RIBBON_SEGMENTS = 44;
 const MAX_AFTERIMAGES = 10;
 const MAX_SHOCKWAVES = 20;
 const MAX_SPARKS = 180;
-const MAX_LIGHTNING_BOLTS = 24;
+const MAX_LIGHTNING_BOLTS = 6;
 const BOLT_SEGMENTS = 10;
 
 export const WEATHER_PRESETS = {
@@ -157,10 +157,11 @@ function createSkyDomeMaterial() {
 }
 
 /**
- * Custom GLSL Flowing Energy Plasma Ribbon Shader:
- * Blazing white-hot core along centerline + smooth edge glow + traveling plasma surges!
+ * Custom GLSL Flowing Electric Trail Shader:
+ * Sleek continuous speedster electric ribbons with twin animated high-voltage filaments,
+ * crisp white-hot core, vivid tier-colored plasma aura, and smooth head/tail taper.
  */
-function createPlasmaRibbonMaterial() {
+function createElectricTrailMaterial({ phaseOffset = 0, freqScale = 1.0 } = {}) {
   return new THREE.ShaderMaterial({
     transparent: true,
     side: THREE.DoubleSide,
@@ -170,6 +171,9 @@ function createPlasmaRibbonMaterial() {
       uColor: { value: new THREE.Color(TIER_COLORS.CRUISE) },
       uOpacity: { value: 0.0 },
       uTime: { value: 0.0 },
+      uSpeedNorm: { value: 0.0 },
+      uPhase: { value: phaseOffset },
+      uFreqScale: { value: freqScale },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -182,15 +186,46 @@ function createPlasmaRibbonMaterial() {
       uniform vec3 uColor;
       uniform float uOpacity;
       uniform float uTime;
+      uniform float uSpeedNorm;
+      uniform float uPhase;
+      uniform float uFreqScale;
       varying vec2 vUv;
+
       void main() {
-        float distCenter = abs(vUv.y - 0.5) * 2.0;
-        float core = exp(-distCenter * distCenter * 9.0);
-        float glow = exp(-distCenter * distCenter * 2.6);
-        float pulse = 0.78 + 0.22 * sin(vUv.x * 24.0 - uTime * 22.0);
-        float tailFade = pow(1.0 - vUv.x, 1.35);
-        vec3 col = mix(uColor, vec3(1.0), core * 0.72) * pulse;
-        float alpha = (glow * 0.78 + core * 0.5) * tailFade * uOpacity;
+        // Anchored tightly at runner (vUv.x = 0), flowing smoothly into electric filaments toward tail
+        float y = (vUv.y - 0.5) * 2.0;
+        float swayEnv = smoothstep(0.0, 0.16, vUv.x) * (0.42 + 0.58 * uSpeedNorm);
+        float tFlow = uTime * (26.0 + 18.0 * uSpeedNorm);
+
+        // Primary continuous electric filament wave + harmonic crackle
+        float wave1 =
+          sin(vUv.x * 22.0 * uFreqScale - tFlow + uPhase) * 0.24 +
+          sin(vUv.x * 54.0 * uFreqScale - tFlow * 1.65 + uPhase * 2.3) * 0.09;
+        float d1 = abs(y - wave1 * swayEnv);
+        float core1 = exp(-d1 * d1 * 26.0);
+        float glow1 = exp(-d1 * d1 * 5.2);
+
+        // Secondary intertwined electric micro-filament
+        float wave2 =
+          sin(vUv.x * 34.0 * uFreqScale - tFlow * 1.28 - uPhase * 1.7) * 0.34 +
+          cos(vUv.x * 78.0 * uFreqScale - tFlow * 1.9 + uPhase) * 0.07;
+        float d2 = abs(y - wave2 * swayEnv);
+        float core2 = exp(-d2 * d2 * 38.0) * (0.45 + 0.55 * uSpeedNorm);
+        float glow2 = exp(-d2 * d2 * 7.5) * 0.55;
+
+        // Smooth centerline plasma sheen so trail reads cleanly from every angle
+        float baseSheen = exp(-y * y * 2.8) * 0.36;
+
+        // Subtle traveling current surge along the stream
+        float pulse = 0.82 + 0.18 * sin(vUv.x * 18.0 - tFlow * 0.9 + uPhase);
+        float headFade = smoothstep(0.0, 0.028, vUv.x);
+        float tailFade = pow(1.0 - vUv.x, 1.42);
+        float edgeMask = smoothstep(1.0, 0.72, abs(y));
+
+        float hotCore = clamp(core1 + core2 * 0.75, 0.0, 1.0);
+        float totalGlow = glow1 * 0.72 + glow2 * 0.5 + baseSheen;
+        vec3 col = mix(uColor, vec3(1.0, 1.0, 1.0), hotCore * 0.84) * pulse;
+        float alpha = (hotCore * 0.95 + totalGlow * 0.62) * headFade * tailFade * edgeMask * uOpacity;
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -309,9 +344,15 @@ function createMachConeMaterial() {
 }
 
 class PooledRibbon {
-  constructor(scene) {
+  constructor(scene, { phaseOffset = 0, freqScale = 1.0, widthScale = 1.0, opacityScale = 1.0 } = {}) {
     this.points = Array.from({ length: RIBBON_SEGMENTS }, () => new THREE.Vector3());
     this.positions = new Float32Array(RIBBON_SEGMENTS * 2 * 3);
+    this.widthScale = widthScale;
+    this.opacityScale = opacityScale;
+    this._tan = new THREE.Vector3();
+    this._view = new THREE.Vector3();
+    this._side = new THREE.Vector3(0, 1, 0);
+
     const uvs = new Float32Array(RIBBON_SEGMENTS * 2 * 2);
     for (let i = 0; i < RIBBON_SEGMENTS; i++) {
       const u = i / (RIBBON_SEGMENTS - 1);
@@ -335,7 +376,7 @@ class PooledRibbon {
     }
     this.geometry.setIndex(indices);
 
-    this.material = createPlasmaRibbonMaterial();
+    this.material = createElectricTrailMaterial({ phaseOffset, freqScale });
     this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
@@ -348,10 +389,11 @@ class PooledRibbon {
     }
     this._initialized = true;
     this.material.uniforms.uOpacity.value = 0;
-    this._rebuildGeometry(0);
+    this.material.uniforms.uSpeedNorm.value = 0;
+    this._rebuildGeometry(0, null);
   }
 
-  push(anchor, speed, tierColor, timeSec) {
+  push(anchor, speed, tierColor, timeSec, camPos = null) {
     if (!this._initialized) {
       this.reset(anchor);
       return;
@@ -360,25 +402,55 @@ class PooledRibbon {
       this.points[i].copy(this.points[i - 1]);
     }
     this.points[0].copy(anchor);
+    const speedNorm = Math.min(1.0, Math.max(0.0, (speed - 8) / 72));
     this.material.uniforms.uColor.value.setHex(tierColor);
     this.material.uniforms.uTime.value = timeSec;
-    this.material.uniforms.uOpacity.value = Math.min(0.95, Math.max(0.0, (speed - 6) / 22));
-    this._rebuildGeometry(Math.min(0.42, 0.08 + speed * 0.0056));
+    this.material.uniforms.uSpeedNorm.value = speedNorm;
+    this.material.uniforms.uOpacity.value = Math.min(0.96, Math.max(0.0, (speed - 5) / 18)) * this.opacityScale;
+    const baseHalfW = Math.min(0.46, 0.1 + speed * 0.0054) * this.widthScale;
+    this._rebuildGeometry(baseHalfW, camPos);
   }
 
-  _rebuildGeometry(baseHalfWidth) {
+  _rebuildGeometry(baseHalfWidth, camPos) {
     const pos = this.positions;
+    const tan = this._tan;
+    const view = this._view;
+    const side = this._side;
+
     for (let i = 0; i < RIBBON_SEGMENTS; i++) {
       const p = this.points[i];
       const taper = 1 - i / (RIBBON_SEGMENTS - 1);
-      const hw = baseHalfWidth * (0.25 + 0.75 * taper);
+      const hw = baseHalfWidth * (0.28 + 0.72 * taper);
+
+      if (camPos && baseHalfWidth > 0.001) {
+        const prev = i > 0 ? this.points[i - 1] : p;
+        const next = i < RIBBON_SEGMENTS - 1 ? this.points[i + 1] : p;
+        tan.subVectors(prev, next);
+        if (tan.lengthSq() > 1e-6) {
+          view.subVectors(camPos, p);
+          side.crossVectors(tan, view);
+          if (side.lengthSq() > 1e-6) {
+            side.normalize();
+          } else {
+            side.set(0, 1, 0);
+          }
+        } else {
+          side.set(0, 1, 0);
+        }
+      } else {
+        side.set(0, 1, 0);
+      }
+
+      const sx = side.x * hw;
+      const sy = side.y * hw;
+      const sz = side.z * hw;
       const idx = i * 6;
-      pos[idx] = p.x;
-      pos[idx + 1] = p.y + hw;
-      pos[idx + 2] = p.z;
-      pos[idx + 3] = p.x;
-      pos[idx + 4] = p.y - hw;
-      pos[idx + 5] = p.z;
+      pos[idx] = p.x + sx;
+      pos[idx + 1] = p.y + sy;
+      pos[idx + 2] = p.z + sz;
+      pos[idx + 3] = p.x - sx;
+      pos[idx + 4] = p.y - sy;
+      pos[idx + 5] = p.z - sz;
     }
     this.geometry.attributes.position.needsUpdate = true;
   }
@@ -564,11 +636,15 @@ export class VfxPool {
     this._skyMesh = new THREE.Mesh(this._skyGeo, this._skyMat);
     this.scene.add(this._skyMesh);
 
-    // 2. Twin GLSL plasma energy shoulder ribbons
-    this.ribbonL = new PooledRibbon(this.scene);
-    this.ribbonR = new PooledRibbon(this.scene);
+    // 2. Quad GLSL flowing electric trails (twin shoulder streams + twin sleek boot/heel streams)
+    this.ribbonL = new PooledRibbon(this.scene, { phaseOffset: 0.0, freqScale: 1.0, widthScale: 1.05, opacityScale: 1.0 });
+    this.ribbonR = new PooledRibbon(this.scene, { phaseOffset: 2.35, freqScale: 1.08, widthScale: 1.05, opacityScale: 1.0 });
+    this.ribbonFootL = new PooledRibbon(this.scene, { phaseOffset: 1.15, freqScale: 1.32, widthScale: 0.62, opacityScale: 0.85 });
+    this.ribbonFootR = new PooledRibbon(this.scene, { phaseOffset: 3.9, freqScale: 1.38, widthScale: 0.62, opacityScale: 0.85 });
     this._anchorL = new THREE.Vector3();
     this._anchorR = new THREE.Vector3();
+    this._anchorFootL = new THREE.Vector3();
+    this._anchorFootR = new THREE.Vector3();
 
     // 3. Pooled Volumetric 3D glowing speedster lightning ribbons!
     this.lightningBolts = Array.from({ length: MAX_LIGHTNING_BOLTS }, () => new PooledLightningBolt(this.vfxGroup));
@@ -667,9 +743,11 @@ export class VfxPool {
   }
 
   resetTrails(avatarRig) {
-    avatarRig.getRibbonAnchors(this._anchorL, this._anchorR);
+    avatarRig.getTrailAnchors(this._anchorL, this._anchorR, this._anchorFootL, this._anchorFootR);
     this.ribbonL.reset(this._anchorL);
     this.ribbonR.reset(this._anchorR);
+    this.ribbonFootL.reset(this._anchorFootL);
+    this.ribbonFootR.reset(this._anchorFootR);
     this._sonicCone.visible = false;
     this._screenFlash = 0;
     for (const b of this.lightningBolts) {
@@ -774,101 +852,60 @@ export class VfxPool {
     const flicker = activeSpd > 20 ? 0.88 + Math.random() * 0.24 : 1.0;
     this.runnerLight.intensity = (0.32 + Math.min(1.35, activeSpd * 0.017) + (controller.isBoosting ? 0.45 : 0)) * flicker;
 
-    // 1. Twin GLSL plasma energy shoulder ribbons
-    avatarRig.getRibbonAnchors(this._anchorL, this._anchorR);
-    this.ribbonL.push(this._anchorL, activeSpd, tierColor, this._elapsedSec);
-    this.ribbonR.push(this._anchorR, activeSpd, tierColor, this._elapsedSec);
-
-    // 2. VOLUMETRIC 3D GLOWING SPEEDSTER LIGHTNING STREAKS + FORKED SUB-ARCS!
+    // 1. Quad GLSL camera-facing electric trails (shoulders + boots)
     const camPos = camera ? camera.position : null;
-    if (activeSpd > 12 && !controller.isSinking) {
+    const trailColor = controller.isOnWater ? 0x38bdf8 : tierColor;
+    avatarRig.getTrailAnchors(this._anchorL, this._anchorR, this._anchorFootL, this._anchorFootR);
+    this.ribbonL.push(this._anchorL, activeSpd, trailColor, this._elapsedSec, camPos);
+    this.ribbonR.push(this._anchorR, activeSpd, trailColor, this._elapsedSec, camPos);
+    this.ribbonFootL.push(this._anchorFootL, activeSpd, trailColor, this._elapsedSec, camPos);
+    this.ribbonFootR.push(this._anchorFootR, activeSpd, trailColor, this._elapsedSec, camPos);
+
+    // 2. Subtle occasional electric micro-arc accent at Overdrive+ speeds (replaces heavy lightning storms)
+    if (activeSpd > 38 && !controller.isSinking) {
       this._boltSpawnTimer -= dt;
       const tierRate =
         controller.tier === VELOCITY_TIERS.HYPER
-          ? 0.016
+          ? 0.16
           : controller.tier === VELOCITY_TIERS.SUPERSONIC
-          ? 0.022
-          : controller.tier === VELOCITY_TIERS.OVERDRIVE
-          ? 0.032
-          : 0.048;
+          ? 0.22
+          : 0.3;
       if (this._boltSpawnTimer <= 0) {
         this._boltSpawnTimer = tierRate;
         const fwdX = Math.sin(controller.yaw);
         const fwdZ = Math.cos(controller.yaw);
         const rightX = Math.cos(controller.yaw);
         const rightZ = -Math.sin(controller.yaw);
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const trailLen = Math.min(5.2, 2.2 + activeSpd * 0.045);
+        const boltWidth = controller.tier === VELOCITY_TIERS.HYPER ? 0.085 : 0.068;
 
-        const burstCount =
-          controller.tier === VELOCITY_TIERS.HYPER
-            ? 3
-            : controller.tier === VELOCITY_TIERS.SUPERSONIC || Math.abs(controller.bankAngle) > 0.22
-            ? 2
-            : 1;
-
-        for (let b = 0; b < burstCount; b++) {
-          const side = Math.random() < 0.5 ? -1 : 1;
-          const trailLen = Math.min(13.0, 2.8 + activeSpd * 0.125);
-          const boltCol =
-            b === 0 && controller.tier === VELOCITY_TIERS.HYPER
-              ? 0x00e5ff
-              : controller.isOnWater
-              ? 0x38bdf8
-              : tierColor;
-          const boltWidth = controller.tier === VELOCITY_TIERS.HYPER ? 0.2 : 0.14 + Math.min(0.06, activeSpd * 0.0008);
-
-          if (controller.isWallClimbing && controller.wallNormal) {
-            this._tmpStart.set(
-              controller.pos.x + (Math.random() - 0.5) * 0.9,
-              controller.pos.y + 0.5 + Math.random() * 1.0,
-              controller.pos.z + (Math.random() - 0.5) * 0.9
-            );
-            this._tmpEnd.set(
-              this._tmpStart.x + (Math.random() - 0.5) * 1.9,
-              this._tmpStart.y - trailLen * 0.78,
-              this._tmpStart.z + (Math.random() - 0.5) * 1.9
-            );
-            this.spawnLightningStreak(this._tmpStart, this._tmpEnd, boltCol, 0.13, 0.58, boltWidth, camPos);
-          } else if (Math.random() < 0.34 && controller.isGrounded) {
-            // Surface-snap ground/water arc from boots outward!
-            this._tmpStart.set(
-              controller.pos.x + rightX * side * 0.3,
-              controller.pos.y + 0.35 + Math.random() * 0.85,
-              controller.pos.z + rightZ * side * 0.3
-            );
-            const lateralReach = (1.7 + Math.random() * 2.5) * side;
-            this._tmpEnd.set(
-              controller.pos.x - fwdX * (1.8 + Math.random() * 3.0) + rightX * lateralReach,
-              controller.pos.y + 0.1,
-              controller.pos.z - fwdZ * (1.8 + Math.random() * 3.0) + rightZ * lateralReach
-            );
-            this.spawnLightningStreak(this._tmpStart, this._tmpEnd, boltCol, 0.12, 0.52, boltWidth * 0.9, camPos);
-          } else {
-            // Trailing high-voltage speedster lightning ribbon ripping back from shoulders/limbs!
-            const hOff = 0.35 + Math.random() * 1.25;
-            const wOff = side * (0.28 + Math.random() * 0.45);
-            this._tmpStart.set(
-              controller.pos.x + rightX * wOff,
-              controller.pos.y + hOff,
-              controller.pos.z + rightZ * wOff
-            );
-            this._tmpEnd.set(
-              this._tmpStart.x - fwdX * trailLen + rightX * (Math.random() - 0.5) * 2.2,
-              Math.max(controller.pos.y + 0.15, this._tmpStart.y + (Math.random() - 0.5) * 1.15),
-              this._tmpStart.z - fwdZ * trailLen + rightZ * (Math.random() - 0.5) * 2.2
-            );
-            this.spawnLightningStreak(this._tmpStart, this._tmpEnd, boltCol, 0.14, 0.45 + activeSpd * 0.005, boltWidth, camPos);
-
-            // Forked secondary branch at Overdrive+ speeds!
-            if (activeSpd > 38 && Math.random() < 0.42) {
-              this._tmpMid.lerpVectors(this._tmpStart, this._tmpEnd, 0.45);
-              this._tmpBranchEnd.set(
-                this._tmpMid.x - fwdX * (trailLen * 0.45) + rightX * side * (1.3 + Math.random() * 1.4),
-                Math.max(controller.pos.y + 0.12, this._tmpMid.y + (Math.random() - 0.5) * 1.2),
-                this._tmpMid.z - fwdZ * (trailLen * 0.45) + rightZ * side * (1.3 + Math.random() * 1.4)
-              );
-              this.spawnLightningStreak(this._tmpMid, this._tmpBranchEnd, boltCol, 0.1, 0.35, boltWidth * 0.65, camPos);
-            }
-          }
+        if (controller.isWallClimbing && controller.wallNormal) {
+          this._tmpStart.set(
+            controller.pos.x + rightX * side * 0.28,
+            controller.pos.y + 0.65,
+            controller.pos.z + rightZ * side * 0.28
+          );
+          this._tmpEnd.set(
+            this._tmpStart.x + (Math.random() - 0.5) * 0.65,
+            this._tmpStart.y - trailLen * 0.85,
+            this._tmpStart.z + (Math.random() - 0.5) * 0.65
+          );
+          this.spawnLightningStreak(this._tmpStart, this._tmpEnd, trailColor, 0.09, 0.22, boltWidth, camPos);
+        } else {
+          const hOff = 0.45 + Math.random() * 0.75;
+          const wOff = side * (0.24 + Math.random() * 0.2);
+          this._tmpStart.set(
+            controller.pos.x + rightX * wOff,
+            controller.pos.y + hOff,
+            controller.pos.z + rightZ * wOff
+          );
+          this._tmpEnd.set(
+            this._tmpStart.x - fwdX * trailLen + rightX * (Math.random() - 0.5) * 0.7,
+            Math.max(controller.pos.y + 0.18, this._tmpStart.y + (Math.random() - 0.5) * 0.45),
+            this._tmpStart.z - fwdZ * trailLen + rightZ * (Math.random() - 0.5) * 0.7
+          );
+          this.spawnLightningStreak(this._tmpStart, this._tmpEnd, trailColor, 0.095, 0.2, boltWidth, camPos);
         }
       }
     }
@@ -1072,84 +1109,12 @@ export class VfxPool {
       ctx.fillRect(0, 0, w, h);
     }
 
-    // Dual-pass glowing peripheral electric lightning streaks + micro-forks (> 22 m/s ~ 80 km/h)!
-    const elecIntensity = Math.min(1, Math.max(0, (speed - 22) / 60));
-    const t = performance.now() * 0.016;
-    if (elecIntensity > 0.03) {
-      const boltCount = Math.floor(5 + elecIntensity * 13);
-      const glowColor = isOnWater
-        ? `rgba(56, 189, 248, ${(0.42 + elecIntensity * 0.5).toFixed(2)})`
-        : tier === VELOCITY_TIERS.HYPER
-        ? `rgba(0, 229, 255, ${(0.5 + elecIntensity * 0.45).toFixed(2)})`
-        : tier === VELOCITY_TIERS.SUPERSONIC
-        ? `rgba(255, 46, 151, ${(0.45 + elecIntensity * 0.5).toFixed(2)})`
-        : tier === VELOCITY_TIERS.OVERDRIVE
-        ? `rgba(255, 183, 3, ${(0.4 + elecIntensity * 0.5).toFixed(2)})`
-        : `rgba(0, 229, 255, ${(0.36 + elecIntensity * 0.44).toFixed(2)})`;
-
-      const paths = [];
-      for (let i = 0; i < boltCount; i++) {
-        const seed = Math.floor(t * 1.5) * 31 + i * 73;
-        const ang = ((seed % 360) / 360) * Math.PI * 2;
-        const rStart = maxR * (0.54 - elecIntensity * 0.14);
-        const rEnd = maxR * 1.05;
-        const perpX = -Math.sin(ang);
-        const perpY = Math.cos(ang);
-        const segs = 6;
-        const pts = [];
-        for (let s = 0; s <= segs; s++) {
-          const frac = s / segs;
-          const r = rStart + (rEnd - rStart) * frac;
-          const jag = s === 0 || s === segs ? 0 : Math.sin(seed * 1.9 + s * 9.7) * (15 + elecIntensity * 28);
-          pts.push([cx + Math.cos(ang) * r + perpX * jag, cy + Math.sin(ang) * r + perpY * jag]);
-        }
-        paths.push({ pts, ang, perpX, perpY, seed });
-      }
-
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      // Pass 1: Wide colored outer plasma halo
-      ctx.strokeStyle = glowColor;
-      ctx.lineWidth = 4.2 + elecIntensity * 3.8;
-      ctx.shadowBlur = 14;
-      ctx.shadowColor = glowColor;
-      ctx.beginPath();
-      for (const { pts } of paths) {
-        for (let s = 0; s < pts.length; s++) {
-          if (s === 0) ctx.moveTo(pts[s][0], pts[s][1]);
-          else ctx.lineTo(pts[s][0], pts[s][1]);
-        }
-      }
-      ctx.stroke();
-
-      // Pass 2: Crisp white-hot electric core + forked sub-sparks
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.55 + elecIntensity * 0.42).toFixed(2)})`;
-      ctx.lineWidth = 1.4 + elecIntensity * 1.1;
-      ctx.shadowBlur = 4;
-      ctx.beginPath();
-      for (const { pts, ang, perpX, perpY, seed } of paths) {
-        for (let s = 0; s < pts.length; s++) {
-          if (s === 0) ctx.moveTo(pts[s][0], pts[s][1]);
-          else ctx.lineTo(pts[s][0], pts[s][1]);
-        }
-        // Forked micro-branch from midpoint
-        const mid = pts[3];
-        const forkSign = seed % 2 === 0 ? 1 : -1;
-        const fx = mid[0] + (Math.cos(ang) * 32 + perpX * forkSign * 26);
-        const fy = mid[1] + (Math.sin(ang) * 32 + perpY * forkSign * 26);
-        ctx.moveTo(mid[0], mid[1]);
-        ctx.lineTo(fx, fy);
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
-
     // Tapered aerodynamic radial speed needles + chromatic warp streaks (> 32 m/s ~ 115 km/h)
     const intensity = Math.min(1, Math.max(0, (speed - 32) / 58));
     if (intensity <= 0.02) return;
 
-    const count = Math.floor(32 + intensity * 64);
+    const t = performance.now() * 0.016;
+    const count = Math.floor(28 + intensity * 56);
     const drawNeedlePass = (color, offsetAngle, widthScale) => {
       ctx.strokeStyle = color;
       ctx.lineWidth = (1.4 + intensity * 2.4) * widthScale;
@@ -1208,6 +1173,8 @@ export class VfxPool {
   dispose() {
     this.ribbonL.dispose(this.scene);
     this.ribbonR.dispose(this.scene);
+    this.ribbonFootL.dispose(this.scene);
+    this.ribbonFootR.dispose(this.scene);
     for (const b of this.lightningBolts) b.dispose(this.vfxGroup);
     this._sonicConeGeo.dispose();
     this._sonicConeMat.dispose();

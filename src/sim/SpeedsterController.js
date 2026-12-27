@@ -555,13 +555,13 @@ export class SpeedsterController {
           this.vel.x = Math.sin(nextAng) * turnSpeed;
           this.vel.z = Math.cos(nextAng) * turnSpeed;
         }
-      } else {
-        // Sharper carving during slides and airborne redirection (amplified during turbo!)
-        const accel = this.isSliding ? (this.isBoosting ? 74 : 46) : this.isBoosting ? 92 : 58;
+      } else if (this.isSliding) {
+        // Sharper carving during slides (amplified during turbo!)
+        const accel = this.isBoosting ? 74 : 46;
         this.vel.x += wishX * accel * wishMag * dt;
         this.vel.z += wishZ * accel * wishMag * dt;
-        const carveRate = this.isSliding ? (this.isBoosting ? 26.0 : 13.0) : this.isBoosting ? 16.0 : 0;
-        if (carveRate > 0 && curHoriz > 6) {
+        const carveRate = this.isBoosting ? 26.0 : 13.0;
+        if (carveRate > 0 && curHoriz > 4) {
           const curAng = Math.atan2(this.vel.x, this.vel.z);
           const wishAng = Math.atan2(wishX, wishZ);
           let angDiff = wishAng - curAng;
@@ -572,6 +572,27 @@ export class SpeedsterController {
           const sSpd = Math.hypot(this.vel.x, this.vel.z);
           this.vel.x = Math.sin(nextAng) * sSpd;
           this.vel.z = Math.cos(nextAng) * sSpd;
+        }
+      } else {
+        // Aerodynamic mid-air flight steering: responsive angular carving WITH or WITHOUT turbo!
+        const accelRate = this.isBoosting ? 98 : 70;
+        const targetSpeed = Math.max(curHoriz, Math.min(maxSpeed * wishMag, curHoriz + accelRate * dt));
+        if (curHoriz < 1.2) {
+          this.vel.x = wishX * targetSpeed;
+          this.vel.z = wishZ * targetSpeed;
+        } else {
+          const curAng = Math.atan2(this.vel.x, this.vel.z);
+          const wishAng = Math.atan2(wishX, wishZ);
+          let angDiff = wishAng - curAng;
+          while (angDiff > Math.PI) angDiff -= Math.PI * 2;
+          while (angDiff < -Math.PI) angDiff += Math.PI * 2;
+
+          // Smooth, high-authority aerial turning that preserves momentum like flying
+          const airTurnRate = this.isBoosting ? 28.0 : 18.5;
+          const maxStep = airTurnRate * dt;
+          const nextAng = Math.abs(angDiff) <= maxStep ? wishAng : curAng + Math.sign(angDiff) * maxStep;
+          this.vel.x = Math.sin(nextAng) * targetSpeed;
+          this.vel.z = Math.cos(nextAng) * targetSpeed;
         }
       }
 
@@ -613,12 +634,15 @@ export class SpeedsterController {
       while (diff < -Math.PI) diff += Math.PI * 2;
       this.yaw += diff * Math.min(1, (this.isBoosting ? 36 : 24) * dt);
 
-      // Expressive speedster banking into sharp turns!
-      const rawBank = -diff * (this.isBoosting ? 3.5 : 3.1) - input.moveX * (this.isBoosting ? 0.3 : 0.24);
-      const targetBank = Math.max(-0.74, Math.min(0.74, rawBank));
+      // Expressive speedster banking into sharp turns (amplified when carving mid-air like flying!)
+      const airBankBoost = !this.isGrounded ? 1.2 : 1.0;
+      const maxBank = !this.isGrounded ? 0.84 : 0.74;
+      const rawBank =
+        (-diff * (this.isBoosting ? 3.5 : 3.1) - input.moveX * (this.isBoosting ? 0.34 : 0.26)) * airBankBoost;
+      const targetBank = Math.max(-maxBank, Math.min(maxBank, rawBank));
       this.bankAngle += (targetBank - this.bankAngle) * Math.min(1, 18 * dt);
 
-      // Responsive speed-scaled auto-follow camera: whips around 90° turbo corners crisply without spin-out!
+      // Responsive speed-scaled auto-follow camera: whips around ground & mid-air curves crisply!
       if (this.config.autoFollowCamera && this._manualOrbitCooldown <= 0 && input.moveY >= -0.15) {
         const desiredCamYaw = Math.atan2(-this.vel.x, -this.vel.z);
         let camDiff = desiredCamYaw - this.cameraYaw;
@@ -626,17 +650,19 @@ export class SpeedsterController {
         while (camDiff < -Math.PI) camDiff += Math.PI * 2;
 
         const isPureStrafe = Math.abs(input.moveX) > 0.2 && Math.abs(input.moveY) < 0.15;
-        const maxCamRate = isPureStrafe
-          ? this.isBoosting
-            ? 4.4
-            : 2.6
-          : Math.abs(input.moveX) > 0.12
-          ? this.isBoosting
-            ? Math.min(6.8, 4.8 + horizSpd * 0.026)
-            : Math.min(4.6, 2.8 + horizSpd * 0.02)
-          : this.isBoosting
-          ? 9.2
-          : 6.0;
+        const airCamMul = !this.isGrounded ? 1.18 : 1.0;
+        const maxCamRate =
+          (isPureStrafe
+            ? this.isBoosting
+              ? 4.4
+              : 2.6
+            : Math.abs(input.moveX) > 0.12
+            ? this.isBoosting
+              ? Math.min(6.8, 4.8 + horizSpd * 0.026)
+              : Math.min(4.6, 2.8 + horizSpd * 0.02)
+            : this.isBoosting
+            ? 9.2
+            : 6.0) * airCamMul;
         const camStep = Math.sign(camDiff) * Math.min(Math.abs(camDiff), maxCamRate * dt);
         this.cameraYaw += camStep;
       }
