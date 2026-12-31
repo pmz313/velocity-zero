@@ -1,7 +1,8 @@
 /**
- * Pure Web Audio API procedural sound synthesizer.
- * Zero external audio files, capped voice count, speed-mapped wind & Overdrive hum,
- * footsteps, slide hiss, wall-run shimmer, combo chimes, multi-tier shatter, and finish chords.
+ * Pure Web Audio API procedural sound synthesizer (v5.7).
+ * Zero external audio files, capped voice count, master Kinetic Focus lowpass time-dilation filter,
+ * speed-mapped wind & Overdrive/Slipstream hum, velocity-reactive Solar-Cyber synth pulse bed,
+ * continuous metallic rail-grind/wall-slide sparks bed, stereo Doppler rival whooshes, and crisp SFX.
  */
 
 const MAX_VOICES = 16;
@@ -11,10 +12,20 @@ export class SoundEngine {
     this.storage = storage;
     this.ctx = null;
     this.masterGain = null;
+    this.focusFilter = null;
     this.windGain = null;
     this.windFilter = null;
     this.humOsc = null;
     this.humGain = null;
+    this.grindFilter = null;
+    this.grindGain = null;
+    this.grindOsc = null;
+    this.grindOscGain = null;
+    this.synthOsc = null;
+    this.synthFifthOsc = null;
+    this.synthFilter = null;
+    this.synthGain = null;
+    this.synthLfo = null;
     this._noiseBuffer = null;
     this._activeVoices = 0;
     this.muted = Boolean(storage.state.settings.soundMuted);
@@ -31,6 +42,14 @@ export class SoundEngine {
         this.masterGain = this.ctx.createGain();
         this.masterGain.gain.value = this.muted ? 0 : this.volume;
         this.masterGain.connect(this.ctx.destination);
+
+        // Master Kinetic Focus time-dilation lowpass filter (sweeps 18.5 kHz -> 780 Hz in slow-mo!)
+        this.focusFilter = this.ctx.createBiquadFilter();
+        this.focusFilter.type = 'lowpass';
+        this.focusFilter.frequency.value = 18500;
+        this.focusFilter.Q.value = 0.7;
+        this.focusFilter.connect(this.masterGain);
+
         this._buildNoiseBuffer();
         this._initContinuousBeds();
       } catch {
@@ -39,6 +58,10 @@ export class SoundEngine {
     } else if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+  }
+
+  _getBusDest() {
+    return this.focusFilter || this.masterGain;
   }
 
   _buildNoiseBuffer() {
@@ -57,7 +80,9 @@ export class SoundEngine {
 
   _initContinuousBeds() {
     if (!this.ctx || !this._noiseBuffer) return;
-    // Dynamic wind bed
+    const bus = this._getBusDest();
+
+    // 1. Dynamic wind bed
     const src = this.ctx.createBufferSource();
     src.buffer = this._noiseBuffer;
     src.loop = true;
@@ -72,19 +97,78 @@ export class SoundEngine {
 
     src.connect(this.windFilter);
     this.windFilter.connect(this.windGain);
-    this.windGain.connect(this.masterGain);
+    this.windGain.connect(bus);
     src.start();
     this._windSource = src;
 
-    // Subtle turbine Overdrive hum
+    // 2. Turbine Overdrive & Slipstream Draft harmonic hum
     this.humOsc = this.ctx.createOscillator();
     this.humOsc.type = 'sine';
     this.humOsc.frequency.value = 110;
     this.humGain = this.ctx.createGain();
     this.humGain.gain.value = 0.0;
     this.humOsc.connect(this.humGain);
-    this.humGain.connect(this.masterGain);
+    this.humGain.connect(bus);
     this.humOsc.start();
+
+    // 3. Continuous metallic Rail-Grind & Wall-Slide friction bed
+    const grindSrc = this.ctx.createBufferSource();
+    grindSrc.buffer = this._noiseBuffer;
+    grindSrc.loop = true;
+    this.grindFilter = this.ctx.createBiquadFilter();
+    this.grindFilter.type = 'bandpass';
+    this.grindFilter.frequency.value = 2400;
+    this.grindFilter.Q.value = 3.2;
+    this.grindGain = this.ctx.createGain();
+    this.grindGain.gain.value = 0.0;
+    grindSrc.connect(this.grindFilter);
+    this.grindFilter.connect(this.grindGain);
+    this.grindGain.connect(bus);
+    grindSrc.start();
+    this._grindSource = grindSrc;
+
+    this.grindOsc = this.ctx.createOscillator();
+    this.grindOsc.type = 'sawtooth';
+    this.grindOsc.frequency.value = 260;
+    this.grindOscGain = this.ctx.createGain();
+    this.grindOscGain.gain.value = 0.0;
+    this.grindOsc.connect(this.grindOscGain);
+    this.grindOscGain.connect(bus);
+    this.grindOsc.start();
+
+    // 4. Velocity-Reactive Solar-Cyber Synth Pulse Bed (D2 + A2 harmonic fifth through LFO-modulated lowpass!)
+    this.synthOsc = this.ctx.createOscillator();
+    this.synthOsc.type = 'sawtooth';
+    this.synthOsc.frequency.value = 73.42; // D2
+    this.synthFifthOsc = this.ctx.createOscillator();
+    this.synthFifthOsc.type = 'triangle';
+    this.synthFifthOsc.frequency.value = 110.0; // A2
+
+    this.synthFilter = this.ctx.createBiquadFilter();
+    this.synthFilter.type = 'lowpass';
+    this.synthFilter.frequency.value = 180;
+    this.synthFilter.Q.value = 2.4;
+
+    this.synthGain = this.ctx.createGain();
+    this.synthGain.gain.value = 0.0;
+
+    // Rhythmic speed-reactive LFO driving synth filter cutoff
+    this.synthLfo = this.ctx.createOscillator();
+    this.synthLfo.type = 'sine';
+    this.synthLfo.frequency.value = 2.4;
+    const lfoDepth = this.ctx.createGain();
+    lfoDepth.gain.value = 95;
+    this.synthLfo.connect(lfoDepth);
+    lfoDepth.connect(this.synthFilter.frequency);
+
+    this.synthOsc.connect(this.synthFilter);
+    this.synthFifthOsc.connect(this.synthFilter);
+    this.synthFilter.connect(this.synthGain);
+    this.synthGain.connect(bus);
+
+    this.synthOsc.start();
+    this.synthFifthOsc.start();
+    this.synthLfo.start();
   }
 
   setMuted(muted) {
@@ -115,19 +199,61 @@ export class SoundEngine {
     }
   }
 
-  updateWind(speed, isBoosting) {
+  updateWind(speed, isBoosting, opts = null) {
     if (!this.ctx || !this.windGain || !this.windFilter || this.muted || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
-    const norm = Math.min(1, Math.max(0, (speed - 6) / 48));
-    const targetGain = norm * norm * (isBoosting ? 0.35 : 0.22);
-    const targetFreq = 220 + norm * 1750 + (isBoosting ? 460 : 0);
+    const focusFactor = opts?.focusFactor || 0;
+    const draftCharge = opts?.draftCharge || 0;
+    const isGrinding = Boolean(opts?.isGrinding);
+    const isWallSliding = Boolean(opts?.isWallSliding);
+    const comboCount = opts?.comboCount || 0;
+
+    // 1. Kinetic Focus master low-pass time-dilation sweep
+    if (this.focusFilter) {
+      const targetCut = 18500 - focusFactor * 17680; // 18.5 kHz -> 820 Hz
+      this.focusFilter.frequency.setTargetAtTime(Math.max(680, targetCut), now, 0.05);
+      this.focusFilter.Q.setTargetAtTime(0.7 + focusFactor * 1.1, now, 0.05);
+    }
+
+    // 2. Speed-mapped wind bed
+    const norm = Math.min(1, Math.max(0, (speed - 6) / 56));
+    const targetGain = norm * norm * (isBoosting ? 0.34 : 0.21);
+    const targetFreq = 220 + norm * 1750 + (isBoosting ? 460 : 0) + draftCharge * 320;
     this.windGain.gain.setTargetAtTime(targetGain, now, 0.06);
     this.windFilter.frequency.setTargetAtTime(targetFreq, now, 0.06);
 
+    // 3. Turbine Overdrive + Slipstream Draft harmonic hum
     if (this.humOsc && this.humGain) {
-      const humLevel = speed > 24 ? Math.min(0.065, ((speed - 24) / 30) * 0.055 + (isBoosting ? 0.02 : 0)) : 0;
-      this.humGain.gain.setTargetAtTime(humLevel, now, 0.08);
-      this.humOsc.frequency.setTargetAtTime(105 + norm * 140 + (isBoosting ? 35 : 0), now, 0.08);
+      const speedHum = speed > 22 ? Math.min(0.06, ((speed - 22) / 36) * 0.05 + (isBoosting ? 0.018 : 0)) : 0;
+      const draftHum = draftCharge * 0.045;
+      this.humGain.gain.setTargetAtTime(Math.min(0.09, speedHum + draftHum), now, 0.07);
+      this.humOsc.frequency.setTargetAtTime(105 + norm * 140 + (isBoosting ? 35 : 0) + draftCharge * 95, now, 0.07);
+    }
+
+    // 4. Continuous metallic Rail-Grind & Wall-Slide sparks synth
+    if (this.grindGain && this.grindFilter && this.grindOsc && this.grindOscGain) {
+      const grindActive = isGrinding || isWallSliding;
+      const gTarget = grindActive ? (isGrinding ? 0.14 : 0.09) : 0.0;
+      const gFreq = isGrinding ? 2100 + Math.min(1600, speed * 22) : 1350;
+      this.grindGain.gain.setTargetAtTime(gTarget, now, 0.04);
+      this.grindFilter.frequency.setTargetAtTime(gFreq, now, 0.05);
+      this.grindOscGain.gain.setTargetAtTime(isGrinding ? 0.032 : 0.0, now, 0.04);
+      this.grindOsc.frequency.setTargetAtTime(220 + Math.min(260, speed * 3.4), now, 0.05);
+    }
+
+    // 5. Velocity-Reactive Solar-Cyber Synth Pulse Bed (scales energy smoothly with speed & Flow combo)
+    if (this.synthGain && this.synthFilter && this.synthLfo && this.synthOsc && this.synthFifthOsc) {
+      const synthNorm = Math.min(1, Math.max(0, (speed - 14) / 62));
+      const targetSynthGain = synthNorm > 0.02 ? 0.014 + synthNorm * (isBoosting ? 0.044 : 0.03) : 0.0;
+      const targetSynthCut = 180 + synthNorm * 1150 + (isBoosting ? 420 : 0) + Math.min(400, comboCount * 55);
+      const lfoHz = 2.2 + synthNorm * 4.4 + (isBoosting ? 1.2 : 0);
+      // Slight harmonic transposition on high Flow chains (D -> E -> G)
+      const rootHz = comboCount >= 6 ? 98.0 : comboCount >= 3 ? 82.41 : 73.42;
+      this.synthGain.gain.setTargetAtTime(targetSynthGain, now, 0.12);
+      this.synthFilter.frequency.setTargetAtTime(targetSynthCut, now, 0.1);
+      this.synthLfo.frequency.setTargetAtTime(lfoHz, now, 0.12);
+      this.synthOsc.frequency.setTargetAtTime(rootHz, now, 0.18);
+      this.synthFifthOsc.frequency.setTargetAtTime(rootHz * 1.498, now, 0.18);
     }
   }
 
@@ -135,7 +261,7 @@ export class SoundEngine {
     return Boolean(this.ctx && !this.muted && this.ctx.state === 'running' && this._activeVoices < MAX_VOICES);
   }
 
-  _playTone({ freqStart, freqEnd, duration, type = 'triangle', gain = 0.14, delay = 0 }) {
+  _playTone({ freqStart, freqEnd, duration, type = 'triangle', gain = 0.14, delay = 0, pan = 0 }) {
     if (!this._canSpawnVoice()) return;
     const now = this.ctx.currentTime + delay;
     const osc = this.ctx.createOscillator();
@@ -149,19 +275,28 @@ export class SoundEngine {
     g.gain.linearRampToValueAtTime(gain, now + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
+    let panner = null;
     osc.connect(g);
-    g.connect(this.masterGain);
+    if (pan !== 0 && typeof this.ctx.createStereoPanner === 'function') {
+      panner = this.ctx.createStereoPanner();
+      panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), now);
+      g.connect(panner);
+      panner.connect(this._getBusDest());
+    } else {
+      g.connect(this._getBusDest());
+    }
     this._activeVoices++;
     osc.onended = () => {
       this._activeVoices = Math.max(0, this._activeVoices - 1);
       osc.disconnect();
       g.disconnect();
+      if (panner) panner.disconnect();
     };
     osc.start(now);
     osc.stop(now + duration + 0.02);
   }
 
-  _playNoiseBurst({ freq = 900, duration = 0.16, gain = 0.18 }) {
+  _playNoiseBurst({ freq = 900, freqEnd = null, duration = 0.16, gain = 0.18, pan = 0 }) {
     if (!this._canSpawnVoice() || !this._noiseBuffer) return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
@@ -169,21 +304,52 @@ export class SoundEngine {
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(freq, now);
+    if (freqEnd && freqEnd !== freq) {
+      filter.frequency.exponentialRampToValueAtTime(Math.max(60, freqEnd), now + duration);
+    }
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(gain, now);
     g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
+    let panner = null;
     src.connect(filter);
     filter.connect(g);
-    g.connect(this.masterGain);
+    if (pan !== 0 && typeof this.ctx.createStereoPanner === 'function') {
+      panner = this.ctx.createStereoPanner();
+      panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), now);
+      g.connect(panner);
+      panner.connect(this._getBusDest());
+    } else {
+      g.connect(this._getBusDest());
+    }
     this._activeVoices++;
     src.onended = () => {
       this._activeVoices = Math.max(0, this._activeVoices - 1);
       src.disconnect();
       filter.disconnect();
       g.disconnect();
+      if (panner) panner.disconnect();
     };
     src.start(now, Math.random() * 1.2, duration + 0.02);
+  }
+
+  playRivalWhoosh(relSpeed = 24, pan = 0) {
+    const intensity = Math.min(1, Math.max(0.25, relSpeed / 45));
+    this._playNoiseBurst({
+      freq: 1750,
+      freqEnd: 260,
+      duration: 0.24,
+      gain: 0.16 * intensity,
+      pan,
+    });
+    this._playTone({
+      freqStart: 420 + intensity * 180,
+      freqEnd: 135,
+      duration: 0.22,
+      type: 'sine',
+      gain: 0.09 * intensity,
+      pan,
+    });
   }
 
   playFootstep(speed, onWater = false) {
@@ -335,7 +501,12 @@ export class SoundEngine {
   dispose() {
     try {
       if (this._windSource) this._windSource.stop();
+      if (this._grindSource) this._grindSource.stop();
       if (this.humOsc) this.humOsc.stop();
+      if (this.grindOsc) this.grindOsc.stop();
+      if (this.synthOsc) this.synthOsc.stop();
+      if (this.synthFifthOsc) this.synthFifthOsc.stop();
+      if (this.synthLfo) this.synthLfo.stop();
       if (this.ctx) this.ctx.close();
     } catch {
       // ignore

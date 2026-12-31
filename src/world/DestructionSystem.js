@@ -1,16 +1,19 @@
 import {
   BoxGeometry,
+  Color,
   CylinderGeometry,
   Group,
+  InstancedMesh,
   Mesh,
   MeshStandardMaterial,
+  Object3D,
 } from 'three';
 import { getProceduralTextures } from './ProceduralTextures.js';
 
 const MAX_DEBRIS = 160;
 
 /**
- * Multi-tier destructible props & bounded object-pooled debris system.
+ * Multi-tier destructible props & bounded 1-draw-call instanced debris pool.
  * Registers solid colliders in PhysicsWorld for every intact prop so players NEVER
  * walk through slow-impact assets (and can even jump on top of crates/vans!),
  * then disables the collider the instant a high-speed impact shatters the prop.
@@ -92,30 +95,39 @@ export class DestructionSystem {
         roughness: 0.24,
         metalness: 0.52,
       }),
+      debris: new MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, flatShading: true }),
     };
 
-    // Bounded debris pool (zero runtime allocations)
-    this.debrisPool = [];
-    for (let i = 0; i < MAX_DEBRIS; i++) {
-      const mat = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, flatShading: true });
-      const mesh = new Mesh(this._geos.debrisCube, mat);
-      mesh.visible = false;
-      this.debrisGroup.add(mesh);
-      this.debrisPool.push({
-        mesh,
-        mat,
-        active: false,
-        life: 0,
-        maxLife: 1.5,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        rx: 0,
-        ry: 0,
-        rz: 0,
-        floorY: 0,
-      });
-    }
+    // Bounded 1-draw-call instanced debris pool (slashes up to 160 draw calls -> 1!)
+    this._dummy = new Object3D();
+    this._tmpColor = new Color();
+    this._debrisInst = new InstancedMesh(this._geos.debrisCube, this._mats.debris, MAX_DEBRIS);
+    this._debrisInst.count = 0;
+    this._debrisInst.frustumCulled = false;
+    this._debrisInst.castShadow = false;
+    this._debrisInst.receiveShadow = false;
+    this.debrisGroup.add(this._debrisInst);
+
+    this.debrisPool = Array.from({ length: MAX_DEBRIS }, () => ({
+      active: false,
+      life: 0,
+      maxLife: 1.5,
+      x: 0,
+      y: -999,
+      z: 0,
+      rotX: 0,
+      rotY: 0,
+      rotZ: 0,
+      baseScale: 1,
+      colorHex: 0xffffff,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      rx: 0,
+      ry: 0,
+      rz: 0,
+      floorY: 0,
+    }));
     this._poolCursor = 0;
   }
 
@@ -225,7 +237,7 @@ export class DestructionSystem {
     const mesh = new Mesh(geo, mat);
     mesh.position.set(def.x, def.y + halfH, def.z);
     mesh.rotation.y = yaw;
-    mesh.castShadow = true;
+    mesh.castShadow = def.tier >= 3; // Tier 1-2 props grounded cleanly via 1-draw-call ContactShadows!
     mesh.receiveShadow = true;
     this.propGroup.add(mesh);
 
@@ -304,30 +316,43 @@ export class DestructionSystem {
   update(dt, controller) {
     this.checkShattersBeforeMove(controller);
 
+    let instCount = 0;
     for (let i = 0; i < this.debrisPool.length; i++) {
       const d = this.debrisPool[i];
       if (!d.active) continue;
       d.life -= dt;
       if (d.life <= 0) {
         d.active = false;
-        d.mesh.visible = false;
         continue;
       }
       d.vy -= 28 * dt;
-      d.mesh.position.x += d.vx * dt;
-      d.mesh.position.y += d.vy * dt;
-      d.mesh.position.z += d.vz * dt;
-      if (d.mesh.position.y < d.floorY + 0.21) {
-        d.mesh.position.y = d.floorY + 0.21;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.z += d.vz * dt;
+      if (d.y < d.floorY + 0.21) {
+        d.y = d.floorY + 0.21;
         d.vy = Math.abs(d.vy) * 0.44;
         d.vx *= 0.78;
         d.vz *= 0.78;
       }
-      d.mesh.rotation.x += d.rx * dt;
-      d.mesh.rotation.y += d.ry * dt;
-      d.mesh.rotation.z += d.rz * dt;
-      const s = Math.max(0.05, Math.min(1, d.life / 0.55));
-      d.mesh.scale.setScalar(s);
+      d.rotX += d.rx * dt;
+      d.rotY += d.ry * dt;
+      d.rotZ += d.rz * dt;
+      const s = d.baseScale * Math.max(0.05, Math.min(1, d.life / 0.55));
+      this._dummy.position.set(d.x, d.y, d.z);
+      this._dummy.rotation.set(d.rotX, d.rotY, d.rotZ);
+      this._dummy.scale.setScalar(s);
+      this._dummy.updateMatrix();
+      this._debrisInst.setMatrixAt(instCount, this._dummy.matrix);
+      this._tmpColor.setHex(d.colorHex);
+      this._debrisInst.setColorAt(instCount, this._tmpColor);
+      instCount++;
+    }
+
+    this._debrisInst.count = instCount;
+    if (instCount > 0) {
+      this._debrisInst.instanceMatrix.needsUpdate = true;
+      if (this._debrisInst.instanceColor) this._debrisInst.instanceColor.needsUpdate = true;
     }
   }
 
@@ -380,14 +405,14 @@ export class DestructionSystem {
       d.maxLife = 1.2 + Math.random() * 0.9;
       d.life = d.maxLife;
       d.floorY = prop.y;
-      d.mat.color.setHex(prop.colorHex);
-      d.mesh.position.set(
-        prop.x + (Math.random() - 0.5) * prop.extX * 1.6,
-        prop.y + prop.halfH * (0.4 + Math.random() * 0.9),
-        prop.z + (Math.random() - 0.5) * prop.extZ * 1.6
-      );
-      d.mesh.scale.setScalar(prop.tier === 3 ? 1.5 : prop.tier === 2 ? 1.15 : 0.85);
-      d.mesh.visible = true;
+      d.colorHex = prop.colorHex;
+      d.x = prop.x + (Math.random() - 0.5) * prop.extX * 1.6;
+      d.y = prop.y + prop.halfH * (0.4 + Math.random() * 0.9);
+      d.z = prop.z + (Math.random() - 0.5) * prop.extZ * 1.6;
+      d.rotX = Math.random() * Math.PI;
+      d.rotY = Math.random() * Math.PI;
+      d.rotZ = Math.random() * Math.PI;
+      d.baseScale = prop.tier === 3 ? 1.5 : prop.tier === 2 ? 1.15 : 0.85;
 
       const spread = prop.tier * 6.0 + 5.5;
       d.vx = (impactVel?.x || 0) * 0.58 + (Math.random() - 0.5) * spread;
@@ -419,8 +444,8 @@ export class DestructionSystem {
   clearDebris() {
     for (let i = 0; i < this.debrisPool.length; i++) {
       this.debrisPool[i].active = false;
-      this.debrisPool[i].mesh.visible = false;
     }
+    this._debrisInst.count = 0;
   }
 
   clearProps() {
@@ -434,7 +459,7 @@ export class DestructionSystem {
   dispose() {
     this.clearProps();
     this.clearDebris();
-    for (const d of this.debrisPool) d.mat.dispose();
+    this._debrisInst.dispose();
     for (const g of Object.values(this._geos)) g.dispose();
     for (const m of Object.values(this._mats)) m.dispose();
     this.scene.remove(this.propGroup);

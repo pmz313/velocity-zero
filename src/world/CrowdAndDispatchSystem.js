@@ -76,7 +76,7 @@ export class CrowdAndDispatchSystem {
 
     this._bodyInst = new InstancedMesh(this._pedBodyGeo, this._pedBodyMat, MAX_PEDS);
     this._bodyInst.count = 0;
-    this._bodyInst.castShadow = true;
+    this._bodyInst.castShadow = false;
     this._bodyInst.frustumCulled = false;
 
     this._headInst = new InstancedMesh(this._pedHeadGeo, this._pedHeadMat, MAX_PEDS);

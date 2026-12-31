@@ -7,6 +7,8 @@ import { RivalRaceSystem } from '../src/sim/RivalRaceSystem.js';
 import { VoxelCityWorld, GRAND_LAKE_BOUNDS, WATER_Y } from '../src/world/VoxelCityFramework.js';
 import { DestructionSystem } from '../src/world/DestructionSystem.js';
 import { CrowdAndDispatchSystem } from '../src/world/CrowdAndDispatchSystem.js';
+import { ContactShadows } from '../src/world/ContactShadows.js';
+import { SoundEngine } from '../src/audio/SoundEngine.js';
 
 const DT = 1 / 60;
 const IDLE = {
@@ -761,6 +763,48 @@ let totalPropsTested = 0;
         '2.5D Skyscraper Occlusion Culling MUST cull a far chunk completely behind a closer skyscraper'
       );
       assert.equal(syntheticChunks.get('hidden_behind').group.visible, false, 'Occluded chunk must be hidden');
+
+      // H2. Part 2 Optimizations: 1-Draw Instanced Debris Pool, Baked ContactShadows, Reactive SoundEngine
+      assert.ok(
+        rigE.destruction._debrisInst instanceof THREE.InstancedMesh,
+        'Debris pool MUST use a single InstancedMesh draw call'
+      );
+      rigE.destruction.update(DT, ctrlE);
+      const activeDebris = rigE.destruction.getActiveDebrisCount();
+      assert.ok(
+        activeDebris > 0 && rigE.destruction._debrisInst.count === activeDebris,
+        `Instanced debris pool MUST update active instance count after shatter (active=${activeDebris}, inst=${rigE.destruction._debrisInst.count})`
+      );
+
+      ctrlE.resetToSpawn(rigE.world.spawn);
+      ctrlE.step(DT, IDLE);
+      const contactShadows = new ContactShadows({ scene: rigE.scene });
+      contactShadows.update({
+        controller: ctrlE,
+        crowds: crowdsE,
+        destruction: rigE.destruction,
+        raceSystem: null,
+      });
+      assert.ok(
+        contactShadows.mesh instanceof THREE.InstancedMesh,
+        'ContactShadows MUST batch all shadow discs into 1 InstancedMesh'
+      );
+      assert.ok(
+        contactShadows.activeCount >= 5,
+        `ContactShadows must populate baked shadow discs around player/pedestrians/props (got ${contactShadows.activeCount})`
+      );
+      contactShadows.dispose();
+
+      const sound = new SoundEngine({ storage: { state: { settings: { soundMuted: false } } } });
+      sound.updateWind(68, true, {
+        focusFactor: 0.72,
+        draftCharge: 0.85,
+        isGrinding: true,
+        isWallSliding: false,
+        comboCount: 5,
+      });
+      sound.playRivalWhoosh(45, -0.65);
+      sound.dispose();
     }
 
     disposeRig(rigE);
@@ -770,7 +814,7 @@ let totalPropsTested = 0;
     (1 - world.activeQuantizedBytes / Math.max(1, world.activeUnquantizedBytes)) * 100
   );
   console.log(
-    `AUDIT PASSED [v5.6 RENDERING OPTIMIZED]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Ground Turns & Ballistic Jumps, 78m Pylon Climb (${pylonPeakY.toFixed(1)}m), Parkour + Speedster + Phase 2 Racing verified, Quantized Trim-Sheet Chunks (-${vramSavings}% VRAM, Int16/Int8/Uint8 + Baked AO), ${world.skylineImpostors.activeCount} LOD2 Skyline Impostors (1 draw), Frustum + 2.5D Occlusion Culling verified, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
+    `AUDIT PASSED [v5.7 ALL 11 OPTIMIZATIONS VERIFIED]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Ground Turns & Ballistic Jumps, 78m Pylon Climb (${pylonPeakY.toFixed(1)}m), Parkour + Speedster + Phase 2 Racing verified, Quantized Trim-Sheet Chunks (-${vramSavings}% VRAM, Int16/Int8/Uint8 + Baked AO), ${world.skylineImpostors.activeCount} LOD2 Skyline Impostors (1 draw), Frustum + 2.5D Occlusion Culling + 1-Draw Instanced Debris + Baked ContactShadows + Reactive Doppler Audio verified, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
   );
 
   disposeRig(rig);

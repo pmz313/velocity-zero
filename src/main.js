@@ -19,6 +19,7 @@ import { VoxelCityWorld } from './world/VoxelCityFramework.js';
 import { createProceduralEnvMap } from './world/ProceduralTextures.js';
 import { AvatarRig, TIER_COLORS } from './world/AvatarRig.js';
 import { RivalVisuals } from './world/RivalVisuals.js';
+import { ContactShadows } from './world/ContactShadows.js';
 import { DestructionSystem } from './world/DestructionSystem.js';
 import { CrowdAndDispatchSystem } from './world/CrowdAndDispatchSystem.js';
 import { VfxPool, WEATHER_PRESETS } from './vfx/VfxPool.js';
@@ -98,6 +99,8 @@ class GameApp {
     this.scene.add(this.avatar.root);
     this.scene.add(this.ghostRig.root);
     this.rivalVisuals = new RivalVisuals({ scene: this.scene });
+    this.contactShadows = new ContactShadows({ scene: this.scene });
+    this._rivalWhooshCooldowns = new Map();
 
     this.gizmos = new DebugGizmos({ scene: this.scene, physics: this.physics });
 
@@ -905,7 +908,8 @@ class GameApp {
       Colliders: `${this.physics.solids.length} box · ${this.physics.ramps.length} ramp · ${this.physics.waterZones.length} water`,
       'Draw Calls': String(info.render.calls),
       Triangles: String(info.render.triangles),
-      'Debris Pool': `${this.destruction.getActiveDebrisCount()}/${this.destruction.getMaxDebrisCount()}`,
+      'Debris Pool': `${this.destruction.getActiveDebrisCount()}/${this.destruction.getMaxDebrisCount()} (1 draw)`,
+      'Contact Shadows': `${this.contactShadows?.activeCount || 0} baked discs (1 draw)`,
       'VFX Pools': `LT ${vfxStats.lightning} · SW ${vfxStats.shockwaves} · SP ${vfxStats.sparks}`,
       'Audio Voices': String(this.sound.getActiveVoiceCount()),
     };
@@ -949,6 +953,12 @@ class GameApp {
       const ghostSample = this.replay.sampleGhost(this.runElapsedMs, this.world.seedString);
       this.ghostRig.updateFromGhostSample(ghostSample, this.totalTimeSec);
       this.rivalVisuals.update(frameDt, this.raceSystem);
+      this.contactShadows.update({
+        controller: this.controller,
+        crowds: this.crowds,
+        destruction: this.destruction,
+        raceSystem: this.raceSystem,
+      });
 
       this._fovKick *= Math.max(0, 1 - 7.5 * frameDt);
       const targetFov = Math.min(
@@ -1038,7 +1048,38 @@ class GameApp {
 
       this.vfx.setDraftCharge(this.raceSystem.draftCharge);
       this.vfx.update(frameDt, this.controller, this.avatar, this.camera);
-      this.sound.updateWind(activeSpd, this.controller.isBoosting);
+      this.sound.updateWind(activeSpd, this.controller.isBoosting, {
+        focusFactor: this.controller.focusFactor,
+        draftCharge: this.raceSystem.draftCharge,
+        isGrinding: this.controller.isGrinding,
+        isWallSliding: this.controller.isWallSliding,
+        comboCount: this.controller.comboCount,
+      });
+
+      // 3D Stereo Doppler Rival Pass-By Whooshes!
+      if (this.raceSystem.active && this.raceSystem.rivals.length > 0) {
+        const camRightX = Math.cos(camYaw);
+        const camRightZ = -Math.sin(camYaw);
+        for (const r of this.raceSystem.rivals) {
+          const prevCd = this._rivalWhooshCooldowns.get(r.id) || 0;
+          if (prevCd > 0) {
+            this._rivalWhooshCooldowns.set(r.id, Math.max(0, prevCd - frameDt));
+            continue;
+          }
+          const dx = r.pos.x - ox;
+          const dz = r.pos.z - oz;
+          const d = Math.hypot(dx, dz);
+          if (d < 8.5 && Math.abs(r.pos.y - this.controller.pos.y) < 4.5) {
+            const relV = Math.hypot(r.vel.x - this.controller.vel.x, r.vel.z - this.controller.vel.z);
+            if (relV > 8) {
+              const pan = Math.max(-0.9, Math.min(0.9, (dx * camRightX + dz * camRightZ) / 6.5));
+              this.sound.playRivalWhoosh(relV, pan);
+              this._rivalWhooshCooldowns.set(r.id, 1.8);
+            }
+          }
+        }
+      }
+
       this.gizmos.update(this.controller, this._camOrigin, this._camActual);
 
       // Compute primary directional compass waypoint (Circuit CP/Finish > Active Dispatch > Route Marker)
