@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
-  <meta name="description" content="VELOCITY // ZERO v5.0 — Local-first Three.js Infinite Voxel Metropolis with NYC/SF/Tokyo architecture, Grand Solar Lake & Suspension Bridge, water-running, rail grinding, speed vaulting, Kinetic Focus, Phase Dash, and strict zero-coyote-time physics." />
-  <title>VELOCITY // ZERO — v5.0 Infinite Voxel Metropolis</title>
+  <meta name="description" content="VELOCITY // ZERO v5.7 — Local-first Three.js Infinite Voxel Metropolis with NYC/SF/Tokyo architecture, Grand Solar Lake & Suspension Bridge, water-running, rail grinding, speed vaulting, Kinetic Focus, Phase Dash, and strict zero-coyote-time physics." />
+  <title>VELOCITY // ZERO — Infinite Voxel Metropolis</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0f1c'/%3E%3Cpath d='M5 7h6l5 13 5-13h6L18.5 26h-5L5 7z' fill='%2300e5ff'/%3E%3C/svg%3E" />
   <style>{{CSS}}</style>
 </head>
@@ -14,6 +14,13 @@
     <div id="speed-blur-overlay" aria-hidden="true"></div>
     <canvas id="speedlines-canvas" aria-hidden="true"></canvas>
 
+    <datalist id="seed-presets-list">
+      <option value="SOLAR-777"></option>
+      <option value="APEX-404"></option>
+      <option value="NEO-9000"></option>
+      <option value="ZENITH-1"></option>
+    </datalist>
+
     <!-- ERROR RECOVERY BANNER -->
     <div id="error-banner" class="is-hidden" role="alert">
       <span id="error-text"></span>
@@ -22,7 +29,7 @@
 
     <!-- SPLIT IN-GAME HUD -->
     <div id="hud-root" class="is-hidden">
-      <!-- Top Telemetry & Action Bar -->
+      <!-- Top Telemetry & Minimal Action Bar (2 buttons) -->
       <header class="hud-top-bar">
         <div class="hud-plate hud-strip">
           <span id="hud-mode-badge" class="hud-badge is-freeroam">FREE ROAM</span>
@@ -36,24 +43,11 @@
         </div>
 
         <div class="hud-cluster hud-cluster-actions">
-          <button id="btn-hud-restart" type="button" class="hud-btn" aria-label="Restart" title="Restart (R)">
+          <button id="btn-hud-restart" type="button" class="hud-btn hud-btn-icon" aria-label="Restart" title="Restart (R)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-            <span>Reset</span>
-          </button>
-          <button id="btn-hud-sandbox" type="button" class="hud-btn" aria-label="Sandbox" title="Sandbox (B)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
-            <span>Sandbox</span>
-          </button>
-          <button id="btn-hud-debug" type="button" class="hud-btn" aria-label="Debug" title="Debug (F3)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/></svg>
-            <span>Debug</span>
-          </button>
-          <button id="btn-hud-mute" type="button" class="hud-btn" aria-label="Toggle Sound">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-            <span id="btn-hud-mute-label">Sound</span>
           </button>
           <button id="btn-hud-pause" type="button" class="hud-btn" aria-label="Menu" title="Menu (Esc)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="8" y1="5" x2="8" y2="19"/><line x1="16" y1="5" x2="16" y2="19"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
             <span>Menu</span>
           </button>
         </div>
@@ -173,72 +167,66 @@
       </button>
     </div>
 
-    <!-- CLEAN TITLE SCREEN -->
+    <!-- MINIMAL TITLE SCREEN (1 primary CTA + collapsible Options) -->
     <section id="title-overlay" class="overlay-screen" aria-label="Title Screen">
-      <div class="title-card" style="max-width: 620px;">
+      <div class="title-card title-card-minimal">
         <div class="brand-header">
-          <div>
-            <div class="brand-eyebrow">Voxel Metropolis · v5.5 Grand Prix</div>
-            <h1 class="brand-title">VELOCITY <span class="brand-slash">//</span> ZERO</h1>
-            <p class="brand-sub">High-speed free-running, parkour &amp; rival racing across an infinite voxel city.</p>
-          </div>
-          <div class="brand-actions">
-            <button id="btn-title-mute" type="button" class="hud-btn" aria-label="Toggle Sound">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-              <span id="btn-title-mute-label">Sound</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="seed-panel" aria-label="World Seed">
-          <div class="seed-panel-top">
-            <span class="sub-stat" style="color: var(--cyan);">World Seed</span>
+          <div class="brand-top-row">
+            <span class="brand-eyebrow">Voxel Metropolis · v5.7</span>
             <span id="title-pb-text" class="pb-pill">PB --:--.---</span>
           </div>
-          <div class="seed-input-group">
-            <input id="title-seed-input" type="text" class="seed-input" value="SOLAR-777" maxlength="32" aria-label="World Seed" placeholder="SOLAR-777" />
-            <button id="title-seed-random" type="button" class="mini-btn" title="Random Seed">Shuffle</button>
-            <button id="title-seed-apply" type="button" class="mini-btn" style="border-color: var(--cyan); color: var(--cyan);">Apply</button>
-          </div>
-          <div class="seed-presets">
-            <button type="button" class="seed-chip" data-seed-preset="SOLAR-777">SOLAR-777</button>
-            <button type="button" class="seed-chip" data-seed-preset="APEX-404">APEX-404</button>
-            <button type="button" class="seed-chip" data-seed-preset="NEO-9000">NEO-9000</button>
-            <button type="button" class="seed-chip" data-seed-preset="ZENITH-1">ZENITH-1</button>
-          </div>
+          <h1 class="brand-title">VELOCITY <span class="brand-slash">//</span> ZERO</h1>
+          <p class="brand-sub">High-speed free-running, parkour &amp; rival racing across an infinite voxel city.</p>
         </div>
 
-        <div class="action-row">
-          <button id="btn-launch-freeroam" type="button" class="primary-btn">Free Roam</button>
-          <button id="btn-launch-race" type="button" class="race-btn">Race</button>
-          <button id="btn-launch-ranked" type="button" class="freeroam-btn">Ranked</button>
-          <button id="btn-launch-sandbox" type="button" class="secondary-btn">Sandbox</button>
+        <div class="title-launch-bar">
+          <select id="title-mode-select" class="mode-select-hero" aria-label="Game Mode">
+            <option value="freeroam">Free Roam</option>
+            <option value="race">Race (Rivals)</option>
+            <option value="ranked">Ranked Time Trial</option>
+            <option value="sandbox">Sandbox</option>
+          </select>
+          <button id="btn-launch-play" type="button" class="primary-btn play-cta">Play</button>
         </div>
 
-        <div class="title-footer">
-          <div class="hud-cluster">
-            <span class="sub-stat">Layout</span>
-            <div class="seg-group" role="group" aria-label="HUD Layout">
-              <button type="button" class="seg-btn is-active" data-profile-choice="default">Default</button>
-              <button type="button" class="seg-btn" data-profile-choice="left-handed">Left</button>
-              <button type="button" class="seg-btn" data-profile-choice="time-trial">Clean</button>
+        <details class="menu-disclosure">
+          <summary>Options &amp; World Seed</summary>
+          <div class="disclosure-body">
+            <div class="control-row">
+              <span>World Seed</span>
+              <div class="seed-inline">
+                <input id="title-seed-input" type="text" list="seed-presets-list" class="seed-input" value="SOLAR-777" maxlength="32" aria-label="World Seed" placeholder="SOLAR-777" />
+                <button id="title-seed-random" type="button" class="mini-btn" title="Random Seed">Shuffle</button>
+              </div>
             </div>
+            <label class="control-row">
+              <span>HUD Layout</span>
+              <select id="title-profile-select">
+                <option value="default">Default</option>
+                <option value="left-handed">Left-Handed</option>
+                <option value="time-trial">Clean</option>
+              </select>
+            </label>
+            <label class="control-row">
+              <span>Touch Controls</span>
+              <select id="title-touch-select">
+                <option value="auto">Auto</option>
+                <option value="on">On</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
+            <label class="control-row">
+              <span>Sound</span>
+              <input id="title-sound-toggle" type="checkbox" checked />
+            </label>
           </div>
-          <div class="hud-cluster">
-            <span class="sub-stat">Touch</span>
-            <div class="seg-group" role="group" aria-label="Touch Controls">
-              <button type="button" class="seg-btn is-active" data-touch-choice="auto">Auto</button>
-              <button type="button" class="seg-btn" data-touch-choice="on">On</button>
-              <button type="button" class="seg-btn" data-touch-choice="off">Off</button>
-            </div>
-          </div>
-        </div>
+        </details>
       </div>
     </section>
 
     <!-- FINISH SUMMARY OVERLAY -->
     <section id="finish-overlay" class="overlay-screen is-hidden" aria-label="Run Complete">
-      <div class="title-card" style="max-width: 520px;">
+      <div class="title-card" style="max-width: 480px;">
         <div>
           <div class="brand-eyebrow">Results</div>
           <h2 id="finish-title" class="brand-title" style="font-size: 28px;">RUN COMPLETE</h2>
@@ -246,15 +234,15 @@
         </div>
         <div id="finish-standings" class="finish-standings is-hidden"></div>
         <div id="finish-stats-grid" class="finish-stats-grid"></div>
-        <div class="action-row">
+        <div class="finish-actions">
           <button id="finish-btn-replay" type="button" class="primary-btn">Retry</button>
-          <button id="finish-btn-save-ghost" type="button" class="secondary-btn">Save Ghost</button>
-          <button id="finish-btn-title" type="button" class="hud-btn">Title</button>
+          <button id="finish-btn-title" type="button" class="mini-btn">Title</button>
+          <button id="finish-btn-save-ghost" type="button" class="mini-btn">Save Ghost</button>
         </div>
       </div>
     </section>
 
-    <!-- PAUSE MENU DRAWER -->
+    <!-- STREAMLINED PAUSE MENU DRAWER -->
     <dialog id="pause-drawer" class="vz-drawer" aria-label="Pause Menu">
       <div class="drawer-shell">
         <div class="drawer-panel">
@@ -270,96 +258,106 @@
             <button id="pause-resume" type="button" class="primary-btn">Resume</button>
             <div class="spawner-grid">
               <button id="pause-restart" type="button" class="mini-btn">Restart</button>
-              <button id="pause-open-sandbox" type="button" class="mini-btn">Sandbox</button>
-              <button id="pause-mute-btn" type="button" class="mini-btn">Sound: On</button>
               <button id="pause-to-title" type="button" class="mini-btn">Title</button>
+              <button id="pause-open-sandbox" type="button" class="mini-btn">Sandbox</button>
+              <button id="pause-open-debug" type="button" class="mini-btn">Debug</button>
             </div>
           </div>
 
-          <div class="drawer-section">
-            <h3>World</h3>
-            <div class="seed-input-group">
-              <input id="pause-seed-input" type="text" class="seed-input" value="SOLAR-777" maxlength="32" aria-label="World Seed" />
-              <button id="pause-seed-random" type="button" class="mini-btn">Shuffle</button>
-              <button id="pause-seed-apply" type="button" class="mini-btn">Apply</button>
+          <details class="menu-disclosure">
+            <summary>World &amp; Mode</summary>
+            <div class="disclosure-body">
+              <div class="control-row">
+                <span>Seed</span>
+                <div class="seed-inline">
+                  <input id="pause-seed-input" type="text" list="seed-presets-list" class="seed-input" value="SOLAR-777" maxlength="32" aria-label="World Seed" />
+                  <button id="pause-seed-random" type="button" class="mini-btn" title="Random Seed">Shuffle</button>
+                </div>
+              </div>
+              <label class="control-row">
+                <span>Mode</span>
+                <select id="pause-mode-select">
+                  <option value="freeroam">Free Roam</option>
+                  <option value="race">Race (Rivals)</option>
+                  <option value="ranked">Ranked</option>
+                  <option value="sandbox">Sandbox</option>
+                </select>
+              </label>
+              <label class="control-row">
+                <span>Rivals</span>
+                <select id="pause-rival-diff">
+                  <option value="cruiser">Cruiser</option>
+                  <option value="apex" selected>Apex</option>
+                  <option value="supersonic">Supersonic</option>
+                </select>
+              </label>
+              <label class="control-row">
+                <span>Sky</span>
+                <select id="pause-weather-select">
+                  <option value="golden-noon">Noon</option>
+                  <option value="solar-dawn">Dawn</option>
+                  <option value="amber-dusk">Dusk</option>
+                  <option value="neon-overcast">Overcast</option>
+                </select>
+              </label>
             </div>
-            <label class="control-row">
-              <span>Mode</span>
-              <select id="pause-mode-select">
-                <option value="freeroam">Free Roam</option>
-                <option value="race">Race (Rivals)</option>
-                <option value="ranked">Ranked</option>
-                <option value="sandbox">Sandbox</option>
-              </select>
-            </label>
-            <label class="control-row">
-              <span>Rivals</span>
-              <select id="pause-rival-diff">
-                <option value="cruiser">Cruiser</option>
-                <option value="apex" selected>Apex</option>
-                <option value="supersonic">Supersonic</option>
-              </select>
-            </label>
-            <label class="control-row">
-              <span>Sky</span>
-              <select id="pause-weather-select">
-                <option value="golden-noon">Noon</option>
-                <option value="solar-dawn">Dawn</option>
-                <option value="amber-dusk">Dusk</option>
-                <option value="neon-overcast">Overcast</option>
-              </select>
-            </label>
-          </div>
+          </details>
 
-          <div class="drawer-section">
-            <h3>Settings</h3>
-            <label class="control-row">
-              <span>Layout</span>
-              <select id="pause-profile-select">
-                <option value="default">Default</option>
-                <option value="left-handed">Left</option>
-                <option value="time-trial">Clean</option>
-              </select>
-            </label>
-            <label class="control-row">
-              <span>Touch</span>
-              <select id="pause-touch-select">
-                <option value="auto">Auto</option>
-                <option value="on">On</option>
-                <option value="off">Off</option>
-              </select>
-            </label>
-            <label class="control-row">
-              <span>Quality</span>
-              <select id="pause-dpr-select">
-                <option value="auto">Auto</option>
-                <option value="1">1.0x</option>
-                <option value="1.5">1.5x</option>
-                <option value="2">2.0x</option>
-              </select>
-            </label>
-            <label class="control-row">
-              <span>Volume (<span id="pause-volume-val">65%</span>)</span>
-              <input id="pause-volume" type="range" min="0" max="100" step="5" value="65" />
-            </label>
-            <label class="control-row">
-              <span>Sensitivity (<span id="pause-mouse-sens-val">1.0x</span>)</span>
-              <input id="pause-mouse-sens" type="range" min="0.3" max="2.5" step="0.1" value="1.0" />
-            </label>
-            <label class="control-row">
-              <span>Deadzone (<span id="pause-deadzone-val">12%</span>)</span>
-              <input id="pause-deadzone" type="range" min="4" max="35" step="1" value="12" />
-            </label>
-            <label class="control-row">
-              <span>Auto-Cam</span>
-              <input id="pause-autofollow" type="checkbox" checked />
-            </label>
-          </div>
+          <details class="menu-disclosure">
+            <summary>Settings</summary>
+            <div class="disclosure-body">
+              <label class="control-row">
+                <span>Sound</span>
+                <input id="pause-sound-toggle" type="checkbox" checked />
+              </label>
+              <label class="control-row">
+                <span>Volume (<span id="pause-volume-val">65%</span>)</span>
+                <input id="pause-volume" type="range" min="0" max="100" step="5" value="65" />
+              </label>
+              <label class="control-row">
+                <span>Layout</span>
+                <select id="pause-profile-select">
+                  <option value="default">Default</option>
+                  <option value="left-handed">Left</option>
+                  <option value="time-trial">Clean</option>
+                </select>
+              </label>
+              <label class="control-row">
+                <span>Touch</span>
+                <select id="pause-touch-select">
+                  <option value="auto">Auto</option>
+                  <option value="on">On</option>
+                  <option value="off">Off</option>
+                </select>
+              </label>
+              <label class="control-row">
+                <span>Quality</span>
+                <select id="pause-dpr-select">
+                  <option value="auto">Auto</option>
+                  <option value="1">1.0x</option>
+                  <option value="1.5">1.5x</option>
+                  <option value="2">2.0x</option>
+                </select>
+              </label>
+              <label class="control-row">
+                <span>Sensitivity (<span id="pause-mouse-sens-val">1.0x</span>)</span>
+                <input id="pause-mouse-sens" type="range" min="0.3" max="2.5" step="0.1" value="1.0" />
+              </label>
+              <label class="control-row">
+                <span>Deadzone (<span id="pause-deadzone-val">12%</span>)</span>
+                <input id="pause-deadzone" type="range" min="4" max="35" step="1" value="12" />
+              </label>
+              <label class="control-row">
+                <span>Auto-Cam</span>
+                <input id="pause-autofollow" type="checkbox" checked />
+              </label>
+            </div>
+          </details>
         </div>
       </div>
     </dialog>
 
-    <!-- SANDBOX DRAWER -->
+    <!-- STREAMLINED SANDBOX DRAWER -->
     <dialog id="sandbox-drawer" class="vz-drawer" aria-label="Sandbox">
       <div class="drawer-shell">
         <div class="drawer-panel">
@@ -372,11 +370,14 @@
           </div>
 
           <div id="sbx-ranked-guard" class="ranked-guard-banner is-hidden" role="alert">
-            <span>Ranked run active.</span>
+            <span>Competitive run active.</span>
             <button id="sbx-confirm-switch" type="button" class="secondary-btn">Switch to Sandbox</button>
           </div>
 
-          <button id="sbx-enter-btn" type="button" class="secondary-btn">Enter Sandbox</button>
+          <label id="sbx-mode-row" class="control-row drawer-section">
+            <span>Sandbox Mode</span>
+            <input id="sbx-mode-toggle" type="checkbox" />
+          </label>
 
           <div class="drawer-tabs" role="tablist" aria-label="Sandbox Tabs">
             <button type="button" class="drawer-tab-btn is-active" data-sbx-tab="mutators" role="tab">Physics</button>
@@ -420,34 +421,57 @@
 
           <div class="drawer-tab-pane is-hidden" data-sbx-pane="spawners">
             <div class="drawer-section">
+              <label class="control-row">
+                <span>Object</span>
+                <select id="sbx-spawn-select">
+                  <option value="ramp">Launch Ramp</option>
+                  <option value="boost">Boost Pad</option>
+                  <option value="ring">Speed Ring</option>
+                  <option value="t1">Crate (T1)</option>
+                  <option value="t2">Glass Wall (T2)</option>
+                  <option value="t3">Pylon (T3)</option>
+                  <option value="getaway">Getaway Target</option>
+                  <option value="civilian">Civilian</option>
+                </select>
+              </label>
               <div class="spawner-grid">
-                <button type="button" class="mini-btn" data-spawn="t1">Crate</button>
-                <button type="button" class="mini-btn" data-spawn="t2">Glass</button>
-                <button type="button" class="mini-btn" data-spawn="t3">Pylon</button>
-                <button type="button" class="mini-btn" data-spawn="ramp">Ramp</button>
-                <button type="button" class="mini-btn" data-spawn="boost">Boost</button>
-                <button type="button" class="mini-btn" data-spawn="ring">Ring</button>
-                <button type="button" class="mini-btn" data-spawn="getaway">Getaway</button>
-                <button type="button" class="mini-btn" data-spawn="civilian">Civilian</button>
+                <button id="sbx-spawn-btn" type="button" class="primary-btn compact-cta">Spawn</button>
+                <button type="button" class="mini-btn" data-sbx-action="reset-world">Reset World</button>
               </div>
-              <div class="spawner-grid">
-                <button type="button" class="mini-btn" data-sbx-action="reset-world">Reset</button>
-                <button id="sbx-weather-btn" type="button" class="mini-btn" data-sbx-action="cycle-weather">Sky: Noon</button>
-              </div>
+              <label class="control-row">
+                <span>Sky</span>
+                <select id="sbx-weather-select">
+                  <option value="golden-noon">Noon</option>
+                  <option value="solar-dawn">Dawn</option>
+                  <option value="amber-dusk">Dusk</option>
+                  <option value="neon-overcast">Overcast</option>
+                </select>
+              </label>
             </div>
           </div>
 
           <div class="drawer-tab-pane is-hidden" data-sbx-pane="lab">
             <div class="drawer-section">
+              <label class="control-row">
+                <span>Destination</span>
+                <select id="sbx-warp-select">
+                  <option value="plaza">Plaza</option>
+                </select>
+              </label>
               <div class="spawner-grid">
+                <button id="sbx-warp-btn" type="button" class="primary-btn compact-cta">Warp</button>
                 <button type="button" class="mini-btn" data-sbx-action="drop-marker">Set Pin</button>
-                <button type="button" class="mini-btn" data-sbx-action="warp-marker">Go to Pin</button>
               </div>
-              <div id="sbx-checkpoint-warps" class="spawner-grid"></div>
-              <div id="sbx-ghost-status" class="sub-stat">No ghost</div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="control-row">
+                <span>Ghost</span>
+                <span id="sbx-ghost-status" class="sub-stat">None</span>
+              </div>
               <div class="spawner-grid">
-                <button type="button" class="mini-btn" data-sbx-action="save-ghost">Save Ghost</button>
-                <button type="button" class="mini-btn" data-sbx-action="toggle-ghost">Toggle</button>
+                <button type="button" class="mini-btn" data-sbx-action="save-ghost">Save</button>
+                <button type="button" class="mini-btn" data-sbx-action="toggle-ghost">Show / Hide</button>
               </div>
               <button type="button" class="mini-btn danger" data-sbx-action="clear-ghost">Clear Ghost</button>
             </div>
@@ -456,7 +480,7 @@
       </div>
     </dialog>
 
-    <!-- DEBUG DRAWER -->
+    <!-- STREAMLINED DEBUG DRAWER -->
     <dialog id="debug-drawer" class="vz-drawer vz-drawer-live" aria-label="Debug">
       <div class="drawer-shell">
         <div class="drawer-panel">
@@ -487,12 +511,15 @@
             <div id="dbg-kv-grid" class="debug-kv"></div>
           </div>
 
-          <div class="drawer-section">
-            <div class="spawner-grid">
-              <button id="dbg-export-json" type="button" class="mini-btn">Export JSON</button>
-              <button id="dbg-reset-saves" type="button" class="mini-btn danger">Clear Saves</button>
+          <details class="menu-disclosure">
+            <summary>Diagnostics &amp; Data</summary>
+            <div class="disclosure-body">
+              <div class="spawner-grid">
+                <button id="dbg-export-json" type="button" class="mini-btn">Export JSON</button>
+                <button id="dbg-reset-saves" type="button" class="mini-btn danger">Clear Saves</button>
+              </div>
             </div>
-          </div>
+          </details>
         </div>
       </div>
     </dialog>

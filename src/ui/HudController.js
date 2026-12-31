@@ -1,5 +1,4 @@
 import { generateRandomSeedString } from '../world/VoxelCityFramework.js';
-import { WEATHER_PRESETS } from '../vfx/VfxPool.js';
 
 export function formatTimeMs(ms) {
   const safe = Math.max(0, Math.floor(ms));
@@ -46,18 +45,13 @@ export class HudController {
       errorDismiss: $('error-dismiss'),
 
       titlePbText: $('title-pb-text'),
+      titleModeSelect: $('title-mode-select'),
+      btnLaunchPlay: $('btn-launch-play'),
       titleSeedInput: $('title-seed-input'),
       titleSeedRandom: $('title-seed-random'),
-      titleSeedApply: $('title-seed-apply'),
-      seedPresets: document.querySelectorAll('[data-seed-preset]'),
-      btnTitleMute: $('btn-title-mute'),
-      btnTitleMuteLabel: $('btn-title-mute-label'),
-      btnLaunchRanked: $('btn-launch-ranked'),
-      btnLaunchRace: $('btn-launch-race'),
-      btnLaunchFreeroam: $('btn-launch-freeroam'),
-      btnLaunchSandbox: $('btn-launch-sandbox'),
-      profileSegs: document.querySelectorAll('[data-profile-choice]'),
-      touchSegs: document.querySelectorAll('[data-touch-choice]'),
+      titleProfileSelect: $('title-profile-select'),
+      titleTouchSelect: $('title-touch-select'),
+      titleSoundToggle: $('title-sound-toggle'),
 
       // Top HUD bar
       seedBadge: $('hud-seed-badge'),
@@ -69,10 +63,6 @@ export class HudController {
       cleanValue: $('hud-clean-rating'),
 
       btnRestart: $('btn-hud-restart'),
-      btnSandbox: $('btn-hud-sandbox'),
-      btnDebug: $('btn-hud-debug'),
-      btnMute: $('btn-hud-mute'),
-      btnMuteLabel: $('btn-hud-mute-label'),
       btnPause: $('btn-hud-pause'),
       btnHudRestore: $('btn-hud-restore'),
 
@@ -121,13 +111,13 @@ export class HudController {
       pauseResume: $('pause-resume'),
       pauseRestart: $('pause-restart'),
       pauseOpenSandbox: $('pause-open-sandbox'),
-      pauseMuteBtn: $('pause-mute-btn'),
+      pauseOpenDebug: $('pause-open-debug'),
       pauseToTitle: $('pause-to-title'),
       pauseSeedInput: $('pause-seed-input'),
       pauseSeedRandom: $('pause-seed-random'),
-      pauseSeedApply: $('pause-seed-apply'),
       pauseModeSelect: $('pause-mode-select'),
       pauseRivalDiff: $('pause-rival-diff'),
+      pauseSoundToggle: $('pause-sound-toggle'),
       pauseProfileSelect: $('pause-profile-select'),
       pauseDprSelect: $('pause-dpr-select'),
       pauseTouchSelect: $('pause-touch-select'),
@@ -146,8 +136,13 @@ export class HudController {
       sbxInlineStatus: $('sbx-inline-status'),
       sbxRankedGuard: $('sbx-ranked-guard'),
       sbxConfirmSwitch: $('sbx-confirm-switch'),
-      sbxEnterBtn: $('sbx-enter-btn'),
-      sbxWeatherBtn: $('sbx-weather-btn'),
+      sbxModeRow: $('sbx-mode-row'),
+      sbxModeToggle: $('sbx-mode-toggle'),
+      sbxSpawnSelect: $('sbx-spawn-select'),
+      sbxSpawnBtn: $('sbx-spawn-btn'),
+      sbxWeatherSelect: $('sbx-weather-select'),
+      sbxWarpSelect: $('sbx-warp-select'),
+      sbxWarpBtn: $('sbx-warp-btn'),
       sbxTabs: document.querySelectorAll('[data-sbx-tab]'),
       sbxPanes: document.querySelectorAll('[data-sbx-pane]'),
       sbxInfOverdrive: $('sbx-inf-overdrive'),
@@ -159,7 +154,6 @@ export class HudController {
       sbxCrowdMode: $('sbx-crowd-mode'),
       sbxTimeScale: $('sbx-time-scale'),
       sbxTimeScaleVal: $('sbx-time-scale-val'),
-      sbxCheckpointWarps: $('sbx-checkpoint-warps'),
       sbxGhostStatus: $('sbx-ghost-status'),
 
       // Debug Drawer
@@ -250,13 +244,17 @@ export class HudController {
       this.el.errorBanner.classList.add('is-hidden');
     });
 
-    const toggleMuteAll = () => {
-      this.cb.onToggleMute();
+    const setSoundEnabled = (enabled) => {
+      const wantMuted = !enabled;
+      if (Boolean(this.storage.state.settings.soundMuted) !== wantMuted) {
+        this.cb.onToggleMute();
+      }
       this.applySettingsToUi();
     };
 
     const applySeed = (rawSeed, closeDrawersAfter = false) => {
       const cleaned = String(rawSeed || '').trim().toUpperCase().slice(0, 32) || 'SOLAR-777';
+      if (cleaned === this.storage.state.settings.citySeed && !closeDrawersAfter) return;
       this.storage.updateSettings({ citySeed: cleaned });
       this.syncSeedUi(cleaned);
       this.refreshTitlePb(cleaned);
@@ -265,48 +263,42 @@ export class HudController {
     };
 
     this.el.titleSeedRandom?.addEventListener('click', () => applySeed(generateRandomSeedString(), false));
-    this.el.titleSeedApply?.addEventListener('click', () => applySeed(this.el.titleSeedInput?.value, false));
+    this.el.titleSeedInput?.addEventListener('change', () => applySeed(this.el.titleSeedInput.value, false));
     this.el.titleSeedInput?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.isComposing) applySeed(this.el.titleSeedInput.value, false);
     });
-    this.el.seedPresets.forEach((btn) => {
-      btn.addEventListener('click', () => applySeed(btn.dataset.seedPreset, false));
-    });
 
     this.el.pauseSeedRandom?.addEventListener('click', () => applySeed(generateRandomSeedString(), true));
-    this.el.pauseSeedApply?.addEventListener('click', () => applySeed(this.el.pauseSeedInput?.value, true));
+    this.el.pauseSeedInput?.addEventListener('change', () => applySeed(this.el.pauseSeedInput.value, true));
     this.el.pauseSeedInput?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.isComposing) applySeed(this.el.pauseSeedInput.value, true);
     });
 
-    this.el.btnTitleMute?.addEventListener('click', toggleMuteAll);
-    this.el.pauseMuteBtn?.addEventListener('click', toggleMuteAll);
-    this.el.btnMute.addEventListener('click', toggleMuteAll);
+    this.el.titleSoundToggle?.addEventListener('change', (e) => setSoundEnabled(e.target.checked));
+    this.el.pauseSoundToggle?.addEventListener('change', (e) => setSoundEnabled(e.target.checked));
     this.el.btnHudRestore?.addEventListener('click', () => this.setPhotoMode(false));
 
-    this.el.btnLaunchFreeroam.addEventListener('click', () => this.cb.onStartRun('freeroam'));
-    this.el.btnLaunchRace?.addEventListener('click', () => this.cb.onStartRun('race'));
-    this.el.btnLaunchRanked.addEventListener('click', () => this.cb.onStartRun('ranked'));
-    this.el.btnLaunchSandbox.addEventListener('click', () => this.cb.onStartRun('sandbox'));
-
-    this.el.profileSegs.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.storage.updateSettings({ profile: btn.dataset.profileChoice });
-        this.applySettingsToUi();
-        this.cb.onSettingsChanged();
-      });
+    this.el.btnLaunchPlay?.addEventListener('click', () => {
+      const chosen = this.el.titleModeSelect?.value || 'freeroam';
+      this.cb.onStartRun(chosen);
     });
 
-    this.el.touchSegs.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.storage.updateSettings({ touchControlsOverride: btn.dataset.touchChoice });
-        this.applySettingsToUi();
-      });
-    });
+    const handleProfileChange = (val) => {
+      this.storage.updateSettings({ profile: val });
+      this.applySettingsToUi();
+      this.cb.onSettingsChanged();
+    };
+    this.el.titleProfileSelect?.addEventListener('change', (e) => handleProfileChange(e.target.value));
+    this.el.pauseProfileSelect?.addEventListener('change', (e) => handleProfileChange(e.target.value));
+
+    const handleTouchChange = (val) => {
+      this.storage.updateSettings({ touchControlsOverride: val });
+      this.applySettingsToUi();
+    };
+    this.el.titleTouchSelect?.addEventListener('change', (e) => handleTouchChange(e.target.value));
+    this.el.pauseTouchSelect?.addEventListener('change', (e) => handleTouchChange(e.target.value));
 
     this.el.btnRestart.addEventListener('click', () => this.cb.onRestart());
-    this.el.btnSandbox.addEventListener('click', () => this.toggleDrawer('sandbox'));
-    this.el.btnDebug.addEventListener('click', () => this.toggleDrawer('debug'));
     this.el.btnPause.addEventListener('click', () => this.toggleDrawer('pause'));
     this.el.contextActBtn.addEventListener('click', () => this.cb.onTriggerAct());
 
@@ -345,6 +337,10 @@ export class HudController {
       this.closeAllDrawers(false);
       this.openDrawer('sandbox');
     });
+    this.el.pauseOpenDebug?.addEventListener('click', () => {
+      this.closeAllDrawers(false);
+      this.openDrawer('debug');
+    });
     this.el.pauseToTitle.addEventListener('click', () => {
       this.closeAllDrawers(false);
       this.cb.onReturnToTitle();
@@ -360,27 +356,18 @@ export class HudController {
       this.cb.onSettingsChanged();
     });
 
-    this.el.pauseProfileSelect.addEventListener('change', (e) => {
-      this.storage.updateSettings({ profile: e.target.value });
-      this.applySettingsToUi();
-      this.cb.onSettingsChanged();
-    });
-
     this.el.pauseDprSelect.addEventListener('change', (e) => {
       this.storage.updateSettings({ dprCap: e.target.value });
       this.cb.onSettingsChanged();
     });
 
-    this.el.pauseTouchSelect.addEventListener('change', (e) => {
-      this.storage.updateSettings({ touchControlsOverride: e.target.value });
+    const handleWeatherChange = (w) => {
+      this.storage.updateSettings({ weather: w });
+      this.cb.onWeatherChange(w);
       this.applySettingsToUi();
-    });
-
-    this.el.pauseWeatherSelect.addEventListener('change', (e) => {
-      this.storage.updateSettings({ weather: e.target.value });
-      this.cb.onWeatherChange(e.target.value);
-      this.applySettingsToUi();
-    });
+    };
+    this.el.pauseWeatherSelect.addEventListener('change', (e) => handleWeatherChange(e.target.value));
+    this.el.sbxWeatherSelect?.addEventListener('change', (e) => handleWeatherChange(e.target.value));
 
     this.el.pauseVolume?.addEventListener('input', (e) => {
       const pct = Number(e.target.value);
@@ -411,8 +398,8 @@ export class HudController {
       this.syncSandboxUi();
     });
 
-    this.el.sbxEnterBtn.addEventListener('click', () => {
-      this.cb.onSwitchMode(this.simConfig.isSandbox ? 'freeroam' : 'sandbox');
+    this.el.sbxModeToggle?.addEventListener('change', (e) => {
+      this.cb.onSwitchMode(e.target.checked ? 'sandbox' : 'freeroam');
       this.setSandboxStatus(this.simConfig.isSandbox ? 'Sandbox active' : 'Free Roam');
       this.syncSandboxUi();
     });
@@ -472,13 +459,26 @@ export class HudController {
     });
     this.el.dbgTimeScale.addEventListener('input', (e) => syncTimeScale(e.target.value));
 
-    document.querySelectorAll('[data-spawn]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (!ensureSandboxForMutator()) return;
-        this.cb.onSandboxSpawn(btn.dataset.spawn);
-        this.setSandboxStatus(`Spawned ${btn.textContent.trim()}`);
-        this.syncSandboxUi();
-      });
+    this.el.sbxSpawnBtn?.addEventListener('click', () => {
+      if (!ensureSandboxForMutator()) return;
+      const sel = this.el.sbxSpawnSelect;
+      const kind = sel?.value || 'ramp';
+      const label = sel?.options[sel.selectedIndex]?.textContent || kind;
+      this.cb.onSandboxSpawn(kind);
+      this.setSandboxStatus(`Spawned ${label}`);
+      this.syncSandboxUi();
+    });
+
+    this.el.sbxWarpBtn?.addEventListener('click', () => {
+      const dest = this.el.sbxWarpSelect?.value || 'plaza';
+      this.closeAllDrawers();
+      if (dest === 'marker') {
+        this.cb.onWarpMarker();
+      } else if (dest === 'plaza') {
+        this.cb.onWarpCheckpoint(-1);
+      } else if (dest.startsWith('cp:')) {
+        this.cb.onWarpCheckpoint(Number(dest.slice(3)));
+      }
     });
 
     document.querySelectorAll('[data-sbx-action]').forEach((btn) => {
@@ -487,15 +487,9 @@ export class HudController {
         if (act === 'reset-world') {
           this.cb.onSandboxResetWorld();
           this.setSandboxStatus('World reset');
-        } else if (act === 'cycle-weather') {
-          const label = this.cb.onCycleWeather();
-          if (label) this.setSandboxStatus(`Sky: ${label}`);
         } else if (act === 'drop-marker') {
           this.cb.onDropMarker();
           this.setSandboxStatus('Pin set');
-        } else if (act === 'warp-marker') {
-          this.closeAllDrawers();
-          this.cb.onWarpMarker();
         } else if (act === 'save-ghost') {
           this.cb.onSaveGhost();
           this.syncSandboxUi();
@@ -551,13 +545,13 @@ export class HudController {
     this.el.hudRoot.classList.toggle('profile-left-handed', s.profile === 'left-handed');
     this.el.hudRoot.classList.toggle('profile-time-trial', s.profile === 'time-trial');
 
-    this.el.profileSegs.forEach((b) => b.classList.toggle('is-active', b.dataset.profileChoice === s.profile));
-    this.el.touchSegs.forEach((b) => b.classList.toggle('is-active', b.dataset.touchChoice === s.touchControlsOverride));
-
-    this.el.pauseProfileSelect.value = s.profile;
-    this.el.pauseDprSelect.value = s.dprCap;
-    this.el.pauseTouchSelect.value = s.touchControlsOverride;
-    this.el.pauseWeatherSelect.value = s.weather;
+    if (this.el.titleProfileSelect) this.el.titleProfileSelect.value = s.profile;
+    if (this.el.titleTouchSelect) this.el.titleTouchSelect.value = s.touchControlsOverride;
+    if (this.el.pauseProfileSelect) this.el.pauseProfileSelect.value = s.profile;
+    if (this.el.pauseDprSelect) this.el.pauseDprSelect.value = s.dprCap;
+    if (this.el.pauseTouchSelect) this.el.pauseTouchSelect.value = s.touchControlsOverride;
+    if (this.el.pauseWeatherSelect) this.el.pauseWeatherSelect.value = s.weather;
+    if (this.el.sbxWeatherSelect) this.el.sbxWeatherSelect.value = s.weather;
 
     const volPct = Math.round((s.masterVolume ?? 0.65) * 100);
     if (this.el.pauseVolume) this.el.pauseVolume.value = String(volPct);
@@ -574,10 +568,6 @@ export class HudController {
     if (this.el.pauseAutoFollow) this.el.pauseAutoFollow.checked = s.autoFollowCamera !== false;
     if (this.el.pauseRivalDiff) this.el.pauseRivalDiff.value = s.rivalDifficulty || 'apex';
 
-    const shortWeather = { 'golden-noon': 'Noon', 'solar-dawn': 'Dawn', 'amber-dusk': 'Dusk', 'neon-overcast': 'Overcast' };
-    const weatherLabel = shortWeather[s.weather] || WEATHER_PRESETS[s.weather]?.label || 'Noon';
-    if (this.el.sbxWeatherBtn) this.el.sbxWeatherBtn.textContent = `Sky: ${weatherLabel}`;
-
     const coarse = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
     const showTouch = s.touchControlsOverride === 'on' || (s.touchControlsOverride === 'auto' && coarse);
     this.el.hudRoot.classList.toggle('touch-visible', showTouch);
@@ -586,12 +576,9 @@ export class HudController {
       sh.classList.toggle('dock-left', s.profile === 'left-handed');
     });
 
-    const muteLabel = s.soundMuted ? 'Muted' : 'Sound';
-    if (this.el.btnMuteLabel) this.el.btnMuteLabel.textContent = muteLabel;
-    this.el.btnMute.classList.toggle('is-active', !s.soundMuted);
-    if (this.el.btnTitleMuteLabel) this.el.btnTitleMuteLabel.textContent = muteLabel;
-    this.el.btnTitleMute?.classList.toggle('is-active', !s.soundMuted);
-    if (this.el.pauseMuteBtn) this.el.pauseMuteBtn.textContent = s.soundMuted ? 'Sound: Off' : 'Sound: On';
+    const soundOn = !s.soundMuted;
+    if (this.el.titleSoundToggle) this.el.titleSoundToggle.checked = soundOn;
+    if (this.el.pauseSoundToggle) this.el.pauseSoundToggle.checked = soundOn;
 
     this.syncSeedUi(s.citySeed || 'SOLAR-777');
   }
@@ -612,13 +599,13 @@ export class HudController {
     this.el.modeBadge.className = `hud-badge ${modeClass}`;
     this.el.racePosBadge?.classList.toggle('is-hidden', !isRace);
     this.el.graceBadge.style.display = c.isSandbox && c.practiceGrace ? 'inline-flex' : 'none';
-    this.el.btnSandbox.classList.toggle('is-active', c.isSandbox);
-    this.el.pauseModeSelect.value = c.mode;
+    if (this.el.pauseModeSelect) this.el.pauseModeSelect.value = c.mode;
+    if (this.el.titleModeSelect) this.el.titleModeSelect.value = c.mode;
 
     const isCompetitive = c.mode === 'ranked' || c.mode === 'race';
     this.el.sbxRankedGuard?.classList.toggle('is-hidden', !isCompetitive);
-    this.el.sbxEnterBtn.classList.toggle('is-hidden', isCompetitive);
-    this.el.sbxEnterBtn.textContent = c.isSandbox ? 'Exit Sandbox' : 'Enter Sandbox';
+    this.el.sbxModeRow?.classList.toggle('is-hidden', isCompetitive);
+    if (this.el.sbxModeToggle) this.el.sbxModeToggle.checked = Boolean(c.isSandbox);
 
     this.el.sbxInfOverdrive.checked = c.infiniteOverdrive;
     this.el.sbxGravity.value = String(c.gravityScale);
@@ -640,28 +627,20 @@ export class HudController {
   }
 
   populateCheckpointWarps(checkpoints) {
-    this.el.sbxCheckpointWarps.innerHTML = '';
-    const spawnBtn = document.createElement('button');
-    spawnBtn.type = 'button';
-    spawnBtn.className = 'mini-btn';
-    spawnBtn.textContent = 'Plaza';
-    spawnBtn.addEventListener('click', () => {
-      this.closeAllDrawers();
-      this.cb.onWarpCheckpoint(-1);
-    });
-    this.el.sbxCheckpointWarps.appendChild(spawnBtn);
+    const sel = this.el.sbxWarpSelect;
+    if (!sel) return;
+    sel.innerHTML = '';
 
-    checkpoints.forEach((_, idx) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'mini-btn';
-      btn.textContent = `CP ${idx + 1}`;
-      btn.addEventListener('click', () => {
-        this.closeAllDrawers();
-        this.cb.onWarpCheckpoint(idx);
-      });
-      this.el.sbxCheckpointWarps.appendChild(btn);
-    });
+    const addOpt = (value, label) => {
+      const opt = document.createElement('option');
+      opt.value = value;
+      opt.textContent = label;
+      sel.appendChild(opt);
+    };
+
+    addOpt('plaza', 'Start Plaza');
+    addOpt('marker', 'Dropped Pin');
+    checkpoints.forEach((_, idx) => addOpt(`cp:${idx}`, `Checkpoint ${idx + 1}`));
   }
 
   showTitle() {
