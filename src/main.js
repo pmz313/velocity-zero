@@ -1,4 +1,12 @@
-import * as THREE from 'three';
+import {
+  ACESFilmicToneMapping,
+  PCFSoftShadowMap,
+  PerspectiveCamera,
+  SRGBColorSpace,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+} from 'three';
 import { EventBus } from './core/EventBus.js';
 import { StorageManager } from './core/Storage.js';
 import { InputManager } from './core/InputManager.js';
@@ -33,24 +41,24 @@ class GameApp {
     this.storage = new StorageManager();
     this.simConfig = createDefaultSimConfig();
 
-    this.renderer = new THREE.WebGLRenderer({
+    this.renderer = new WebGLRenderer({
       canvas: this.canvas,
       antialias: true,
       powerPreference: 'high-performance',
     });
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.94;
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.outputColorSpace = SRGBColorSpace;
 
-    this.scene = new THREE.Scene();
+    this.scene = new Scene();
     const envMap = createProceduralEnvMap(this.renderer);
     if (envMap) {
       this.scene.environment = envMap;
       this.scene.environmentIntensity = 0.44;
     }
-    this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / Math.max(1, window.innerHeight), 0.15, 1300);
+    this.camera = new PerspectiveCamera(68, window.innerWidth / Math.max(1, window.innerHeight), 0.15, 1300);
 
     this.physics = new PhysicsWorld();
     this.controller = new SpeedsterController({
@@ -212,9 +220,9 @@ class GameApp {
     this._fpsTimer = 0;
     this.fps = 60;
     this.lastFrameMs = 16.6;
-    this._camOrigin = new THREE.Vector3();
-    this._camActual = new THREE.Vector3();
-    this._camLookAt = new THREE.Vector3();
+    this._camOrigin = new Vector3();
+    this._camActual = new Vector3();
+    this._camLookAt = new Vector3();
     this._camShake = 0;
     this._camRoll = 0;
     this._fovKick = 0;
@@ -882,6 +890,17 @@ class GameApp {
       'Last Jump': `${lj.allowed ? 'ALLOWED' : 'REJECTED'} (air ${lj.airTimeMs}ms${lj.practiceGraceUsed ? ' GRACE' : ''})`,
       Position: `${this.controller.pos.x.toFixed(1)}, ${this.controller.pos.y.toFixed(1)}, ${this.controller.pos.z.toFixed(1)}`,
       'Chunk Coords': `(${ch.cx}, ${ch.cz}) · ${this.world.loadedChunks.size} live (+${this.world.totalChunksGenerated}/-${this.world.totalChunksUnloaded})`,
+      'Culling / LOD': (() => {
+        const cs = this.world.culler?.stats;
+        if (!cs) return 'N/A';
+        return `${cs.visibleChunks} draw (L0:${cs.lod0Chunks} L1:${cs.lod1Chunks}) · Frust-${cs.frustumCulled} · Occ-${cs.occlusionCulled}`;
+      })(),
+      'Impostors (L2)': `${this.world.skylineImpostors?.activeCount || 0} horizon towers (1 draw)`,
+      'Quantized VRAM': `${(this.world.activeQuantizedBytes / 1024).toFixed(0)} KB / ${(
+        this.world.activeUnquantizedBytes / 1024
+      ).toFixed(0)} KB (-${Math.round(
+        (1 - this.world.activeQuantizedBytes / Math.max(1, this.world.activeUnquantizedBytes)) * 100
+      )}%)`,
       'Active Voxels': `${this.world.activeVoxelCount} (${this.world.seedString})`,
       Colliders: `${this.physics.solids.length} box · ${this.physics.ramps.length} ramp · ${this.physics.waterZones.length} water`,
       'Draw Calls': String(info.render.calls),
@@ -1104,6 +1123,8 @@ class GameApp {
       });
     }
 
+    // Run per-frame Frustum Culling, 2.5D Skyscraper Occlusion Culling & LOD0/LOD1 toggling!
+    this.world.updateVisibility(this.camera);
     this.renderer.render(this.scene, this.camera);
   }
 

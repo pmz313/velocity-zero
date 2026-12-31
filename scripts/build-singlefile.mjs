@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { build } from 'esbuild';
+import { build, transform } from 'esbuild';
 
 const root = path.resolve(import.meta.dirname, '..');
 const templatePath = path.join(root, 'src/ui/template.html');
@@ -9,12 +9,14 @@ const entryPath = path.join(root, 'src/main.js');
 const outHtmlPath = path.join(root, 'dist/velocity-zero.html');
 
 const template = fs.readFileSync(templatePath, 'utf8');
-const css = fs.readFileSync(cssPath, 'utf8');
+const rawCss = fs.readFileSync(cssPath, 'utf8');
+const css = (await transform(rawCss, { loader: 'css', minify: true })).code;
 
 const result = await build({
   entryPoints: [entryPath],
   bundle: true,
   minify: true,
+  treeShaking: true,
   format: 'iife',
   target: ['es2022'],
   write: false,

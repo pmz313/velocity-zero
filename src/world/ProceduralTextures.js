@@ -1,4 +1,18 @@
-import * as THREE from 'three';
+import {
+  BackSide,
+  CanvasTexture,
+  ClampToEdgeWrapping,
+  Color,
+  LinearFilter,
+  Mesh,
+  PMREMGenerator,
+  RepeatWrapping,
+  SRGBColorSpace,
+  Scene,
+  ShaderMaterial,
+  SphereGeometry,
+  Vector3,
+} from 'three';
 
 /**
  * 100% Local-First Procedural PBR Texture & Environment Reflection Generator.
@@ -17,12 +31,12 @@ function makeCanvas(w, h) {
 
 function finalizeTexture(canvas, { repeatX = 1, repeatY = 1, srgb = true } = {}) {
   if (!canvas) return null;
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
+  const tex = new CanvasTexture(canvas);
+  tex.wrapS = RepeatWrapping;
+  tex.wrapT = RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
   tex.anisotropy = 4;
-  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+  if (srgb) tex.colorSpace = SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
@@ -702,19 +716,19 @@ export function getProceduralTextures() {
 export function createProceduralEnvMap(renderer) {
   if (!renderer || typeof document === 'undefined') return null;
   try {
-    const pmrem = new THREE.PMREMGenerator(renderer);
+    const pmrem = new PMREMGenerator(renderer);
     pmrem.compileEquirectangularShader();
 
-    const envScene = new THREE.Scene();
-    const skyGeo = new THREE.SphereGeometry(50, 16, 12);
-    const skyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
+    const envScene = new Scene();
+    const skyGeo = new SphereGeometry(50, 16, 12);
+    const skyMat = new ShaderMaterial({
+      side: BackSide,
       uniforms: {
-        uTop: { value: new THREE.Color(0x1d8cf8) },
-        uMid: { value: new THREE.Color(0xbce8ff) },
-        uHorizon: { value: new THREE.Color(0xfff1cc) },
-        uGround: { value: new THREE.Color(0x28364a) },
-        uSunDir: { value: new THREE.Vector3(0.42, 0.58, -0.7).normalize() },
+        uTop: { value: new Color(0x1d8cf8) },
+        uMid: { value: new Color(0xbce8ff) },
+        uHorizon: { value: new Color(0xfff1cc) },
+        uGround: { value: new Color(0x28364a) },
+        uSunDir: { value: new Vector3(0.42, 0.58, -0.7).normalize() },
       },
       vertexShader: `
         varying vec3 vDir;
@@ -743,7 +757,7 @@ export function createProceduralEnvMap(renderer) {
         }
       `,
     });
-    const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+    const skyMesh = new Mesh(skyGeo, skyMat);
     envScene.add(skyMesh);
 
     const rt = pmrem.fromScene(envScene, 0.035);
@@ -755,3 +769,159 @@ export function createProceduralEnvMap(renderer) {
     return null;
   }
 }
+
+export const TRIM_SHEET_COLS = 8;
+export const TRIM_SHEET_ROWS = 4;
+const TRIM_TILE_PX = 128; // 1024x512 atlas = 4x smaller GPU L2 cache footprint!
+
+/**
+ * Unified 8x4 PBR Trim Sheet layout for all 23 Voxel Metropolis materials.
+ * Packs albedo, bump, roughness (G) + metalness (B), and emissive into 4 shared textures
+ * so an entire city chunk renders in 1-2 quantized draw calls!
+ */
+export const TRIM_TILE_SPECS = {
+  asphalt: { col: 0, row: 0, texKey: 'asphalt', tint: '#3a485e', rough: 0.86, metal: 0.06, tileU: 12, tileV: 12 },
+  sidewalk: { col: 1, row: 0, texKey: 'sidewalk', tint: '#dbe3ed', rough: 0.78, metal: 0.05, tileU: 8, tileV: 8 },
+  roadLine: { col: 2, row: 0, solid: '#e2e8f0', emissive: '#334155', rough: 0.7, metal: 0.04, tileU: 4, tileV: 4, isDetail: true },
+  concreteWhite: { col: 3, row: 0, texKey: 'concreteWhite', tint: '#f1f5f9', rough: 0.64, metal: 0.08, tileU: 9, tileV: 9 },
+  concreteCream: { col: 4, row: 0, texKey: 'concreteCream', tint: '#faf3e3', rough: 0.66, metal: 0.08, tileU: 9, tileV: 9 },
+  concreteBlue: { col: 5, row: 0, texKey: 'concreteBlue', tint: '#e6effa', rough: 0.6, metal: 0.12, tileU: 9, tileV: 9 },
+  concreteSlate: { col: 6, row: 0, texKey: 'concreteSlate', tint: '#e2e8f0', rough: 0.5, metal: 0.28, tileU: 9, tileV: 9 },
+  terracottaBrick: { col: 7, row: 0, texKey: 'terracottaBrick', tint: '#f5f0ec', rough: 0.82, metal: 0.05, tileU: 7, tileV: 7 },
+
+  glassCyan: { col: 0, row: 1, texKey: 'glassCyan', tint: '#cbe8f8', emissiveTint: '#1e6e99', rough: 0.2, metal: 0.62, tileU: 8, tileV: 8 },
+  glassDark: { col: 1, row: 1, texKey: 'glassDark', tint: '#b8c5d6', emissiveTint: '#2b5470', rough: 0.22, metal: 0.68, tileU: 8, tileV: 8 },
+  trimCyan: { col: 2, row: 1, solid: '#00d4f0', emissive: '#00b8d9', rough: 0.3, metal: 0.2, tileU: 6, tileV: 6, isDetail: true },
+  trimGold: { col: 3, row: 1, solid: '#f5ad0b', emissive: '#d98f00', rough: 0.32, metal: 0.25, tileU: 6, tileV: 6, isDetail: true },
+  trimMagenta: { col: 4, row: 1, solid: '#ec2b8a', emissive: '#c81c70', rough: 0.3, metal: 0.2, tileU: 6, tileV: 6, isDetail: true },
+  parkGrass: { col: 5, row: 1, texKey: 'parkGrass', tint: '#ebf5ec', rough: 0.88, metal: 0.02, tileU: 10, tileV: 10 },
+  treeBark: { col: 6, row: 1, solid: '#78350f', rough: 0.9, metal: 0.02, tileU: 4, tileV: 4, isDetail: true },
+  treeLeaves: { col: 7, row: 1, texKey: 'treeLeaves', tint: '#edf7ee', rough: 0.78, metal: 0.02, tileU: 5, tileV: 5, isDetail: true },
+
+  waterBlue: { col: 0, row: 2, solid: '#0ea5e9', emissive: '#034b72', rough: 0.16, metal: 0.52, tileU: 8, tileV: 8 },
+  industrialOrange: { col: 1, row: 2, texKey: 'industrialOrange', tint: '#f5f5f5', rough: 0.56, metal: 0.26, tileU: 8, tileV: 8 },
+  ramp: { col: 2, row: 2, texKey: 'ramp', tint: '#f1f5f9', rough: 0.4, metal: 0.32, tileU: 7, tileV: 9 },
+  bridgeSteel: { col: 3, row: 2, texKey: 'bridgeSteel', tint: '#f5f5f5', rough: 0.42, metal: 0.42, tileU: 8, tileV: 8 },
+  bridgeDeck: { col: 4, row: 2, texKey: 'bridgeDeck', tint: '#f1f5f9', rough: 0.76, metal: 0.1, tileU: 14, tileV: 14 },
+  cableSteel: { col: 5, row: 2, solid: '#cbd5e1', rough: 0.32, metal: 0.72, tileU: 6, tileV: 6, isDetail: true },
+  tokyoSign: { col: 6, row: 2, texKey: 'tokyoSign', tint: '#ffffff', emissiveTint: '#d8e8ff', rough: 0.26, metal: 0.12, tileU: 3.5, tileV: 9, isDetail: true },
+};
+
+let _cachedTrimSheet = null;
+
+export function getCityTrimSheet() {
+  if (_cachedTrimSheet) return _cachedTrimSheet;
+  const W = TRIM_SHEET_COLS * TRIM_TILE_PX;
+  const H = TRIM_SHEET_ROWS * TRIM_TILE_PX;
+  const albedoC = makeCanvas(W, H);
+  const bumpC = makeCanvas(W, H);
+  const rmC = makeCanvas(W, H);
+  const emissiveC = makeCanvas(W, H);
+
+  if (!albedoC || !bumpC || !rmC || !emissiveC) {
+    _cachedTrimSheet = { albedo: null, bump: null, roughMetal: null, emissive: null, specs: TRIM_TILE_SPECS };
+    return _cachedTrimSheet;
+  }
+
+  const lib = getProceduralTextures();
+  const aCtx = albedoC.getContext('2d');
+  const bCtx = bumpC.getContext('2d');
+  const rmCtx = rmC.getContext('2d');
+  const eCtx = emissiveC.getContext('2d');
+
+  // Neutral defaults across entire atlas
+  aCtx.fillStyle = '#e2e8f0';
+  aCtx.fillRect(0, 0, W, H);
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, W, H);
+  rmCtx.fillStyle = 'rgb(255, 180, 20)';
+  rmCtx.fillRect(0, 0, W, H);
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, W, H);
+
+  // Scratch canvas for clean tint multiplication per tile
+  const tmpC = makeCanvas(TRIM_TILE_PX, TRIM_TILE_PX);
+  const tmpCtx = tmpC.getContext('2d');
+
+  for (const spec of Object.values(TRIM_TILE_SPECS)) {
+    const dx = spec.col * TRIM_TILE_PX;
+    // Account for Three.js CanvasTexture flipY = true so spec.row matches UV v-row 0..3!
+    const dy = (TRIM_SHEET_ROWS - 1 - spec.row) * TRIM_TILE_PX;
+    const set = spec.texKey ? lib[spec.texKey] : null;
+
+    // 1. Albedo tile (with optional color multiply tint)
+    if (set?.map?.image) {
+      tmpCtx.globalCompositeOperation = 'source-over';
+      tmpCtx.clearRect(0, 0, TRIM_TILE_PX, TRIM_TILE_PX);
+      tmpCtx.drawImage(set.map.image, 0, 0, TRIM_TILE_PX, TRIM_TILE_PX);
+      if (spec.tint && spec.tint !== '#ffffff') {
+        tmpCtx.globalCompositeOperation = 'multiply';
+        tmpCtx.fillStyle = spec.tint;
+        tmpCtx.fillRect(0, 0, TRIM_TILE_PX, TRIM_TILE_PX);
+      }
+      tmpCtx.globalCompositeOperation = 'source-over';
+      aCtx.drawImage(tmpC, dx, dy);
+    } else {
+      aCtx.fillStyle = spec.solid || '#cbd5e1';
+      aCtx.fillRect(dx, dy, TRIM_TILE_PX, TRIM_TILE_PX);
+    }
+
+    // 2. Bump tile
+    if (set?.bumpMap?.image) {
+      bCtx.drawImage(set.bumpMap.image, dx, dy, TRIM_TILE_PX, TRIM_TILE_PX);
+    } else {
+      bCtx.fillStyle = '#808080';
+      bCtx.fillRect(dx, dy, TRIM_TILE_PX, TRIM_TILE_PX);
+    }
+
+    // 3. Roughness (G) & Metalness (B) tile
+    const rByte = Math.round(Math.max(0.05, Math.min(1, spec.rough ?? 0.65)) * 255);
+    const mByte = Math.round(Math.max(0, Math.min(1, spec.metal ?? 0.08)) * 255);
+    rmCtx.fillStyle = `rgb(255, ${rByte}, ${mByte})`;
+    rmCtx.fillRect(dx, dy, TRIM_TILE_PX, TRIM_TILE_PX);
+
+    // 4. Emissive tile
+    if (set?.emissiveMap?.image) {
+      tmpCtx.globalCompositeOperation = 'source-over';
+      tmpCtx.clearRect(0, 0, TRIM_TILE_PX, TRIM_TILE_PX);
+      tmpCtx.drawImage(set.emissiveMap.image, 0, 0, TRIM_TILE_PX, TRIM_TILE_PX);
+      if (spec.emissiveTint && spec.emissiveTint !== '#ffffff') {
+        tmpCtx.globalCompositeOperation = 'multiply';
+        tmpCtx.fillStyle = spec.emissiveTint;
+        tmpCtx.fillRect(0, 0, TRIM_TILE_PX, TRIM_TILE_PX);
+      }
+      tmpCtx.globalCompositeOperation = 'source-over';
+      eCtx.drawImage(tmpC, dx, dy);
+    } else if (spec.emissive) {
+      eCtx.fillStyle = spec.emissive;
+      eCtx.fillRect(dx, dy, TRIM_TILE_PX, TRIM_TILE_PX);
+    } else {
+      eCtx.fillStyle = '#000000';
+      eCtx.fillRect(dx, dy, TRIM_TILE_PX, TRIM_TILE_PX);
+    }
+  }
+
+  const makeAtlasTex = (canvas, { srgb = false, aniso = 1, mipmaps = true } = {}) => {
+    const t = new CanvasTexture(canvas);
+    t.wrapS = ClampToEdgeWrapping;
+    t.wrapT = ClampToEdgeWrapping;
+    t.generateMipmaps = mipmaps;
+    if (!mipmaps) {
+      t.minFilter = LinearFilter;
+    }
+    t.anisotropy = aniso;
+    if (srgb) t.colorSpace = SRGBColorSpace;
+    t.needsUpdate = true;
+    return t;
+  };
+
+  _cachedTrimSheet = {
+    albedo: makeAtlasTex(albedoC, { srgb: true, aniso: 2, mipmaps: false }),
+    bump: makeAtlasTex(bumpC, { srgb: false, aniso: 1, mipmaps: false }),
+    roughMetal: makeAtlasTex(rmC, { srgb: false, aniso: 1, mipmaps: false }),
+    emissive: makeAtlasTex(emissiveC, { srgb: true, aniso: 1, mipmaps: false }),
+    specs: TRIM_TILE_SPECS,
+  };
+  return _cachedTrimSheet;
+}
+

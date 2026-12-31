@@ -1,4 +1,15 @@
-import * as THREE from 'three';
+import {
+  BoxGeometry,
+  Color,
+  ConeGeometry,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  OctahedronGeometry,
+  RingGeometry,
+} from 'three';
 import { VELOCITY_TIERS } from '../sim/SpeedsterController.js';
 import { getProceduralTextures } from './ProceduralTextures.js';
 
@@ -17,8 +28,8 @@ export class AvatarRig {
   constructor({ ghost = false, suitColor = null, darkColor = null, accentColor = null } = {}) {
     this.isGhost = ghost;
     this.customAccent = accentColor;
-    this.root = new THREE.Group();
-    this.bodyPivot = new THREE.Group();
+    this.root = new Group();
+    this.bodyPivot = new Group();
     this.root.add(this.bodyPivot);
 
     const tex = ghost ? null : getProceduralTextures();
@@ -27,7 +38,7 @@ export class AvatarRig {
     const finalDark = darkColor ?? (ghost ? 0x0ea5e9 : 0x1b2434);
     const finalAccent = accentColor ?? (ghost ? 0x7dd3fc : TIER_COLORS.CRUISE);
 
-    this.suitMat = new THREE.MeshStandardMaterial({
+    this.suitMat = new MeshStandardMaterial({
       color: finalSuit,
       map: tex?.runnerArmor?.map || null,
       bumpMap: tex?.runnerArmor?.bumpMap || null,
@@ -39,7 +50,7 @@ export class AvatarRig {
       opacity: ghost ? 0.36 : 1,
     });
 
-    this.darkMat = new THREE.MeshStandardMaterial({
+    this.darkMat = new MeshStandardMaterial({
       color: finalDark,
       bumpMap: tex?.runnerArmor?.bumpMap || null,
       bumpScale: 0.025,
@@ -50,9 +61,9 @@ export class AvatarRig {
       opacity: ghost ? 0.3 : 1,
     });
 
-    this.emissiveMat = new THREE.MeshStandardMaterial({
+    this.emissiveMat = new MeshStandardMaterial({
       color: finalAccent,
-      emissive: new THREE.Color(finalAccent),
+      emissive: new Color(finalAccent),
       emissiveIntensity: ghost ? 1.1 : 2.0,
       roughness: 0.16,
       metalness: 0.15,
@@ -62,68 +73,68 @@ export class AvatarRig {
     });
 
     // Pelvis / Hips anchored at y = 0.95m (legs extend down to y = 0)
-    this.pelvis = new THREE.Group();
+    this.pelvis = new Group();
     this.pelvis.position.y = 0.94;
     this.bodyPivot.add(this.pelvis);
 
     // Torso
-    this.torso = new THREE.Group();
+    this.torso = new Group();
     this.pelvis.add(this.torso);
 
-    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.52, 0.26), this.suitMat);
+    const chest = new Mesh(new BoxGeometry(0.46, 0.52, 0.26), this.suitMat);
     chest.position.y = 0.3;
     chest.castShadow = !ghost;
     this.torso.add(chest);
 
-    const waist = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.22), this.darkMat);
+    const waist = new Mesh(new BoxGeometry(0.36, 0.22, 0.22), this.darkMat);
     waist.position.y = 0.02;
     waist.castShadow = !ghost;
     this.torso.add(waist);
 
     // Glowing solar spine & chest core
-    const chestCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), this.emissiveMat);
+    const chestCore = new Mesh(new OctahedronGeometry(0.09, 0), this.emissiveMat);
     chestCore.position.set(0, 0.34, 0.14);
     this.torso.add(chestCore);
 
-    const spineStrip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.42, 0.08), this.emissiveMat);
+    const spineStrip = new Mesh(new BoxGeometry(0.09, 0.42, 0.08), this.emissiveMat);
     spineStrip.position.set(0, 0.28, -0.14);
     this.torso.add(spineStrip);
 
     // Aero shoulder fins (anchor points for twin velocity ribbons)
-    const finGeo = new THREE.ConeGeometry(0.08, 0.42, 4);
-    const finL = new THREE.Mesh(finGeo, this.emissiveMat);
+    const finGeo = new ConeGeometry(0.08, 0.42, 4);
+    const finL = new Mesh(finGeo, this.emissiveMat);
     finL.position.set(-0.27, 0.48, -0.14);
     finL.rotation.x = -1.1;
     finL.rotation.z = 0.25;
     this.torso.add(finL);
-    this.leftRibbonAnchor = new THREE.Object3D();
+    this.leftRibbonAnchor = new Object3D();
     this.leftRibbonAnchor.position.set(-0.29, 0.46, -0.25);
     this.torso.add(this.leftRibbonAnchor);
 
-    const finR = new THREE.Mesh(finGeo, this.emissiveMat);
+    const finR = new Mesh(finGeo, this.emissiveMat);
     finR.position.set(0.27, 0.48, -0.14);
     finR.rotation.x = -1.1;
     finR.rotation.z = -0.25;
     this.torso.add(finR);
-    this.rightRibbonAnchor = new THREE.Object3D();
+    this.rightRibbonAnchor = new Object3D();
     this.rightRibbonAnchor.position.set(0.29, 0.46, -0.25);
     this.torso.add(this.rightRibbonAnchor);
 
     // Head + Visor helmet
-    this.head = new THREE.Group();
+    this.head = new Group();
     this.head.position.set(0, 0.62, 0.02);
     this.torso.add(this.head);
 
-    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.3, 0.32), this.suitMat);
+    const skull = new Mesh(new BoxGeometry(0.28, 0.3, 0.32), this.suitMat);
     skull.position.y = 0.14;
     skull.castShadow = !ghost;
     this.head.add(skull);
 
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.11, 0.2), this.emissiveMat);
+    const visor = new Mesh(new BoxGeometry(0.29, 0.11, 0.2), this.emissiveMat);
     visor.position.set(0, 0.16, 0.09);
     this.head.add(visor);
 
-    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.34), this.darkMat);
+    const crest = new Mesh(new BoxGeometry(0.06, 0.14, 0.34), this.darkMat);
     crest.position.set(0, 0.29, -0.02);
     this.head.add(crest);
 
@@ -140,51 +151,51 @@ export class AvatarRig {
     this.leftLeg = this._createLimb(0.16, 0.45, 0.13, 0.47, false);
     this.leftLeg.pivot.position.set(-0.14, -0.02, 0);
     this.pelvis.add(this.leftLeg.pivot);
-    this.leftFootRibbonAnchor = new THREE.Object3D();
+    this.leftFootRibbonAnchor = new Object3D();
     this.leftFootRibbonAnchor.position.set(0, -0.43, -0.08);
     this.leftLeg.knee.add(this.leftFootRibbonAnchor);
 
     this.rightLeg = this._createLimb(0.16, 0.45, 0.13, 0.47, false);
     this.rightLeg.pivot.position.set(0.14, -0.02, 0);
     this.pelvis.add(this.rightLeg.pivot);
-    this.rightFootRibbonAnchor = new THREE.Object3D();
+    this.rightFootRibbonAnchor = new Object3D();
     this.rightFootRibbonAnchor.position.set(0, -0.43, -0.08);
     this.rightLeg.knee.add(this.rightFootRibbonAnchor);
 
     // Subtle ground-contact ring right under feet for razor-sharp edge legibility
     if (!ghost) {
-      const ringGeo = new THREE.RingGeometry(0.26, 0.36, 20);
+      const ringGeo = new RingGeometry(0.26, 0.36, 20);
       ringGeo.rotateX(-Math.PI / 2);
-      this.contactRingMat = new THREE.MeshBasicMaterial({
+      this.contactRingMat = new MeshBasicMaterial({
         color: TIER_COLORS.CRUISE,
         transparent: true,
         opacity: 0.65,
         depthWrite: false,
       });
-      this.contactRing = new THREE.Mesh(ringGeo, this.contactRingMat);
+      this.contactRing = new Mesh(ringGeo, this.contactRingMat);
       this.contactRing.position.y = 0.03;
       this.root.add(this.contactRing);
     }
 
-    this._tmpColor = new THREE.Color();
+    this._tmpColor = new Color();
   }
 
   _createLimb(upperW, upperL, lowerW, lowerL, isArm) {
-    const pivot = new THREE.Group();
-    const upper = new THREE.Mesh(
-      new THREE.BoxGeometry(upperW, upperL, upperW),
+    const pivot = new Group();
+    const upper = new Mesh(
+      new BoxGeometry(upperW, upperL, upperW),
       isArm ? this.darkMat : this.suitMat
     );
     upper.position.y = -upperL * 0.5;
     upper.castShadow = !this.isGhost;
     pivot.add(upper);
 
-    const knee = new THREE.Group();
+    const knee = new Group();
     knee.position.y = -upperL;
     pivot.add(knee);
 
-    const lower = new THREE.Mesh(
-      new THREE.BoxGeometry(lowerW, lowerL, lowerW),
+    const lower = new Mesh(
+      new BoxGeometry(lowerW, lowerL, lowerW),
       isArm ? this.suitMat : this.darkMat
     );
     lower.position.y = -lowerL * 0.5;
@@ -192,8 +203,8 @@ export class AvatarRig {
     knee.add(lower);
 
     // Glowing cuff / boot sole
-    const accent = new THREE.Mesh(
-      new THREE.BoxGeometry(lowerW * 1.15, 0.1, lowerW * (isArm ? 1.15 : 1.75)),
+    const accent = new Mesh(
+      new BoxGeometry(lowerW * 1.15, 0.1, lowerW * (isArm ? 1.15 : 1.75)),
       this.emissiveMat
     );
     accent.position.set(0, -lowerL + 0.05, isArm ? 0 : 0.04);

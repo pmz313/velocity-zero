@@ -1,4 +1,22 @@
-import * as THREE from 'three';
+import {
+  AdditiveBlending,
+  BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
+  CapsuleGeometry,
+  Color,
+  ConeGeometry,
+  DirectionalLight,
+  Fog,
+  Group,
+  HemisphereLight,
+  Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  PointLight,
+  SphereGeometry,
+  Vector3,
+} from 'three';
 import { TIER_COLORS } from '../world/AvatarRig.js';
 import { VELOCITY_TIERS } from '../sim/SpeedsterController.js';
 import {
@@ -21,13 +39,13 @@ const BOLT_SEGMENTS = 10;
 
 class PooledRibbon {
   constructor(scene, { phaseOffset = 0, freqScale = 1.0, widthScale = 1.0, opacityScale = 1.0 } = {}) {
-    this.points = Array.from({ length: RIBBON_SEGMENTS }, () => new THREE.Vector3());
+    this.points = Array.from({ length: RIBBON_SEGMENTS }, () => new Vector3());
     this.positions = new Float32Array(RIBBON_SEGMENTS * 2 * 3);
     this.widthScale = widthScale;
     this.opacityScale = opacityScale;
-    this._tan = new THREE.Vector3();
-    this._view = new THREE.Vector3();
-    this._side = new THREE.Vector3(0, 1, 0);
+    this._tan = new Vector3();
+    this._view = new Vector3();
+    this._side = new Vector3(0, 1, 0);
 
     const uvs = new Float32Array(RIBBON_SEGMENTS * 2 * 2);
     for (let i = 0; i < RIBBON_SEGMENTS; i++) {
@@ -38,9 +56,9 @@ class PooledRibbon {
       uvs[i * 4 + 3] = 1;
     }
 
-    this.geometry = new THREE.BufferGeometry();
-    this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
-    this.geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    this.geometry = new BufferGeometry();
+    this.geometry.setAttribute('position', new BufferAttribute(this.positions, 3));
+    this.geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
 
     const indices = [];
     for (let i = 0; i < RIBBON_SEGMENTS - 1; i++) {
@@ -53,7 +71,7 @@ class PooledRibbon {
     this.geometry.setIndex(indices);
 
     this.material = createElectricTrailMaterial({ phaseOffset, freqScale });
-    this.mesh = new THREE.Mesh(this.geometry, this.material);
+    this.mesh = new Mesh(this.geometry, this.material);
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
     this._initialized = false;
@@ -163,13 +181,13 @@ class PooledLightningBolt {
       indices.push(a, b, c, b, d, c);
     }
 
-    this.geometry = new THREE.BufferGeometry();
-    this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
-    this.geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    this.geometry = new BufferGeometry();
+    this.geometry.setAttribute('position', new BufferAttribute(this.positions, 3));
+    this.geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
     this.geometry.setIndex(indices);
 
     this.material = createLightningBoltMaterial();
-    this.mesh = new THREE.Mesh(this.geometry, this.material);
+    this.mesh = new Mesh(this.geometry, this.material);
     this.mesh.visible = false;
     this.mesh.frustumCulled = false;
     group.add(this.mesh);
@@ -177,14 +195,14 @@ class PooledLightningBolt {
     this.active = false;
     this.life = 0;
     this.maxLife = 0.13;
-    this.start = new THREE.Vector3();
-    this.end = new THREE.Vector3();
+    this.start = new Vector3();
+    this.end = new Vector3();
     this.jitter = 0.45;
     this.halfWidth = 0.14;
-    this._spine = Array.from({ length: BOLT_SEGMENTS }, () => new THREE.Vector3());
-    this._tmpDir = new THREE.Vector3();
-    this._tmpToCam = new THREE.Vector3();
-    this._tmpSide = new THREE.Vector3();
+    this._spine = Array.from({ length: BOLT_SEGMENTS }, () => new Vector3());
+    this._tmpDir = new Vector3();
+    this._tmpToCam = new Vector3();
+    this._tmpSide = new Vector3();
   }
 
   spawn(startVec, endVec, colorHex, duration = 0.13, jitter = 0.48, halfWidth = 0.15, camPos = null) {
@@ -274,14 +292,14 @@ export class VfxPool {
     this._lastBlurPx = -1;
     this._elapsedSec = 0;
 
-    this.vfxGroup = new THREE.Group();
+    this.vfxGroup = new Group();
     this.scene.add(this.vfxGroup);
 
     // 1. Balanced Multi-Light Rig & Custom GLSL Atmospheric Sky Dome
-    this.hemiLight = new THREE.HemisphereLight(0x9fd4f5, 0xd6c396, 0.68);
+    this.hemiLight = new HemisphereLight(0x9fd4f5, 0xd6c396, 0.68);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff5e0, 1.52);
+    this.sunLight = new DirectionalLight(0xfff5e0, 1.52);
     this.sunLight.position.set(60, 108, -75);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.width = 2048;
@@ -299,17 +317,17 @@ export class VfxPool {
     this.scene.add(this.sunLight.target);
 
     // Subtle cool rim light (reduced intensity for balanced contrast)
-    this.rimLight = new THREE.DirectionalLight(0x38bdf8, 0.34);
+    this.rimLight = new DirectionalLight(0x38bdf8, 0.34);
     this.rimLight.position.set(-70, 55, 85);
     this.scene.add(this.rimLight);
 
     // Subtle dynamic Speedster Aura Light (toned down to avoid blown-out ground highlights)
-    this.runnerLight = new THREE.PointLight(TIER_COLORS.CRUISE, 0.55, 18, 1.8);
+    this.runnerLight = new PointLight(TIER_COLORS.CRUISE, 0.55, 18, 1.8);
     this.scene.add(this.runnerLight);
 
-    this._skyGeo = new THREE.SphereGeometry(960, 28, 18);
+    this._skyGeo = new SphereGeometry(960, 28, 18);
     this._skyMat = createSkyDomeMaterial();
-    this._skyMesh = new THREE.Mesh(this._skyGeo, this._skyMat);
+    this._skyMesh = new Mesh(this._skyGeo, this._skyMat);
     this.scene.add(this._skyMesh);
 
     // 2. Quad GLSL flowing electric trails (twin shoulder streams + twin sleek boot/heel streams)
@@ -317,38 +335,38 @@ export class VfxPool {
     this.ribbonR = new PooledRibbon(this.scene, { phaseOffset: 2.35, freqScale: 1.08, widthScale: 1.05, opacityScale: 1.0 });
     this.ribbonFootL = new PooledRibbon(this.scene, { phaseOffset: 1.15, freqScale: 1.32, widthScale: 0.62, opacityScale: 0.85 });
     this.ribbonFootR = new PooledRibbon(this.scene, { phaseOffset: 3.9, freqScale: 1.38, widthScale: 0.62, opacityScale: 0.85 });
-    this._anchorL = new THREE.Vector3();
-    this._anchorR = new THREE.Vector3();
-    this._anchorFootL = new THREE.Vector3();
-    this._anchorFootR = new THREE.Vector3();
+    this._anchorL = new Vector3();
+    this._anchorR = new Vector3();
+    this._anchorFootL = new Vector3();
+    this._anchorFootR = new Vector3();
 
     // 3. Pooled Volumetric 3D glowing speedster lightning ribbons!
     this.lightningBolts = Array.from({ length: MAX_LIGHTNING_BOLTS }, () => new PooledLightningBolt(this.vfxGroup));
     this._boltCursor = 0;
     this._boltSpawnTimer = 0;
-    this._tmpStart = new THREE.Vector3();
-    this._tmpEnd = new THREE.Vector3();
+    this._tmpStart = new Vector3();
+    this._tmpEnd = new Vector3();
 
     // 4. Custom GLSL Swirling Supersonic / Hyper Mach Vapor Cone
-    this._sonicConeGeo = new THREE.ConeGeometry(1.65, 3.4, 22, 1, true);
+    this._sonicConeGeo = new ConeGeometry(1.65, 3.4, 22, 1, true);
     this._sonicConeGeo.rotateX(Math.PI / 2);
     this._sonicConeMat = createMachConeMaterial();
-    this._sonicCone = new THREE.Mesh(this._sonicConeGeo, this._sonicConeMat);
+    this._sonicCone = new Mesh(this._sonicConeGeo, this._sonicConeMat);
     this._sonicCone.visible = false;
     this.vfxGroup.add(this._sonicCone);
 
     // 5. Overdrive / Supersonic afterimage ghost pool
-    this._afterimageGeo = new THREE.CapsuleGeometry(0.32, 1.05, 4, 8);
+    this._afterimageGeo = new CapsuleGeometry(0.32, 1.05, 4, 8);
     this.afterimages = [];
     for (let i = 0; i < MAX_AFTERIMAGES; i++) {
-      const mat = new THREE.MeshBasicMaterial({
+      const mat = new MeshBasicMaterial({
         color: TIER_COLORS.OVERDRIVE,
         transparent: true,
         opacity: 0,
         depthWrite: false,
-        blending: THREE.AdditiveBlending,
+        blending: AdditiveBlending,
       });
-      const mesh = new THREE.Mesh(this._afterimageGeo, mat);
+      const mesh = new Mesh(this._afterimageGeo, mat);
       mesh.visible = false;
       this.vfxGroup.add(mesh);
       this.afterimages.push({ mesh, mat, life: 0, maxLife: 0.3 });
@@ -357,12 +375,12 @@ export class VfxPool {
     this._afterimageTimer = 0;
 
     // 6. Pooled GLSL feathered shockwave & water-ripple rings
-    this._ringGeo = new THREE.PlaneGeometry(2.0, 2.0);
+    this._ringGeo = new PlaneGeometry(2.0, 2.0);
     this._ringGeo.rotateX(-Math.PI / 2);
     this.shockwaves = [];
     for (let i = 0; i < MAX_SHOCKWAVES; i++) {
       const mat = createShockwaveMaterial();
-      const mesh = new THREE.Mesh(this._ringGeo, mat);
+      const mesh = new Mesh(this._ringGeo, mat);
       mesh.visible = false;
       this.vfxGroup.add(mesh);
       this.shockwaves.push({ mesh, mat, active: false, life: 0, maxLife: 0.45, maxScale: 6 });
@@ -370,23 +388,23 @@ export class VfxPool {
     this._ringCursor = 0;
 
     // 7. Pooled velocity-aligned kinetic sparks & hydro-spray needles
-    this._sparkGeo = new THREE.BoxGeometry(0.09, 0.09, 0.68);
+    this._sparkGeo = new BoxGeometry(0.09, 0.09, 0.68);
     this.sparks = [];
     for (let i = 0; i < MAX_SPARKS; i++) {
-      const mat = new THREE.MeshBasicMaterial({
+      const mat = new MeshBasicMaterial({
         color: TIER_COLORS.CRUISE,
         transparent: true,
         opacity: 0,
         depthWrite: false,
-        blending: THREE.AdditiveBlending,
+        blending: AdditiveBlending,
       });
-      const mesh = new THREE.Mesh(this._sparkGeo, mat);
+      const mesh = new Mesh(this._sparkGeo, mat);
       mesh.visible = false;
       this.vfxGroup.add(mesh);
       this.sparks.push({ mesh, mat, active: false, life: 0, maxLife: 0.35, vx: 0, vy: 0, vz: 0 });
     }
     this._sparkCursor = 0;
-    this._sparkLookTarget = new THREE.Vector3();
+    this._sparkLookTarget = new Vector3();
     this._slideSparkTimer = 0;
     this._waterWakeTimer = 0;
     this._screenFlash = 0;
@@ -399,8 +417,8 @@ export class VfxPool {
   applyWeather(presetId) {
     const p = WEATHER_PRESETS[presetId] || WEATHER_PRESETS['golden-noon'];
     this.currentWeather = presetId in WEATHER_PRESETS ? presetId : 'golden-noon';
-    this.scene.background = new THREE.Color(p.skyHorizon);
-    this.scene.fog = new THREE.Fog(p.fog, p.fogNear, p.fogFar);
+    this.scene.background = new Color(p.skyHorizon);
+    this.scene.fog = new Fog(p.fog, p.fogNear, p.fogFar);
 
     this._skyMat.uniforms.uSkyTop.value.setHex(p.skyTop);
     this._skyMat.uniforms.uSkyMid.value.setHex(p.skyMid);

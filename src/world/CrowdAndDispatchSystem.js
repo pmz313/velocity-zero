@@ -1,4 +1,17 @@
-import * as THREE from 'three';
+import {
+  BoxGeometry,
+  Color,
+  CylinderGeometry,
+  DoubleSide,
+  Group,
+  InstancedMesh,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  OctahedronGeometry,
+  RingGeometry,
+} from 'three';
 
 const MAX_PEDS = 64;
 
@@ -37,7 +50,7 @@ export class CrowdAndDispatchSystem {
     this.config = simConfig;
     this.destruction = destruction;
 
-    this.dispatchGroup = new THREE.Group();
+    this.dispatchGroup = new Group();
     this.scene.add(this.dispatchGroup);
 
     this.pedestrians = [];
@@ -56,43 +69,43 @@ export class CrowdAndDispatchSystem {
     };
 
     // Instanced pedestrian meshes (slashes up to 64 individual draw calls down to 2!)
-    this._pedBodyGeo = new THREE.BoxGeometry(0.46, 0.92, 0.28);
-    this._pedHeadGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
-    this._pedBodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, flatShading: true });
-    this._pedHeadMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.6, flatShading: true });
+    this._pedBodyGeo = new BoxGeometry(0.46, 0.92, 0.28);
+    this._pedHeadGeo = new BoxGeometry(0.28, 0.28, 0.28);
+    this._pedBodyMat = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, flatShading: true });
+    this._pedHeadMat = new MeshStandardMaterial({ color: 0xfde68a, roughness: 0.6, flatShading: true });
 
-    this._bodyInst = new THREE.InstancedMesh(this._pedBodyGeo, this._pedBodyMat, MAX_PEDS);
+    this._bodyInst = new InstancedMesh(this._pedBodyGeo, this._pedBodyMat, MAX_PEDS);
     this._bodyInst.count = 0;
     this._bodyInst.castShadow = true;
     this._bodyInst.frustumCulled = false;
 
-    this._headInst = new THREE.InstancedMesh(this._pedHeadGeo, this._pedHeadMat, MAX_PEDS);
+    this._headInst = new InstancedMesh(this._pedHeadGeo, this._pedHeadMat, MAX_PEDS);
     this._headInst.count = 0;
     this._headInst.frustumCulled = false;
 
     this.scene.add(this._bodyInst);
     this.scene.add(this._headInst);
 
-    this._dummy = new THREE.Object3D();
-    this._tmpColor = new THREE.Color();
+    this._dummy = new Object3D();
+    this._tmpColor = new Color();
 
     // Shared dispatch geometries & materials
-    this._beaconBeamGeo = new THREE.CylinderGeometry(0.18, 0.72, 26, 8, 1, true);
-    this._beaconRingGeo = new THREE.RingGeometry(1.1, 1.5, 20);
+    this._beaconBeamGeo = new CylinderGeometry(0.18, 0.72, 26, 8, 1, true);
+    this._beaconRingGeo = new RingGeometry(1.1, 1.5, 20);
     this._beaconRingGeo.rotateX(-Math.PI / 2);
-    this._targetGeo = new THREE.OctahedronGeometry(0.85, 0);
+    this._targetGeo = new OctahedronGeometry(0.85, 0);
 
     this._dispatchMats = {};
     for (const [type, meta] of Object.entries(DISPATCH_META)) {
       this._dispatchMats[type] = {
-        beam: new THREE.MeshBasicMaterial({
+        beam: new MeshBasicMaterial({
           color: meta.color,
           transparent: true,
           opacity: 0.26,
-          side: THREE.DoubleSide,
+          side: DoubleSide,
           depthWrite: false,
         }),
-        solid: new THREE.MeshStandardMaterial({
+        solid: new MeshStandardMaterial({
           color: meta.color,
           emissive: meta.color,
           emissiveIntensity: 0.9,
@@ -278,18 +291,18 @@ export class CrowdAndDispatchSystem {
     const meta = DISPATCH_META[type];
     const mats = this._dispatchMats[type];
 
-    const group = new THREE.Group();
+    const group = new Group();
     group.position.set(def.x, def.y, def.z);
 
-    const beam = new THREE.Mesh(this._beaconBeamGeo, mats.beam);
+    const beam = new Mesh(this._beaconBeamGeo, mats.beam);
     beam.position.y = 13;
     group.add(beam);
 
-    const ring = new THREE.Mesh(this._beaconRingGeo, mats.solid);
+    const ring = new Mesh(this._beaconRingGeo, mats.solid);
     ring.position.y = 0.08;
     group.add(ring);
 
-    const marker = new THREE.Mesh(this._targetGeo, mats.solid);
+    const marker = new Mesh(this._targetGeo, mats.solid);
     marker.position.y = 1.65;
     group.add(marker);
 

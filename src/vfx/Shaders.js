@@ -1,4 +1,11 @@
-import * as THREE from 'three';
+import {
+  AdditiveBlending,
+  BackSide,
+  Color,
+  DoubleSide,
+  ShaderMaterial,
+  Vector3,
+} from 'three';
 import { TIER_COLORS } from '../world/AvatarRig.js';
 
 export const WEATHER_PRESETS = {
@@ -65,17 +72,17 @@ export const WEATHER_PRESETS = {
 };
 
 export function createSkyDomeMaterial() {
-  return new THREE.ShaderMaterial({
-    side: THREE.BackSide,
+  return new ShaderMaterial({
+    side: BackSide,
     depthWrite: false,
     fog: false,
     uniforms: {
       uTime: { value: 0 },
-      uSkyTop: { value: new THREE.Color(0x1678d8) },
-      uSkyMid: { value: new THREE.Color(0x67b8f0) },
-      uSkyHorizon: { value: new THREE.Color(0xf7e7c4) },
-      uSunColor: { value: new THREE.Color(0xfff5e0) },
-      uSunDir: { value: new THREE.Vector3(0.45, 0.56, -0.69).normalize() },
+      uSkyTop: { value: new Color(0x1678d8) },
+      uSkyMid: { value: new Color(0x67b8f0) },
+      uSkyHorizon: { value: new Color(0xf7e7c4) },
+      uSunColor: { value: new Color(0xfff5e0) },
+      uSunDir: { value: new Vector3(0.45, 0.56, -0.69).normalize() },
     },
     vertexShader: `
       varying vec3 vDir;
@@ -151,13 +158,13 @@ export function createSkyDomeMaterial() {
  * crisp white-hot core, vivid tier-colored plasma aura, and smooth head/tail taper.
  */
 export function createElectricTrailMaterial({ phaseOffset = 0, freqScale = 1.0 } = {}) {
-  return new THREE.ShaderMaterial({
+  return new ShaderMaterial({
     transparent: true,
-    side: THREE.DoubleSide,
+    side: DoubleSide,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: AdditiveBlending,
     uniforms: {
-      uColor: { value: new THREE.Color(TIER_COLORS.CRUISE) },
+      uColor: { value: new Color(TIER_COLORS.CRUISE) },
       uOpacity: { value: 0.0 },
       uTime: { value: 0.0 },
       uSpeedNorm: { value: 0.0 },
@@ -216,13 +223,13 @@ export function createElectricTrailMaterial({ phaseOffset = 0, freqScale = 1.0 }
 }
 
 export function createLightningBoltMaterial() {
-  return new THREE.ShaderMaterial({
+  return new ShaderMaterial({
     transparent: true,
-    side: THREE.DoubleSide,
+    side: DoubleSide,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: AdditiveBlending,
     uniforms: {
-      uColor: { value: new THREE.Color(TIER_COLORS.CRUISE) },
+      uColor: { value: new Color(TIER_COLORS.CRUISE) },
       uOpacity: { value: 0.0 },
     },
     vertexShader: `
@@ -250,13 +257,13 @@ export function createLightningBoltMaterial() {
 }
 
 export function createShockwaveMaterial() {
-  return new THREE.ShaderMaterial({
+  return new ShaderMaterial({
     transparent: true,
-    side: THREE.DoubleSide,
+    side: DoubleSide,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: AdditiveBlending,
     uniforms: {
-      uColor: { value: new THREE.Color(TIER_COLORS.CRUISE) },
+      uColor: { value: new Color(TIER_COLORS.CRUISE) },
       uOpacity: { value: 0.0 },
     },
     vertexShader: `
@@ -283,13 +290,13 @@ export function createShockwaveMaterial() {
 }
 
 export function createMachConeMaterial() {
-  return new THREE.ShaderMaterial({
+  return new ShaderMaterial({
     transparent: true,
-    side: THREE.DoubleSide,
+    side: DoubleSide,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: AdditiveBlending,
     uniforms: {
-      uColor: { value: new THREE.Color(0xff2e97) },
+      uColor: { value: new Color(0xff2e97) },
       uOpacity: { value: 0.0 },
       uTime: { value: 0.0 },
     },

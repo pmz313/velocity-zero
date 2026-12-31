@@ -697,11 +697,80 @@ let totalPropsTested = 0;
       assert.equal(standings[0].rank, 1, 'Sorted standings must start at rank 1');
     }
 
+    // H. RENDERING OPTIMIZATION PASS: Quantized Trim-Sheet Chunks, Baked Vertex AO, LOD0/1/2 Impostors & Culling!
+    {
+      const sampleChunk = rigE.world.loadedChunks.values().next().value;
+      assert.ok(sampleChunk?.macroMesh, 'Chunks MUST build quantized merged Trim-Sheet macroMesh');
+      const posAttr = sampleChunk.macroMesh.geometry.getAttribute('position');
+      const normAttr = sampleChunk.macroMesh.geometry.getAttribute('normal');
+      const colAttr = sampleChunk.macroMesh.geometry.getAttribute('color');
+      const tileAttr = sampleChunk.macroMesh.geometry.getAttribute('aTile');
+      assert.ok(posAttr.array instanceof Int16Array, 'Chunk positions MUST be Int16 quantized');
+      assert.ok(normAttr.array instanceof Int8Array, 'Chunk normals MUST be Int8 quantized');
+      assert.ok(colAttr.array instanceof Uint8Array, 'Chunk baked AO vertex colors MUST be Uint8 quantized');
+      assert.ok(tileAttr.array instanceof Uint8Array, 'Trim-sheet tile indices MUST be Uint8 quantized');
+
+      const vramSavedPct = Math.round(
+        (1 - rigE.world.activeQuantizedBytes / Math.max(1, rigE.world.activeUnquantizedBytes)) * 100
+      );
+      assert.ok(vramSavedPct >= 40, `Quantized chunk buffers MUST save >= 40% VRAM (got -${vramSavedPct}%)`);
+      assert.ok(
+        rigE.world.skylineImpostors.activeCount >= 80,
+        `LOD 2 Skyline Billboard Impostors must populate horizon towers (got ${rigE.world.skylineImpostors.activeCount})`
+      );
+
+      // Frustum Culling + LOD0/LOD1 toggling
+      const testCam = new THREE.PerspectiveCamera(68, 16 / 9, 0.15, 1300);
+      testCam.position.set(0, 12, 10);
+      testCam.lookAt(0, 12, -120);
+      testCam.updateMatrixWorld();
+      const vis = rigE.world.updateVisibility(testCam);
+      assert.ok(
+        vis.frustumCulled >= 8 && vis.visibleChunks < vis.totalChunks,
+        `Frustum culling must hide behind-camera chunks (culled=${vis.frustumCulled}/${vis.totalChunks})`
+      );
+      assert.ok(
+        vis.lod0Chunks > 0 && vis.lod1Chunks > 0,
+        `3-tier LOD must separate near LOD0 (${vis.lod0Chunks}) and mid LOD1 (${vis.lod1Chunks}) chunks`
+      );
+
+      // Verify 2.5D Skyscraper Occlusion Culling hides a far chunk fully shadowed behind a tall closer tower
+      const syntheticChunks = new Map();
+      const makeFakeChunk = (key, cx, cz, maxY, towers = []) => ({
+        key,
+        centerX: cx,
+        centerZ: cz,
+        bounds: new THREE.Box3(new THREE.Vector3(cx - 20, -4, cz - 20), new THREE.Vector3(cx + 20, maxY, cz + 20)),
+        occluderTowers: towers,
+        macroMesh: { castShadow: true },
+        detailMesh: { visible: true },
+        group: { visible: true },
+      });
+      syntheticChunks.set(
+        'near',
+        makeFakeChunk('near', 0, -40, 95, [{ minX: -35, maxX: 35, minZ: -52, maxZ: -28, maxY: 95 }])
+      );
+      syntheticChunks.set('hidden_behind', makeFakeChunk('hidden_behind', 0, -180, 35, []));
+      testCam.position.set(0, 8, 0);
+      testCam.lookAt(0, 8, -100);
+      testCam.updateMatrixWorld();
+      const occRes = rigE.world.culler.update(testCam, syntheticChunks);
+      assert.equal(
+        occRes.occlusionCulled,
+        1,
+        '2.5D Skyscraper Occlusion Culling MUST cull a far chunk completely behind a closer skyscraper'
+      );
+      assert.equal(syntheticChunks.get('hidden_behind').group.visible, false, 'Occluded chunk must be hidden');
+    }
+
     disposeRig(rigE);
   }
 
+  const vramSavings = Math.round(
+    (1 - world.activeQuantizedBytes / Math.max(1, world.activeUnquantizedBytes)) * 100
+  );
   console.log(
-    `AUDIT PASSED [v5.5 GRAND PRIX]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Stop->Sink->Nearby Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Ground Turns & Ballistic Momentum-Locked Jumps (heading=${headingAfterTurn.toFixed(2)} rad), 78m Suspension Pylon Climb (${pylonPeakY.toFixed(1)}m), Parkour Pack (0ms Coyote, Pre-Land Buffer, Vault, Mantle, Cable Grind, Wall-Slide), Speedster Pack (Focus, Phase Dash, Flow Score) & Phase 2 Racing (Anti-Skip Gates, 3 AI Rivals, Slipstream Drafting & Slingshot) verified, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
+    `AUDIT PASSED [v5.6 RENDERING OPTIMIZED]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Ground Turns & Ballistic Jumps, 78m Pylon Climb (${pylonPeakY.toFixed(1)}m), Parkour + Speedster + Phase 2 Racing verified, Quantized Trim-Sheet Chunks (-${vramSavings}% VRAM, Int16/Int8/Uint8 + Baked AO), ${world.skylineImpostors.activeCount} LOD2 Skyline Impostors (1 draw), Frustum + 2.5D Occlusion Culling verified, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
   );
 
   disposeRig(rig);

@@ -1,4 +1,23 @@
-import * as THREE from 'three';
+import {
+  AdditiveBlending,
+  Box3,
+  BoxGeometry,
+  CatmullRomCurve3,
+  CylinderGeometry,
+  DoubleSide,
+  ExtrudeGeometry,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  PlaneGeometry,
+  RingGeometry,
+  Shape,
+  TorusGeometry,
+  TubeGeometry,
+  Vector3,
+} from 'three';
 import {
   DEFAULT_CITY_SEED,
   BLOCKS_PER_CHUNK,
@@ -19,7 +38,9 @@ import {
   generateRandomSeedString,
   sampleDistrictNoise,
 } from './CitySeedMath.js';
-import { createLakeWaterMaterial, createVoxelPalette, VoxelBatcher } from './CityPalette.js';
+import { createLakeWaterMaterial, createVoxelPalette, createTrimSheetMaterial, VoxelBatcher } from './CityPalette.js';
+import { SkylineImpostors } from './SkylineImpostors.js';
+import { VisibilityCuller } from './VisibilityCuller.js';
 
 export {
   DEFAULT_CITY_SEED,
@@ -33,11 +54,12 @@ export {
 
 /**
  * ============================================================================
- * VELOCITY // ZERO — INFINITE SEEDED VOXEL METROPOLIS ENGINE (v5.0)
+ * VELOCITY // ZERO — INFINITE SEEDED VOXEL METROPOLIS ENGINE (v5.5)
  * ============================================================================
  * Minecraft-style deterministic infinite chunk streaming + Grand Solar Lake &
- * Monumental Suspension Bridge landmark with grindable parabolic cables,
- * skybridges, and local-first procedural PBR textures shared across chunks.
+ * Monumental Suspension Bridge landmark, unified 8x4 PBR Trim Sheet,
+ * quantized merged chunks with baked per-vertex AO, 3-tier LOD + distant
+ * skyline billboard impostors, and frustum + 2.5D skyscraper occlusion culling.
  */
 
 /**
@@ -52,10 +74,10 @@ export class VoxelCityWorld {
     this.destruction = destruction;
     this.crowds = crowds;
 
-    this.worldGroup = new THREE.Group();
-    this.lakeGroup = new THREE.Group();
-    this.circuitGroup = new THREE.Group();
-    this.dynamicGroup = new THREE.Group();
+    this.worldGroup = new Group();
+    this.lakeGroup = new Group();
+    this.circuitGroup = new Group();
+    this.dynamicGroup = new Group();
     this.scene.add(this.worldGroup);
     this.scene.add(this.lakeGroup);
     this.scene.add(this.circuitGroup);
@@ -63,13 +85,16 @@ export class VoxelCityWorld {
 
     // Shared GPU geometries & materials across ALL infinite chunks (zero leak!)
     this.palette = createVoxelPalette();
+    this.trimMaterial = createTrimSheetMaterial();
     this.waterMaterial = createLakeWaterMaterial();
-    this._unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
-    this._ringGeo = new THREE.TorusGeometry(2.8, 0.24, 8, 22);
-    this._jumpPadGeo = new THREE.CylinderGeometry(1.85, 2.15, 0.34, 14);
-    this._jumpHaloGeo = new THREE.RingGeometry(2.15, 2.5, 20);
+    this.skylineImpostors = new SkylineImpostors({ scene: this.scene });
+    this.culler = new VisibilityCuller();
+    this._unitBoxGeo = new BoxGeometry(1, 1, 1);
+    this._ringGeo = new TorusGeometry(2.8, 0.24, 8, 22);
+    this._jumpPadGeo = new CylinderGeometry(1.85, 2.15, 0.34, 14);
+    this._jumpHaloGeo = new RingGeometry(2.15, 2.5, 20);
     this._jumpHaloGeo.rotateX(-Math.PI / 2);
-    this._dummy = new THREE.Object3D();
+    this._dummy = new Object3D();
 
     this.seedString = DEFAULT_CITY_SEED;
     this.seedInt = hashSeedString(DEFAULT_CITY_SEED);
@@ -88,6 +113,8 @@ export class VoxelCityWorld {
     this.totalChunksGenerated = 0;
     this.totalChunksUnloaded = 0;
     this.activeVoxelCount = 0;
+    this.activeQuantizedBytes = 0;
+    this.activeUnquantizedBytes = 0;
     this.chunksChangedThisFrame = false;
 
     this.spawn = { x: 0, y: 0.6, z: 10, yaw: Math.PI };
@@ -124,6 +151,9 @@ export class VoxelCityWorld {
     this.totalChunksGenerated = 0;
     this.totalChunksUnloaded = 0;
     this.activeVoxelCount = 0;
+    this.activeQuantizedBytes = 0;
+    this.activeUnquantizedBytes = 0;
+    this.skylineImpostors.setSeed(this.seedInt);
 
     this._buildGrandLakeAndBridge();
     this._buildRankedCircuitLandmarks();
@@ -149,7 +179,8 @@ export class VoxelCityWorld {
 
   /**
    * Frame-budgeted Minecraft-style chunk streaming around player position (wx, wz).
-   * Loads up to `maxLoads` new chunks per frame and unloads chunks beyond UNLOAD_RADIUS.
+   * Loads up to `maxLoads` new chunks per frame, unloads chunks beyond UNLOAD_RADIUS,
+   * and refreshes the outer LOD 2 Skyline Billboard Impostor ring on chunk crossings.
    */
   updateStreaming(wx, wz, maxLoads = 2) {
     this.chunksChangedThisFrame = false;
@@ -185,6 +216,9 @@ export class VoxelCityWorld {
       }
     }
 
+    // 3. Refresh LOD 2 distant horizon skyline impostors when entering a new chunk
+    this.skylineImpostors.updateForChunk(pcx, pcz);
+
     this._lastCenterChunkX = pcx;
     this._lastCenterChunkZ = pcz;
     return this.chunksChangedThisFrame;
@@ -210,7 +244,7 @@ export class VoxelCityWorld {
     const key = this._chunkKey(cx, cz);
     if (this.loadedChunks.has(key)) return;
 
-    const chunkGroup = new THREE.Group();
+    const chunkGroup = new Group();
     const batcher = new VoxelBatcher();
     const disposables = [];
     const chunkRings = [];
@@ -249,18 +283,18 @@ export class VoxelCityWorld {
     };
 
     const addRampToChunk = (r, name) => {
-      const shape = new THREE.Shape();
+      const shape = new Shape();
       shape.moveTo(0, 0);
       shape.lineTo(r.d, 0);
       shape.lineTo(r.d, r.rise);
       shape.closePath();
 
-      const geo = new THREE.ExtrudeGeometry(shape, { depth: r.w, bevelEnabled: false });
+      const geo = new ExtrudeGeometry(shape, { depth: r.w, bevelEnabled: false });
       geo.translate(-r.d * 0.5, 0, -r.w * 0.5);
       geo.rotateY(Math.PI / 2);
       disposables.push(geo);
 
-      const mesh = new THREE.Mesh(geo, this.palette.ramp);
+      const mesh = new Mesh(geo, this.palette.ramp);
       mesh.position.set(r.x, r.y, r.z);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -309,11 +343,11 @@ export class VoxelCityWorld {
     };
 
     const addJumpPadToChunk = (jp) => {
-      const pad = new THREE.Mesh(this._jumpPadGeo, this.palette.trimMagenta);
+      const pad = new Mesh(this._jumpPadGeo, this.palette.trimMagenta);
       pad.position.set(jp.x, jp.y + 0.17, jp.z);
       chunkGroup.add(pad);
 
-      const halo = new THREE.Mesh(this._jumpHaloGeo, this.palette.trimCyan);
+      const halo = new Mesh(this._jumpHaloGeo, this.palette.trimCyan);
       halo.position.set(jp.x, jp.y + 0.05, jp.z);
       chunkGroup.add(halo);
 
@@ -331,7 +365,7 @@ export class VoxelCityWorld {
     };
 
     const addSpeedRingToChunk = (ring) => {
-      const mesh = new THREE.Mesh(this._ringGeo, this.palette.trimGold);
+      const mesh = new Mesh(this._ringGeo, this.palette.trimGold);
       mesh.position.set(ring.x, ring.y, ring.z);
       chunkGroup.add(mesh);
       const entry = { mesh, chunkKey: key, dynamic: false };
@@ -862,9 +896,27 @@ export class VoxelCityWorld {
       }
     }
 
-    // Flush instanced voxels for this chunk
-    const flushed = batcher.flush(chunkGroup, this._unitBoxGeo, this.palette, this._dummy);
+    // Flush quantized merged Trim-Sheet geometry (1 Macro + 1 Detail draw call per chunk!)
+    const centerX = (minWorldX + maxWorldX) * 0.5;
+    const centerZ = (minWorldZ + maxWorldZ) * 0.5;
+    const flushed = batcher.flushQuantized(chunkGroup, this.trimMaterial, centerX, 0, centerZ);
+    for (const g of flushed.disposables) disposables.push(g);
     this.worldGroup.add(chunkGroup);
+
+    // Compute exact chunk AABB + tall skyscraper occluder footprints for Frustum & 2.5D Occlusion Culling
+    let chunkMaxY = 12;
+    const occluderTowers = [];
+    for (let i = 0; i < flushed.auditBoxes.length; i++) {
+      const b = flushed.auditBoxes[i];
+      if (b.maxY > chunkMaxY) chunkMaxY = b.maxY;
+      if (b.maxY >= 32 && b.maxX - b.minX >= 14 && b.maxZ - b.minZ >= 14) {
+        occluderTowers.push({ minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, maxY: b.maxY });
+      }
+    }
+    const bounds = new Box3(
+      new Vector3(minWorldX - 4, -6, minWorldZ - 4),
+      new Vector3(maxWorldX + 4, chunkMaxY + 6, maxWorldZ + 4)
+    );
 
     if (this.destruction && props.length > 0) {
       this.destruction.addChunkProps(key, props);
@@ -880,6 +932,14 @@ export class VoxelCityWorld {
       key,
       cx,
       cz,
+      centerX,
+      centerZ,
+      bounds,
+      occluderTowers,
+      macroMesh: flushed.macroMesh,
+      detailMesh: flushed.detailMesh,
+      quantizedBytes: flushed.quantizedBytes,
+      unquantizedBytes: flushed.unquantizedBytes,
       group: chunkGroup,
       disposables,
       rings: chunkRings,
@@ -887,13 +947,15 @@ export class VoxelCityWorld {
       auditBoxes: flushed.auditBoxes,
     });
     this.activeVoxelCount += flushed.totalBlocks;
+    this.activeQuantizedBytes += flushed.quantizedBytes;
+    this.activeUnquantizedBytes += flushed.unquantizedBytes;
     this.totalChunksGenerated++;
   }
 
   _unloadChunk(key, chunk) {
     this.worldGroup.remove(chunk.group);
     for (const g of chunk.disposables) g.dispose();
-    // Dispose InstancedMesh internal attribute buffers safely (shared unitBoxGeo stays alive!)
+    // Dispose any InstancedMesh internal attribute buffers safely
     chunk.group.traverse((obj) => {
       if (obj.isInstancedMesh) {
         obj.dispose();
@@ -907,6 +969,8 @@ export class VoxelCityWorld {
     if (this.crowds) this.crowds.removeChunkEntities(key);
 
     this.activeVoxelCount = Math.max(0, this.activeVoxelCount - chunk.voxelCount);
+    this.activeQuantizedBytes = Math.max(0, this.activeQuantizedBytes - (chunk.quantizedBytes || 0));
+    this.activeUnquantizedBytes = Math.max(0, this.activeUnquantizedBytes - (chunk.unquantizedBytes || 0));
     this.loadedChunks.delete(key);
     this.totalChunksUnloaded++;
   }
@@ -923,38 +987,38 @@ export class VoxelCityWorld {
 
     // 4 Checkpoints along the Central North/South Grand Boulevards
     this.checkpoints.forEach((cp, idx) => {
-      const arch = new THREE.Group();
+      const arch = new Group();
       arch.position.set(cp.x, cp.y, cp.z);
       const pw = 0.55;
       const ph = 5.4;
-      const pillarGeo = trackGeo(new THREE.BoxGeometry(pw, ph, pw));
-      const pL = new THREE.Mesh(pillarGeo, this.palette.concreteSlate);
+      const pillarGeo = trackGeo(new BoxGeometry(pw, ph, pw));
+      const pL = new Mesh(pillarGeo, this.palette.concreteSlate);
       pL.position.set(-4.6, ph * 0.5, 0);
-      const pR = new THREE.Mesh(pillarGeo, this.palette.concreteSlate);
+      const pR = new Mesh(pillarGeo, this.palette.concreteSlate);
       pR.position.set(4.6, ph * 0.5, 0);
-      const barGeo = trackGeo(new THREE.BoxGeometry(9.8, 0.52, 0.55));
+      const barGeo = trackGeo(new BoxGeometry(9.8, 0.52, 0.55));
       const barMat = trackMat(
-        new THREE.MeshStandardMaterial({
+        new MeshStandardMaterial({
           color: idx === 0 ? 0x00e5ff : 0x475569,
           emissive: idx === 0 ? 0x00e5ff : 0x334155,
           emissiveIntensity: idx === 0 ? 1.75 : 0.45,
         })
       );
-      const bar = new THREE.Mesh(barGeo, barMat);
+      const bar = new Mesh(barGeo, barMat);
       bar.position.set(0, ph + 0.1, 0);
       // Skyward guide beam visible ONLY on the active next sequential checkpoint!
-      const beamGeo = trackGeo(new THREE.CylinderGeometry(0.45, 2.2, 68, 10, 1, true));
+      const beamGeo = trackGeo(new CylinderGeometry(0.45, 2.2, 68, 10, 1, true));
       const beamMat = trackMat(
-        new THREE.MeshBasicMaterial({
+        new MeshBasicMaterial({
           color: 0x00e5ff,
           transparent: true,
           opacity: 0.16,
-          side: THREE.DoubleSide,
+          side: DoubleSide,
           depthWrite: false,
-          blending: THREE.AdditiveBlending,
+          blending: AdditiveBlending,
         })
       );
-      const beam = new THREE.Mesh(beamGeo, beamMat);
+      const beam = new Mesh(beamGeo, beamMat);
       beam.position.set(0, ph + 34, 0);
       beam.visible = idx === 0;
       arch.add(pL, pR, bar, beam);
@@ -1003,43 +1067,43 @@ export class VoxelCityWorld {
 
     // Finish Gate
     const f = this.finish;
-    const fGroup = new THREE.Group();
+    const fGroup = new Group();
     fGroup.position.set(f.x, f.y, f.z);
     const fpw = 1.0;
     const fph = 9.5;
-    const fPillarGeo = trackGeo(new THREE.BoxGeometry(fpw, fph, fpw));
-    const fL = new THREE.Mesh(fPillarGeo, this.palette.concreteSlate);
+    const fPillarGeo = trackGeo(new BoxGeometry(fpw, fph, fpw));
+    const fL = new Mesh(fPillarGeo, this.palette.concreteSlate);
     fL.position.set(-6.5, fph * 0.5, 0);
-    const fR = new THREE.Mesh(fPillarGeo, this.palette.concreteSlate);
+    const fR = new Mesh(fPillarGeo, this.palette.concreteSlate);
     fR.position.set(6.5, fph * 0.5, 0);
-    const fTopGeo = trackGeo(new THREE.BoxGeometry(14.2, 1.1, 1.1));
-    const fTop = new THREE.Mesh(fTopGeo, this.palette.trimGold);
+    const fTopGeo = trackGeo(new BoxGeometry(14.2, 1.1, 1.1));
+    const fTop = new Mesh(fTopGeo, this.palette.trimGold);
     fTop.position.set(0, fph, 0);
-    const fPortalGeo = trackGeo(new THREE.PlaneGeometry(12.0, 8.8));
+    const fPortalGeo = trackGeo(new PlaneGeometry(12.0, 8.8));
     const fPortalMat = trackMat(
-      new THREE.MeshBasicMaterial({
+      new MeshBasicMaterial({
         color: 0xffb703,
         transparent: true,
         opacity: 0.14,
-        side: THREE.DoubleSide,
+        side: DoubleSide,
         depthWrite: false,
       })
     );
     this._finishPortalMat = fPortalMat;
-    const fPortal = new THREE.Mesh(fPortalGeo, fPortalMat);
+    const fPortal = new Mesh(fPortalGeo, fPortalMat);
     fPortal.position.set(0, 4.6, 0);
-    const fBeamGeo = trackGeo(new THREE.CylinderGeometry(0.6, 3.2, 82, 12, 1, true));
+    const fBeamGeo = trackGeo(new CylinderGeometry(0.6, 3.2, 82, 12, 1, true));
     const fBeamMat = trackMat(
-      new THREE.MeshBasicMaterial({
+      new MeshBasicMaterial({
         color: 0xffb703,
         transparent: true,
         opacity: 0.2,
-        side: THREE.DoubleSide,
+        side: DoubleSide,
         depthWrite: false,
-        blending: THREE.AdditiveBlending,
+        blending: AdditiveBlending,
       })
     );
-    this._finishBeam = new THREE.Mesh(fBeamGeo, fBeamMat);
+    this._finishBeam = new Mesh(fBeamGeo, fBeamMat);
     this._finishBeam.position.set(0, fph + 41, 0);
     this._finishBeam.visible = false;
     fGroup.add(fL, fR, fTop, fPortal, this._finishBeam);
@@ -1117,17 +1181,17 @@ export class VoxelCityWorld {
     const rise = 3.2;
     const len = 9;
     const wid = 7;
-    const shape = new THREE.Shape();
+    const shape = new Shape();
     shape.moveTo(0, 0);
     shape.lineTo(len, 0);
     shape.lineTo(len, rise);
     shape.closePath();
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: wid, bevelEnabled: false });
+    const geo = new ExtrudeGeometry(shape, { depth: wid, bevelEnabled: false });
     geo.translate(-len * 0.5, 0, -wid * 0.5);
     geo.rotateY(rotY);
     this._dynamicDisposables.geos.push(geo);
 
-    const mesh = new THREE.Mesh(geo, this.palette.ramp);
+    const mesh = new Mesh(geo, this.palette.ramp);
     mesh.position.set(pos.x, pos.y, pos.z);
     mesh.castShadow = true;
     this.dynamicGroup.add(mesh);
@@ -1147,9 +1211,9 @@ export class VoxelCityWorld {
   spawnBoostPad(pos, yaw = Math.PI) {
     const halfW = 2.25;
     const halfD = 3.25;
-    const geo = new THREE.BoxGeometry(halfW * 2, 0.14, halfD * 2);
+    const geo = new BoxGeometry(halfW * 2, 0.14, halfD * 2);
     this._dynamicDisposables.geos.push(geo);
-    const mesh = new THREE.Mesh(geo, this.palette.trimCyan);
+    const mesh = new Mesh(geo, this.palette.trimCyan);
     mesh.position.set(pos.x, pos.y + 0.08, pos.z);
     mesh.rotation.y = yaw;
     this.dynamicGroup.add(mesh);
@@ -1170,7 +1234,7 @@ export class VoxelCityWorld {
   }
 
   spawnSpeedRing(pos, yaw = Math.PI) {
-    const mesh = new THREE.Mesh(this._ringGeo, this.palette.trimGold);
+    const mesh = new Mesh(this._ringGeo, this.palette.trimGold);
     mesh.position.set(pos.x, pos.y + 3.2, pos.z);
     mesh.rotation.y = yaw;
     this.dynamicGroup.add(mesh);
@@ -1286,17 +1350,17 @@ export class VoxelCityWorld {
     // 2. Animated GLSL Lake Surface Plane (subdivided for smooth vertex waves + runner wake)
     const waterW = B.waterMaxX - B.waterMinX; // 308m
     const waterD = B.waterMaxZ - B.waterMinZ; // 216m
-    const waterGeo = trackGeo(new THREE.PlaneGeometry(waterW, waterD, 64, 48));
+    const waterGeo = trackGeo(new PlaneGeometry(waterW, waterD, 64, 48));
     waterGeo.rotateX(-Math.PI / 2);
-    const waterMesh = new THREE.Mesh(waterGeo, this.waterMaterial);
+    const waterMesh = new Mesh(waterGeo, this.waterMaterial);
     waterMesh.position.set((B.waterMinX + B.waterMaxX) * 0.5, B.surfaceY, (B.waterMinZ + B.waterMaxZ) * 0.5);
     waterMesh.receiveShadow = true;
     this.lakeGroup.add(waterMesh);
 
     // Solid underwater lakebed basin floor
-    const bedGeo = trackGeo(new THREE.BoxGeometry(waterW + 8, 1.0, waterD + 8));
-    const bedMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x082f49, roughness: 0.95 }));
-    const bedMesh = new THREE.Mesh(bedGeo, bedMat);
+    const bedGeo = trackGeo(new BoxGeometry(waterW + 8, 1.0, waterD + 8));
+    const bedMat = trackMat(new MeshStandardMaterial({ color: 0x082f49, roughness: 0.95 }));
+    const bedMesh = new Mesh(bedGeo, bedMat);
     bedMesh.position.set((B.waterMinX + B.waterMaxX) * 0.5, B.floorY - 0.5, (B.waterMinZ + B.waterMaxZ) * 0.5);
     this.lakeGroup.add(bedMesh);
 
@@ -1323,16 +1387,16 @@ export class VoxelCityWorld {
 
     // Scenic lakeside waterfront launch ramps (jump straight out onto the lake at speed!)
     const addBridgeRamp = (r, name) => {
-      const shape = new THREE.Shape();
+      const shape = new Shape();
       shape.moveTo(0, 0);
       shape.lineTo(r.d, 0);
       shape.lineTo(r.d, r.rise);
       shape.closePath();
-      const geo = trackGeo(new THREE.ExtrudeGeometry(shape, { depth: r.w, bevelEnabled: false }));
+      const geo = trackGeo(new ExtrudeGeometry(shape, { depth: r.w, bevelEnabled: false }));
       geo.translate(-r.d * 0.5, 0, -r.w * 0.5);
       geo.rotateY(r.dir === '+z' ? -Math.PI / 2 : Math.PI / 2);
 
-      const mesh = new THREE.Mesh(geo, r.mat || this.palette.ramp);
+      const mesh = new Mesh(geo, r.mat || this.palette.ramp);
       mesh.position.set(r.x, r.y, r.z);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -1383,8 +1447,8 @@ export class VoxelCityWorld {
     );
 
     // Main Textured Highway Suspension Deck (solid roadbed + under-truss steel girder)
-    const deckGeo = trackGeo(new THREE.BoxGeometry(deckW, 1.4, deckLen));
-    const deckMesh = new THREE.Mesh(deckGeo, this.palette.bridgeDeck);
+    const deckGeo = trackGeo(new BoxGeometry(deckW, 1.4, deckLen));
+    const deckMesh = new Mesh(deckGeo, this.palette.bridgeDeck);
     deckMesh.position.set(0, deckY - 0.7, (deckZSouth + deckZNorth) * 0.5);
     deckMesh.castShadow = true;
     deckMesh.receiveShadow = true;
@@ -1493,11 +1557,11 @@ export class VoxelCityWorld {
       const cx = side * (deckW * 0.5 + 1.6);
       const pts = [];
       for (let z = -69; z >= -299; z -= 5) {
-        pts.push(new THREE.Vector3(cx, evalCableY(z), z));
+        pts.push(new Vector3(cx, evalCableY(z), z));
       }
-      const curve = new THREE.CatmullRomCurve3(pts);
-      const cableGeo = trackGeo(new THREE.TubeGeometry(curve, 72, 0.42, 8, false));
-      const cableMesh = new THREE.Mesh(cableGeo, this.palette.cableSteel);
+      const curve = new CatmullRomCurve3(pts);
+      const cableGeo = trackGeo(new TubeGeometry(curve, 72, 0.42, 8, false));
+      const cableMesh = new Mesh(cableGeo, this.palette.cableSteel);
       cableMesh.castShadow = true;
       this.lakeGroup.add(cableMesh);
 
@@ -1536,7 +1600,7 @@ export class VoxelCityWorld {
       });
     }
     for (const rz of [-158, -210]) {
-      const ring = new THREE.Mesh(this._ringGeo, this.palette.trimGold);
+      const ring = new Mesh(this._ringGeo, this.palette.trimGold);
       ring.position.set(0, deckY + 4.4, rz);
       this.lakeGroup.add(ring);
       this.animatedRings.push({ mesh: ring, chunkKey: null, dynamic: false });
@@ -1569,8 +1633,17 @@ export class VoxelCityWorld {
       batcher.add('trimCyan', bx, B.surfaceY + 1.65, bz, 1.5, 0.36, 1.5);
     }
 
-    const flushed = batcher.flush(this.lakeGroup, this._unitBoxGeo, this.palette, this._dummy);
+    const flushed = batcher.flushQuantized(this.lakeGroup, this.trimMaterial, 0, 0, -184);
+    for (const g of flushed.disposables) this._lakeDisposables.geos.push(g);
     this._lakeAuditBoxes = flushed.auditBoxes;
+  }
+
+  /**
+   * Runs per-frame camera Frustum Culling, 2.5D Skyscraper Occlusion Culling,
+   * and distance-based LOD0/LOD1 toggling across all loaded chunks.
+   */
+  updateVisibility(camera) {
+    return this.culler.update(camera, this.loadedChunks);
   }
 
   /**
@@ -1609,11 +1682,15 @@ export class VoxelCityWorld {
   }
 
   syncWaterEnvironment(fogHex, skyHex, fogNear, fogFar) {
-    if (!this.waterMaterial) return;
-    this.waterMaterial.uniforms.uFogColor.value.setHex(fogHex);
-    this.waterMaterial.uniforms.uSkyColor.value.setHex(skyHex);
-    this.waterMaterial.uniforms.uFogNear.value = fogNear;
-    this.waterMaterial.uniforms.uFogFar.value = fogFar;
+    if (this.waterMaterial) {
+      this.waterMaterial.uniforms.uFogColor.value.setHex(fogHex);
+      this.waterMaterial.uniforms.uSkyColor.value.setHex(skyHex);
+      this.waterMaterial.uniforms.uFogNear.value = fogNear;
+      this.waterMaterial.uniforms.uFogFar.value = fogFar;
+    }
+    if (this.skylineImpostors) {
+      this.skylineImpostors.syncEnvironment(fogHex, skyHex, fogNear, fogFar);
+    }
   }
 
   update(timeSec, playerPos = null, playerSpeed = 0) {
@@ -1676,6 +1753,8 @@ export class VoxelCityWorld {
     this._lastCenterChunkX = null;
     this._lastCenterChunkZ = null;
     this.activeVoxelCount = 0;
+    this.activeQuantizedBytes = 0;
+    this.activeUnquantizedBytes = 0;
   }
 
   dispose() {
@@ -1685,6 +1764,8 @@ export class VoxelCityWorld {
     this._jumpPadGeo.dispose();
     this._jumpHaloGeo.dispose();
     this.waterMaterial.dispose();
+    this.trimMaterial.dispose();
+    this.skylineImpostors.dispose();
     for (const m of Object.values(this.palette)) m.dispose();
     this.scene.remove(this.worldGroup);
     this.scene.remove(this.lakeGroup);

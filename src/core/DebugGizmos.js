@@ -1,4 +1,17 @@
-import * as THREE from 'three';
+import {
+  BufferGeometry,
+  CylinderGeometry,
+  Float32BufferAttribute,
+  Group,
+  Line,
+  LineBasicMaterial,
+  LineSegments,
+  Mesh,
+  MeshBasicMaterial,
+  RingGeometry,
+  SphereGeometry,
+  Vector3,
+} from 'three';
 
 /**
  * Toggleable Debug Gizmos & Route Marker visualizers.
@@ -11,47 +24,47 @@ export class DebugGizmos {
     this.physics = physics;
 
     this.enabled = false;
-    this.root = new THREE.Group();
+    this.root = new Group();
     this.root.visible = false;
     this.scene.add(this.root);
 
-    this.staticWireframes = new THREE.Group();
+    this.staticWireframes = new Group();
     this.root.add(this.staticWireframes);
     this._staticDisposables = [];
 
     // Ground raycast line & hit marker sphere
-    const rayGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(0, -1, 0),
+    const rayGeo = new BufferGeometry().setFromPoints([
+      new Vector3(0, 0, 0),
+      new Vector3(0, -1, 0),
     ]);
-    this.rayMat = new THREE.LineBasicMaterial({ color: 0x22c55e });
-    this.groundRayLine = new THREE.Line(rayGeo, this.rayMat);
+    this.rayMat = new LineBasicMaterial({ color: 0x22c55e });
+    this.groundRayLine = new Line(rayGeo, this.rayMat);
     this.root.add(this.groundRayLine);
 
-    this.hitSphereGeo = new THREE.SphereGeometry(0.18, 8, 8);
-    this.hitSphereMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, wireframe: true });
-    this.hitSphere = new THREE.Mesh(this.hitSphereGeo, this.hitSphereMat);
+    this.hitSphereGeo = new SphereGeometry(0.18, 8, 8);
+    this.hitSphereMat = new MeshBasicMaterial({ color: 0x22c55e, wireframe: true });
+    this.hitSphere = new Mesh(this.hitSphereGeo, this.hitSphereMat);
     this.root.add(this.hitSphere);
 
     // Camera pullback ray line
-    const camRayGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(0, 0, 1),
+    const camRayGeo = new BufferGeometry().setFromPoints([
+      new Vector3(0, 0, 0),
+      new Vector3(0, 0, 1),
     ]);
-    this.camRayMat = new THREE.LineBasicMaterial({ color: 0xfacc15 });
-    this.camRayLine = new THREE.Line(camRayGeo, this.camRayMat);
+    this.camRayMat = new LineBasicMaterial({ color: 0xfacc15 });
+    this.camRayLine = new Line(camRayGeo, this.camRayMat);
     this.root.add(this.camRayLine);
 
     // Sandbox Route Marker (visible even when Debug Gizmos are off!)
-    this.routeMarkerGroup = new THREE.Group();
+    this.routeMarkerGroup = new Group();
     this.routeMarkerGroup.visible = false;
-    const pillarGeo = new THREE.CylinderGeometry(0.16, 0.16, 8, 8);
-    const pillarMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 });
-    const pillar = new THREE.Mesh(pillarGeo, pillarMat);
+    const pillarGeo = new CylinderGeometry(0.16, 0.16, 8, 8);
+    const pillarMat = new MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 });
+    const pillar = new Mesh(pillarGeo, pillarMat);
     pillar.position.y = 4;
-    const baseGeo = new THREE.RingGeometry(0.65, 0.9, 20);
+    const baseGeo = new RingGeometry(0.65, 0.9, 20);
     baseGeo.rotateX(-Math.PI / 2);
-    const baseMesh = new THREE.Mesh(baseGeo, pillarMat);
+    const baseMesh = new Mesh(baseGeo, pillarMat);
     baseMesh.position.y = 0.06;
     this.routeMarkerGroup.add(pillar, baseMesh);
     this.scene.add(this.routeMarkerGroup);
@@ -84,10 +97,10 @@ export class DebugGizmos {
 
     const addBatchedLines = (verts, color, opacity) => {
       if (verts.length === 0) return;
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-      const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
-      const seg = new THREE.LineSegments(geo, mat);
+      const geo = new BufferGeometry();
+      geo.setAttribute('position', new Float32BufferAttribute(verts, 3));
+      const mat = new LineBasicMaterial({ color, transparent: true, opacity });
+      const seg = new LineSegments(geo, mat);
       seg.frustumCulled = false;
       this.staticWireframes.add(seg);
       this._staticDisposables.push(geo, mat);

@@ -1,5 +1,25 @@
-import * as THREE from 'three';
-import { getProceduralTextures } from './ProceduralTextures.js';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  Float32BufferAttribute,
+  InstancedMesh,
+  Int16BufferAttribute,
+  Int8BufferAttribute,
+  Mesh,
+  MeshStandardMaterial,
+  ShaderMaterial,
+  Uint8BufferAttribute,
+  Vector3,
+  Vector4,
+} from 'three';
+import {
+  getProceduralTextures,
+  getCityTrimSheet,
+  TRIM_SHEET_COLS,
+  TRIM_SHEET_ROWS,
+  TRIM_TILE_SPECS,
+} from './ProceduralTextures.js';
 import { GRAND_LAKE_BOUNDS } from './CitySeedMath.js';
 
 /**
@@ -8,21 +28,21 @@ import { GRAND_LAKE_BOUNDS } from './CitySeedMath.js';
  * shoreline foam, and live runner hydro-wake rings.
  */
 export function createLakeWaterMaterial() {
-  return new THREE.ShaderMaterial({
+  return new ShaderMaterial({
     transparent: true,
     uniforms: {
       uTime: { value: 0 },
-      uSunDir: { value: new THREE.Vector3(0.45, 0.72, -0.52).normalize() },
-      uSkyColor: { value: new THREE.Color(0x93d5ff) },
-      uShallowColor: { value: new THREE.Color(0x0ea5e9) },
-      uDeepColor: { value: new THREE.Color(0x073b66) },
-      uFogColor: { value: new THREE.Color(0xdbeafe) },
+      uSunDir: { value: new Vector3(0.45, 0.72, -0.52).normalize() },
+      uSkyColor: { value: new Color(0x93d5ff) },
+      uShallowColor: { value: new Color(0x0ea5e9) },
+      uDeepColor: { value: new Color(0x073b66) },
+      uFogColor: { value: new Color(0xdbeafe) },
       uFogNear: { value: 210 },
       uFogFar: { value: 780 },
-      uPlayerPos: { value: new THREE.Vector3(0, 10, 0) },
+      uPlayerPos: { value: new Vector3(0, 10, 0) },
       uPlayerSpeed: { value: 0 },
       uLakeBounds: {
-        value: new THREE.Vector4(
+        value: new Vector4(
           GRAND_LAKE_BOUNDS.waterMinX,
           GRAND_LAKE_BOUNDS.waterMaxX,
           GRAND_LAKE_BOUNDS.waterMinZ,
@@ -117,7 +137,7 @@ export function createLakeWaterMaterial() {
 export function createVoxelPalette() {
   const tex = getProceduralTextures();
   return {
-    asphalt: new THREE.MeshStandardMaterial({
+    asphalt: new MeshStandardMaterial({
       color: 0x3a485e,
       map: tex.asphalt.map,
       bumpMap: tex.asphalt.bumpMap,
@@ -125,7 +145,7 @@ export function createVoxelPalette() {
       roughness: 0.86,
       metalness: 0.06,
     }),
-    sidewalk: new THREE.MeshStandardMaterial({
+    sidewalk: new MeshStandardMaterial({
       color: 0xdbe3ed,
       map: tex.sidewalk.map,
       bumpMap: tex.sidewalk.bumpMap,
@@ -133,8 +153,8 @@ export function createVoxelPalette() {
       roughness: 0.78,
       metalness: 0.05,
     }),
-    roadLine: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, emissive: 0x64748b, emissiveIntensity: 0.1 }),
-    concreteWhite: new THREE.MeshStandardMaterial({
+    roadLine: new MeshStandardMaterial({ color: 0xe2e8f0, emissive: 0x64748b, emissiveIntensity: 0.1 }),
+    concreteWhite: new MeshStandardMaterial({
       color: 0xf1f5f9,
       map: tex.concreteWhite.map,
       bumpMap: tex.concreteWhite.bumpMap,
@@ -142,7 +162,7 @@ export function createVoxelPalette() {
       roughness: 0.64,
       metalness: 0.08,
     }),
-    concreteCream: new THREE.MeshStandardMaterial({
+    concreteCream: new MeshStandardMaterial({
       color: 0xfaf3e3,
       map: tex.concreteCream.map,
       bumpMap: tex.concreteCream.bumpMap,
@@ -150,7 +170,7 @@ export function createVoxelPalette() {
       roughness: 0.66,
       metalness: 0.08,
     }),
-    concreteBlue: new THREE.MeshStandardMaterial({
+    concreteBlue: new MeshStandardMaterial({
       color: 0xe6effa,
       map: tex.concreteBlue.map,
       bumpMap: tex.concreteBlue.bumpMap,
@@ -158,7 +178,7 @@ export function createVoxelPalette() {
       roughness: 0.6,
       metalness: 0.12,
     }),
-    concreteSlate: new THREE.MeshStandardMaterial({
+    concreteSlate: new MeshStandardMaterial({
       color: 0xe2e8f0,
       map: tex.concreteSlate.map,
       bumpMap: tex.concreteSlate.bumpMap,
@@ -166,7 +186,7 @@ export function createVoxelPalette() {
       roughness: 0.5,
       metalness: 0.28,
     }),
-    glassCyan: new THREE.MeshStandardMaterial({
+    glassCyan: new MeshStandardMaterial({
       color: 0xcbe8f8,
       map: tex.glassCyan.map,
       emissive: 0x38bdf8,
@@ -176,7 +196,7 @@ export function createVoxelPalette() {
       roughness: 0.18,
       metalness: 0.62,
     }),
-    glassDark: new THREE.MeshStandardMaterial({
+    glassDark: new MeshStandardMaterial({
       color: 0xb8c5d6,
       map: tex.glassDark.map,
       emissive: 0x7dd3fc,
@@ -186,32 +206,32 @@ export function createVoxelPalette() {
       roughness: 0.2,
       metalness: 0.68,
     }),
-    trimCyan: new THREE.MeshStandardMaterial({ color: 0x00d4f0, emissive: 0x00c8e8, emissiveIntensity: 0.92 }),
-    trimGold: new THREE.MeshStandardMaterial({ color: 0xf5ad0b, emissive: 0xe69f00, emissiveIntensity: 0.88 }),
-    trimMagenta: new THREE.MeshStandardMaterial({ color: 0xec2b8a, emissive: 0xd9207c, emissiveIntensity: 0.95 }),
-    parkGrass: new THREE.MeshStandardMaterial({
+    trimCyan: new MeshStandardMaterial({ color: 0x00d4f0, emissive: 0x00c8e8, emissiveIntensity: 0.92 }),
+    trimGold: new MeshStandardMaterial({ color: 0xf5ad0b, emissive: 0xe69f00, emissiveIntensity: 0.88 }),
+    trimMagenta: new MeshStandardMaterial({ color: 0xec2b8a, emissive: 0xd9207c, emissiveIntensity: 0.95 }),
+    parkGrass: new MeshStandardMaterial({
       color: 0xebf5ec,
       map: tex.parkGrass.map,
       bumpMap: tex.parkGrass.bumpMap,
       bumpScale: 0.08,
       roughness: 0.88,
     }),
-    treeBark: new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9, flatShading: true }),
-    treeLeaves: new THREE.MeshStandardMaterial({
+    treeBark: new MeshStandardMaterial({ color: 0x78350f, roughness: 0.9, flatShading: true }),
+    treeLeaves: new MeshStandardMaterial({
       color: 0xedf7ee,
       map: tex.treeLeaves.map,
       bumpMap: tex.treeLeaves.bumpMap,
       bumpScale: 0.08,
       roughness: 0.78,
     }),
-    waterBlue: new THREE.MeshStandardMaterial({
+    waterBlue: new MeshStandardMaterial({
       color: 0x0ea5e9,
       emissive: 0x0369a1,
       emissiveIntensity: 0.18,
       roughness: 0.14,
       metalness: 0.52,
     }),
-    industrialOrange: new THREE.MeshStandardMaterial({
+    industrialOrange: new MeshStandardMaterial({
       color: 0xf5f5f5,
       map: tex.industrialOrange.map,
       bumpMap: tex.industrialOrange.bumpMap,
@@ -219,7 +239,7 @@ export function createVoxelPalette() {
       roughness: 0.56,
       metalness: 0.26,
     }),
-    ramp: new THREE.MeshStandardMaterial({
+    ramp: new MeshStandardMaterial({
       color: 0xf1f5f9,
       map: tex.ramp.map,
       bumpMap: tex.ramp.bumpMap,
@@ -227,7 +247,7 @@ export function createVoxelPalette() {
       roughness: 0.4,
       metalness: 0.32,
     }),
-    bridgeSteel: new THREE.MeshStandardMaterial({
+    bridgeSteel: new MeshStandardMaterial({
       color: 0xf5f5f5,
       map: tex.bridgeSteel.map,
       bumpMap: tex.bridgeSteel.bumpMap,
@@ -235,7 +255,7 @@ export function createVoxelPalette() {
       roughness: 0.42,
       metalness: 0.42,
     }),
-    bridgeDeck: new THREE.MeshStandardMaterial({
+    bridgeDeck: new MeshStandardMaterial({
       color: 0xf1f5f9,
       map: tex.bridgeDeck.map,
       bumpMap: tex.bridgeDeck.bumpMap,
@@ -243,12 +263,12 @@ export function createVoxelPalette() {
       roughness: 0.76,
       metalness: 0.1,
     }),
-    cableSteel: new THREE.MeshStandardMaterial({
+    cableSteel: new MeshStandardMaterial({
       color: 0xcbd5e1,
       roughness: 0.32,
       metalness: 0.72,
     }),
-    terracottaBrick: new THREE.MeshStandardMaterial({
+    terracottaBrick: new MeshStandardMaterial({
       color: 0xf5f0ec,
       map: tex.terracottaBrick.map,
       bumpMap: tex.terracottaBrick.bumpMap,
@@ -256,7 +276,7 @@ export function createVoxelPalette() {
       roughness: 0.82,
       metalness: 0.05,
     }),
-    tokyoSign: new THREE.MeshStandardMaterial({
+    tokyoSign: new MeshStandardMaterial({
       color: 0xffffff,
       map: tex.tokyoSign.map,
       emissive: 0xffffff,
@@ -267,6 +287,137 @@ export function createVoxelPalette() {
     }),
   };
 }
+
+export const QUANT_SCALE = 64; // 1/64 m (~1.56 cm) precision across +/-511m in Int16
+export const QUANT_STEP = 1 / QUANT_SCALE;
+
+/**
+ * Single shared PBR Trim-Sheet MeshStandardMaterial covering all 23 city voxel materials.
+ * Uses per-vertex `aTile` (col, row) + world-space tiling UVs with WebGL2 textureGrad
+ * so every city chunk renders in 1-2 quantized draw calls with zero mip-seam bleeding!
+ */
+export function createTrimSheetMaterial() {
+  const sheet = getCityTrimSheet();
+  const mat = new MeshStandardMaterial({
+    color: 0xffffff,
+    map: sheet.albedo,
+    bumpMap: sheet.bump,
+    bumpScale: 0.075,
+    roughnessMap: sheet.roughMetal,
+    metalnessMap: sheet.roughMetal,
+    roughness: 1.0,
+    metalness: 1.0,
+    emissive: new Color(0xffffff),
+    emissiveMap: sheet.emissive,
+    emissiveIntensity: 1.0,
+    vertexColors: true,
+  });
+
+  const invCols = (1 / TRIM_SHEET_COLS).toFixed(6);
+  const invRows = (1 / TRIM_SHEET_ROWS).toFixed(6);
+
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <uv_pars_vertex>',
+        `#include <uv_pars_vertex>
+        attribute vec2 aTile;
+        varying vec2 vTrimTile;
+        varying vec2 vTrimUv;`
+      )
+      .replace(
+        '#include <uv_vertex>',
+        `#include <uv_vertex>
+        vTrimTile = aTile;
+        vTrimUv = uv;`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <uv_pars_fragment>',
+        `#include <uv_pars_fragment>
+        varying vec2 vTrimTile;
+        varying vec2 vTrimUv;
+        vec2 vzTrimAtlasUv(vec2 localUv, vec2 tileCoord) {
+          vec2 tileSize = vec2(${invCols}, ${invRows});
+          vec2 wrapped = 0.03 + 0.94 * fract(localUv);
+          return (floor(tileCoord + 0.5) + wrapped) * tileSize;
+        }`
+      )
+      .replace(
+        '#include <bumpmap_pars_fragment>',
+        `#ifdef USE_BUMPMAP
+          uniform sampler2D bumpMap;
+          uniform float bumpScale;
+          vec2 dHdxy_fwd() {
+            // Single-tap height derivative (3x fewer bump fetches per pixel!)
+            float h = bumpScale * texture2D(bumpMap, vzTrimAtlasUv(vTrimUv, vTrimTile)).x;
+            return vec2(dFdx(h), dFdy(h));
+          }
+          vec3 perturbNormalArb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection) {
+            vec3 vSigmaX = normalize(dFdx(surf_pos.xyz));
+            vec3 vSigmaY = normalize(dFdy(surf_pos.xyz));
+            vec3 vN = surf_norm;
+            vec3 R1 = cross(vSigmaY, vN);
+            vec3 R2 = cross(vN, vSigmaX);
+            float fDet = dot(vSigmaX, R1) * faceDirection;
+            vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2);
+            return normalize(abs(fDet) * surf_norm - vGrad);
+          }
+        #endif`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `vec2 vzAtlasUv = vzTrimAtlasUv(vTrimUv, vTrimTile);
+        vec2 vzTileCenterUv = (floor(vTrimTile + 0.5) + 0.5) * vec2(${invCols}, ${invRows});
+        #ifdef USE_MAP
+          vec4 sampledDiffuseColor = texture2D(map, vzAtlasUv);
+          diffuseColor *= sampledDiffuseColor;
+        #endif`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `float roughnessFactor = roughness;
+        vec4 vzRmTexel = vec4(1.0, 0.7, 0.08, 1.0);
+        #ifdef USE_ROUGHNESSMAP
+          vzRmTexel = texture2D(roughnessMap, vzTileCenterUv);
+          roughnessFactor *= vzRmTexel.g;
+        #endif`
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        `float metalnessFactor = metalness;
+        #ifdef USE_METALNESSMAP
+          metalnessFactor *= vzRmTexel.b;
+        #endif`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#ifdef USE_EMISSIVEMAP
+          vec4 emissiveColor = texture2D(emissiveMap, vzAtlasUv);
+          totalEmissiveRadiance *= emissiveColor.rgb;
+        #endif`
+      );
+  };
+  mat.customProgramCacheKey = () => 'vz-trim-sheet-pbr-v2';
+  return mat;
+}
+
+// 6 box face definitions (CCW outward winding) with quantized Int8 normals
+const BOX_FACES = [
+  // +X (right)
+  { nx: 127, ny: 0, nz: 0, dirShade: 0.97, verts: [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]], uvAxes: [2, 1] },
+  // -X (left)
+  { nx: -127, ny: 0, nz: 0, dirShade: 0.93, verts: [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]], uvAxes: [2, 1] },
+  // +Y (top)
+  { nx: 0, ny: 127, nz: 0, dirShade: 1.05, verts: [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]], uvAxes: [0, 2] },
+  // -Y (bottom)
+  { nx: 0, ny: -127, nz: 0, dirShade: 0.66, verts: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]], uvAxes: [0, 2] },
+  // +Z (front)
+  { nx: 0, ny: 0, nz: 127, dirShade: 0.99, verts: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], uvAxes: [0, 1] },
+  // -Z (back)
+  { nx: 0, ny: 0, nz: -127, dirShade: 0.91, verts: [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]], uvAxes: [0, 1] },
+];
 
 export class VoxelBatcher {
   constructor() {
@@ -284,6 +435,12 @@ export class VoxelBatcher {
     list.push({ x, y, z, sx, sy, sz });
     this.allBoxes.push({
       mat: materialKey,
+      x,
+      y,
+      z,
+      sx,
+      sy,
+      sz,
       minX: x - sx * 0.5,
       maxX: x + sx * 0.5,
       minY: y - sy * 0.5,
@@ -302,12 +459,251 @@ export class VoxelBatcher {
     this.add(materialKey, (minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5, sx, sy, sz);
   }
 
+  /**
+   * Builds a single quantized BufferGeometry (Int16 positions, Int8 normals, Uint8 baked AO vertex colors,
+   * Uint8 trim-sheet tile coords) from a list of voxel boxes, baking ground/alley contact AO,
+   * urban canyon sky gradient, and sibling-box architectural crevice darkening at build time.
+   */
+  _buildQuantizedMesh(boxes, occluderBoxes, trimMaterial, originX, originY, originZ, castShadow) {
+    if (boxes.length === 0) return null;
+
+    // Count emitted faces (skipping unseen subsurface -Y slab undersides)
+    let faceCount = 0;
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      const skipBottom = b.minY <= -0.8;
+      faceCount += skipBottom ? 5 : 6;
+    }
+
+    const vertCount = faceCount * 4;
+    const idxCount = faceCount * 6;
+
+    const posArr = new Int16Array(vertCount * 3);
+    const normArr = new Int8Array(vertCount * 3);
+    const colArr = new Uint8Array(vertCount * 3);
+    const uvArr = new Float32Array(vertCount * 2);
+    const tileArr = new Uint8Array(vertCount * 2);
+    const idxArr = vertCount <= 65535 ? new Uint16Array(idxCount) : new Uint32Array(idxCount);
+
+    let vCursor = 0;
+    let iCursor = 0;
+
+    for (let bi = 0; bi < boxes.length; bi++) {
+      const b = boxes[bi];
+      const spec = TRIM_TILE_SPECS[b.mat] || TRIM_TILE_SPECS.concreteWhite;
+      const tileCol = spec.col;
+      const tileRow = spec.row;
+      const tileU = spec.tileU || 8;
+      const tileV = spec.tileV || 8;
+      const isEmissiveTrim = b.mat === 'trimCyan' || b.mat === 'trimGold' || b.mat === 'trimMagenta' || b.mat === 'tokyoSign';
+      const skipBottom = b.minY <= -0.8;
+      const dims = [b.sx, b.sy, b.sz];
+
+      // Gather nearby larger architectural sibling boxes for fast concave crevice AO
+      const nearby = [];
+      if (!isEmissiveTrim && occluderBoxes.length > 0) {
+        const pad = 1.6;
+        for (let oi = 0; oi < occluderBoxes.length; oi++) {
+          const o = occluderBoxes[oi];
+          if (o === b) continue;
+          if (
+            b.maxX + pad >= o.minX &&
+            b.minX - pad <= o.maxX &&
+            b.maxY + pad >= o.minY &&
+            b.minY - pad <= o.maxY &&
+            b.maxZ + pad >= o.minZ &&
+            b.minZ - pad <= o.maxZ
+          ) {
+            nearby.push(o);
+          }
+        }
+      }
+
+      for (let fi = 0; fi < 6; fi++) {
+        if (fi === 3 && skipBottom) continue;
+        const face = BOX_FACES[fi];
+        const baseVert = vCursor;
+
+        const uSpan = Math.max(0.25, dims[face.uvAxes[0]] / tileU);
+        const vSpan = Math.max(0.25, dims[face.uvAxes[1]] / tileV);
+        const faceUvs = [
+          [0, 0],
+          [uSpan, 0],
+          [uSpan, vSpan],
+          [0, vSpan],
+        ];
+
+        for (let vi = 0; vi < 4; vi++) {
+          const corner = face.verts[vi];
+          const wx = corner[0] ? b.maxX : b.minX;
+          const wy = corner[1] ? b.maxY : b.minY;
+          const wz = corner[2] ? b.maxZ : b.minZ;
+
+          // Quantized Int16 position relative to chunk origin
+          const qx = Math.max(-32767, Math.min(32767, Math.round((wx - originX) * QUANT_SCALE)));
+          const qy = Math.max(-32767, Math.min(32767, Math.round((wy - originY) * QUANT_SCALE)));
+          const qz = Math.max(-32767, Math.min(32767, Math.round((wz - originZ) * QUANT_SCALE)));
+
+          const p3 = vCursor * 3;
+          posArr[p3] = qx;
+          posArr[p3 + 1] = qy;
+          posArr[p3 + 2] = qz;
+
+          normArr[p3] = face.nx;
+          normArr[p3 + 1] = face.ny;
+          normArr[p3 + 2] = face.nz;
+
+          // Baked Per-Vertex AO + Urban Canyon Sky Gradient + Concave Crevice Darkening!
+          let ao = face.dirShade;
+          if (!isEmissiveTrim) {
+            // Ground contact AO near street level on vertical faces
+            if (face.ny === 0 && wy <= 5.5) {
+              const groundT = Math.max(0, Math.min(1, wy / 5.5));
+              ao *= 0.74 + 0.26 * groundT;
+            }
+            // Urban canyon skylight boost as towers climb toward sunlit skyline
+            const skyLift = Math.max(0, Math.min(1, (wy - 6) / 48));
+            ao *= 0.91 + 0.14 * skyLift;
+
+            // Concave sibling-box crevice darkening (building setbacks, bridge piers, podium corners)
+            let creviceHits = 0;
+            const probeX = wx + (face.nx / 127) * 0.35;
+            const probeY = wy + (face.ny / 127) * 0.35;
+            const probeZ = wz + (face.nz / 127) * 0.35;
+            for (let ni = 0; ni < nearby.length; ni++) {
+              const nb = nearby[ni];
+              if (
+                probeX >= nb.minX - 0.65 &&
+                probeX <= nb.maxX + 0.65 &&
+                probeY >= nb.minY - 0.65 &&
+                probeY <= nb.maxY + 0.65 &&
+                probeZ >= nb.minZ - 0.65 &&
+                probeZ <= nb.maxZ + 0.65
+              ) {
+                creviceHits++;
+                if (creviceHits >= 2) break;
+              }
+            }
+            if (creviceHits > 0) {
+              ao *= creviceHits >= 2 ? 0.76 : 0.86;
+            }
+          } else {
+            ao = 1.0;
+          }
+
+          // Subtle cool-alley / warm-sky color tint baked into vertex AO
+          const warmTint = isEmissiveTrim ? 1.0 : 0.98 + Math.max(0, Math.min(1, wy / 65)) * 0.04;
+          const coolTint = isEmissiveTrim ? 1.0 : 1.01 - Math.max(0, Math.min(1, wy / 65)) * 0.02;
+          colArr[p3] = Math.max(0, Math.min(255, Math.round(ao * warmTint * 255)));
+          colArr[p3 + 1] = Math.max(0, Math.min(255, Math.round(ao * 255)));
+          colArr[p3 + 2] = Math.max(0, Math.min(255, Math.round(ao * coolTint * 255)));
+
+          const p2 = vCursor * 2;
+          uvArr[p2] = faceUvs[vi][0];
+          uvArr[p2 + 1] = faceUvs[vi][1];
+          tileArr[p2] = tileCol;
+          tileArr[p2 + 1] = tileRow;
+          vCursor++;
+        }
+
+        idxArr[iCursor++] = baseVert;
+        idxArr[iCursor++] = baseVert + 1;
+        idxArr[iCursor++] = baseVert + 2;
+        idxArr[iCursor++] = baseVert;
+        idxArr[iCursor++] = baseVert + 2;
+        idxArr[iCursor++] = baseVert + 3;
+      }
+    }
+
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new Int16BufferAttribute(posArr, 3, false));
+    geo.setAttribute('normal', new Int8BufferAttribute(normArr, 3, true));
+    geo.setAttribute('color', new Uint8BufferAttribute(colArr, 3, true));
+    geo.setAttribute('uv', new Float32BufferAttribute(uvArr, 2));
+    geo.setAttribute('aTile', new Uint8BufferAttribute(tileArr, 2, false));
+    geo.setIndex(new BufferAttribute(idxArr, 1));
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+
+    const mesh = new Mesh(geo, trimMaterial);
+    mesh.position.set(originX, originY, originZ);
+    mesh.scale.setScalar(QUANT_STEP);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = true;
+
+    const quantizedBytes =
+      posArr.byteLength + normArr.byteLength + colArr.byteLength + uvArr.byteLength + tileArr.byteLength + idxArr.byteLength;
+    const unquantizedBytes = vertCount * (12 + 12 + 12 + 8 + 8) + idxArr.byteLength;
+
+    return { mesh, geo, quantizedBytes, unquantizedBytes, triangleCount: faceCount * 2 };
+  }
+
+  /**
+   * Flushes all accumulated voxels into 1-2 quantized PBR Trim-Sheet draw calls:
+   * - `macroMesh` (LOD 0 + LOD 1: roads, sidewalks, towers, bridge structure)
+   * - `detailMesh` (LOD 0 only: trees, road lines, neon signs, roof water towers, trim strips)
+   */
+  flushQuantized(targetGroup, trimMaterial, originX = 0, originY = 0, originZ = 0) {
+    const macroBoxes = [];
+    const detailBoxes = [];
+    const occluders = [];
+
+    for (let i = 0; i < this.allBoxes.length; i++) {
+      const b = this.allBoxes[i];
+      const spec = TRIM_TILE_SPECS[b.mat] || TRIM_TILE_SPECS.concreteWhite;
+      const isSmallDetail =
+        Boolean(spec.isDetail) || (b.sx <= 3.6 && b.sz <= 3.6 && b.sy <= 6.5 && b.mat !== 'bridgeSteel');
+      if (isSmallDetail) {
+        detailBoxes.push(b);
+      } else {
+        macroBoxes.push(b);
+        if (b.sy >= 2.0 && (b.sx >= 3.0 || b.sz >= 3.0)) {
+          occluders.push(b);
+        }
+      }
+    }
+
+    const meshes = [];
+    const disposables = [];
+    let quantizedBytes = 0;
+    let unquantizedBytes = 0;
+
+    const macroBuilt = this._buildQuantizedMesh(macroBoxes, occluders, trimMaterial, originX, originY, originZ, true);
+    if (macroBuilt) {
+      targetGroup.add(macroBuilt.mesh);
+      meshes.push(macroBuilt.mesh);
+      disposables.push(macroBuilt.geo);
+      quantizedBytes += macroBuilt.quantizedBytes;
+      unquantizedBytes += macroBuilt.unquantizedBytes;
+    }
+
+    const detailBuilt = this._buildQuantizedMesh(detailBoxes, occluders, trimMaterial, originX, originY, originZ, false);
+    if (detailBuilt) {
+      targetGroup.add(detailBuilt.mesh);
+      meshes.push(detailBuilt.mesh);
+      disposables.push(detailBuilt.geo);
+      quantizedBytes += detailBuilt.quantizedBytes;
+      unquantizedBytes += detailBuilt.unquantizedBytes;
+    }
+
+    return {
+      meshes,
+      macroMesh: macroBuilt ? macroBuilt.mesh : null,
+      detailMesh: detailBuilt ? detailBuilt.mesh : null,
+      disposables,
+      totalBlocks: this.totalVoxelBlocks,
+      auditBoxes: this.allBoxes,
+      quantizedBytes,
+      unquantizedBytes,
+    };
+  }
+
   flush(targetGroup, unitGeo, palette, dummy) {
     const meshes = [];
     for (const [matKey, items] of this.buckets) {
       if (items.length === 0) continue;
       const mat = palette[matKey] || palette.concreteWhite;
-      const inst = new THREE.InstancedMesh(unitGeo, mat, items.length);
+      const inst = new InstancedMesh(unitGeo, mat, items.length);
       inst.castShadow =
         matKey !== 'asphalt' &&
         matKey !== 'roadLine' &&

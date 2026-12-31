@@ -1,4 +1,12 @@
-import * as THREE from 'three';
+import {
+  AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
+  DoubleSide,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+} from 'three';
 import { AvatarRig } from './AvatarRig.js';
 
 const TRAIL_SEGMENTS = 18;
@@ -10,7 +18,7 @@ const TRAIL_SEGMENTS = 18;
 export class RivalVisuals {
   constructor({ scene }) {
     this.scene = scene;
-    this.group = new THREE.Group();
+    this.group = new Group();
     this.scene.add(this.group);
     this.entries = new Map();
     this._sampleTimer = 0;
@@ -37,19 +45,19 @@ export class RivalVisuals {
       const d = a + 3;
       indices.push(a, c, b, b, c, d);
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new BufferAttribute(positions, 3));
     geo.setIndex(indices);
 
-    const mat = new THREE.MeshBasicMaterial({
+    const mat = new MeshBasicMaterial({
       color: rival.accentColor,
       transparent: true,
       opacity: 0.42,
-      side: THREE.DoubleSide,
+      side: DoubleSide,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: AdditiveBlending,
     });
-    const ribbon = new THREE.Mesh(geo, mat);
+    const ribbon = new Mesh(geo, mat);
     ribbon.frustumCulled = false;
     this.group.add(ribbon);
 

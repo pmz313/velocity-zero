@@ -1,4 +1,10 @@
-import * as THREE from 'three';
+import {
+  BoxGeometry,
+  CylinderGeometry,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+} from 'three';
 import { getProceduralTextures } from './ProceduralTextures.js';
 
 const MAX_DEBRIS = 160;
@@ -15,8 +21,8 @@ export class DestructionSystem {
     this.physics = physics;
     this.eventBus = eventBus;
 
-    this.propGroup = new THREE.Group();
-    this.debrisGroup = new THREE.Group();
+    this.propGroup = new Group();
+    this.debrisGroup = new Group();
     this.scene.add(this.propGroup);
     this.scene.add(this.debrisGroup);
 
@@ -32,17 +38,17 @@ export class DestructionSystem {
     };
 
     this._geos = {
-      t1Crate: new THREE.BoxGeometry(1.2, 1.2, 1.2),
-      t1Barrier: new THREE.BoxGeometry(2.6, 0.96, 0.56),
-      t2Glass: new THREE.BoxGeometry(3.6, 3.2, 0.36),
-      t2Van: new THREE.BoxGeometry(2.2, 1.7, 4.2),
-      t3Pylon: new THREE.CylinderGeometry(0.55, 0.78, 6.2, 6),
-      debrisCube: new THREE.BoxGeometry(0.42, 0.42, 0.42),
+      t1Crate: new BoxGeometry(1.2, 1.2, 1.2),
+      t1Barrier: new BoxGeometry(2.6, 0.96, 0.56),
+      t2Glass: new BoxGeometry(3.6, 3.2, 0.36),
+      t2Van: new BoxGeometry(2.2, 1.7, 4.2),
+      t3Pylon: new CylinderGeometry(0.55, 0.78, 6.2, 6),
+      debrisCube: new BoxGeometry(0.42, 0.42, 0.42),
     };
 
     const tex = getProceduralTextures();
     this._mats = {
-      t1Crate: new THREE.MeshStandardMaterial({
+      t1Crate: new MeshStandardMaterial({
         color: 0xf97316,
         map: tex.crate.map,
         bumpMap: tex.crate.bumpMap,
@@ -50,7 +56,7 @@ export class DestructionSystem {
         roughness: 0.44,
         metalness: 0.14,
       }),
-      t1Barrier: new THREE.MeshStandardMaterial({
+      t1Barrier: new MeshStandardMaterial({
         color: 0xfacc15,
         map: tex.crate.map,
         bumpMap: tex.crate.bumpMap,
@@ -58,7 +64,7 @@ export class DestructionSystem {
         roughness: 0.42,
         metalness: 0.18,
       }),
-      t2Glass: new THREE.MeshStandardMaterial({
+      t2Glass: new MeshStandardMaterial({
         color: 0x38bdf8,
         map: tex.glassCyan.map,
         emissive: 0x0284c7,
@@ -68,7 +74,7 @@ export class DestructionSystem {
         transparent: true,
         opacity: 0.78,
       }),
-      t2Van: new THREE.MeshStandardMaterial({
+      t2Van: new MeshStandardMaterial({
         color: 0xe2e8f0,
         map: tex.runnerArmor.map,
         bumpMap: tex.runnerArmor.bumpMap,
@@ -76,7 +82,7 @@ export class DestructionSystem {
         roughness: 0.28,
         metalness: 0.45,
       }),
-      t3Pylon: new THREE.MeshStandardMaterial({
+      t3Pylon: new MeshStandardMaterial({
         color: 0xff2e97,
         map: tex.industrialOrange.map,
         bumpMap: tex.industrialOrange.bumpMap,
@@ -91,8 +97,8 @@ export class DestructionSystem {
     // Bounded debris pool (zero runtime allocations)
     this.debrisPool = [];
     for (let i = 0; i < MAX_DEBRIS; i++) {
-      const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, flatShading: true });
-      const mesh = new THREE.Mesh(this._geos.debrisCube, mat);
+      const mat = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, flatShading: true });
+      const mesh = new Mesh(this._geos.debrisCube, mat);
       mesh.visible = false;
       this.debrisGroup.add(mesh);
       this.debrisPool.push({
@@ -216,7 +222,7 @@ export class DestructionSystem {
     }
 
     const yaw = def.yaw ?? 0;
-    const mesh = new THREE.Mesh(geo, mat);
+    const mesh = new Mesh(geo, mat);
     mesh.position.set(def.x, def.y + halfH, def.z);
     mesh.rotation.y = yaw;
     mesh.castShadow = true;
