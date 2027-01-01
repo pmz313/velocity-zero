@@ -452,13 +452,34 @@ export class VoxelCityWorld {
           registerSolid('central_plaza_deck', -swHalf, swHalf, STREET_Y, plazaTop, -swHalf, swHalf, 'plaza', false);
 
           // Climbable 24m Central Solar Obelisk (trims cleanly below roof plane -> zero Z-fighting!)
-          batcher.addBounds('concreteWhite', -3, 3, plazaTop, plazaTop + 24, -12, -6);
-          batcher.add('trimCyan', 0, plazaTop + 12, -9, 6.4, 1.0, 6.4);
-          batcher.add('trimGold', 0, plazaTop + 23.45, -9, 6.4, 0.6, 6.4);
-          registerSolid('central_obelisk', -3, 3, plazaTop, plazaTop + 24, -12, -6, 'roof', true);
+          // Monumental Twin-Pylon Solar Start Arch flanking a wide-open 25m boulevard straight to the Suspension Bridge!
+          for (const side of [-1, 1]) {
+            const px0 = side < 0 ? -15.5 : 12.5;
+            const px1 = side < 0 ? -12.5 : 15.5;
+            const pxc = (px0 + px1) * 0.5;
+            batcher.addBounds('concreteWhite', px0, px1, plazaTop, plazaTop + 24, -15.5, -12.5);
+            batcher.add('trimCyan', pxc, plazaTop + 12, -14.0, 3.3, 0.9, 3.3);
+            batcher.add('trimGold', pxc, plazaTop + 23.45, -14.0, 3.3, 0.55, 3.3);
+            registerSolid(
+              `plaza_arch_pylon_${side < 0 ? 'w' : 'e'}`,
+              px0,
+              px1,
+              plazaTop,
+              plazaTop + 24,
+              -15.5,
+              -12.5,
+              'roof',
+              true
+            );
+          }
+          // High overhead Solar Portal Skybridge connecting the twin pylons (17.5m clearance)
+          batcher.addBounds('concreteSlate', -12.5, 12.5, plazaTop + 17.5, plazaTop + 20.5, -15.2, -12.8);
+          batcher.add('trimCyan', 0, plazaTop + 17.35, -14.0, 24.8, 0.28, 2.7);
+          batcher.add('trimGold', 0, plazaTop + 20.65, -14.0, 24.8, 0.26, 2.7);
+          registerSolid('plaza_arch_beam', -12.5, 12.5, plazaTop + 17.5, plazaTop + 20.5, -15.2, -12.8, 'roof', false);
 
-          addVoxelTree(-12, plazaTop, -12, bRng, 'plaza_nw');
-          addVoxelTree(12, plazaTop, -12, bRng, 'plaza_ne');
+          addVoxelTree(-14.5, plazaTop, 1, bRng, 'plaza_w');
+          addVoxelTree(14.5, plazaTop, 1, bRng, 'plaza_e');
           addVoxelTree(-12, plazaTop, 12, bRng, 'plaza_sw');
           addVoxelTree(12, plazaTop, 12, bRng, 'plaza_se');
 
@@ -490,8 +511,8 @@ export class VoxelCityWorld {
             addJumpPadToChunk({ x: blockCenterX, y: parkTop, z: blockCenterZ + 9, upSpeed: 36, fwdSpeed: 16 });
           }
           crowds.push(
-            { role: 'commuter', x: blockCenterX - 6, y: parkTop, z: blockCenterZ + 2, patrolSpan: 3.5 },
-            { role: 'filmer', x: blockCenterX + 6, y: parkTop, z: blockCenterZ - 3, patrolSpan: 3 }
+            { role: 'commuter', x: blockCenterX - 8.5, y: parkTop, z: blockCenterZ + 2, patrolSpan: 2.5 },
+            { role: 'filmer', x: blockCenterX + 8.5, y: parkTop, z: blockCenterZ - 3, patrolSpan: 2.5 }
           );
 
           localBlocks.push({ lx, lz, bx, bz, cx: blockCenterX, cz: blockCenterZ, topY: parkTop, w: BLOCK_SIZE, d: BLOCK_SIZE, zone });
@@ -1573,6 +1594,23 @@ export class VoxelCityWorld {
         tag: 'suspension_cable',
         chunkKey: null,
       });
+
+      // Concrete waterfront anchorage piers grounding the outer ends of each suspension cable (z = -69 & -299)
+      for (const az of [-69, -299]) {
+        batcher.addBounds('concreteWhite', cx - 1.6, cx + 1.6, B.floorY, 15.2, az - 2.2, az + 2.2);
+        batcher.add('trimGold', cx, 15.28, az, 3.4, 0.24, 4.6);
+        registerLakeSolid(
+          `bridge_cable_anchor_${side < 0 ? 'w' : 'e'}_${az === -69 ? 's' : 'n'}`,
+          cx - 1.6,
+          cx + 1.6,
+          B.floorY,
+          15.2,
+          az - 2.2,
+          az + 2.2,
+          'roof',
+          true
+        );
+      }
 
       // Vertical suspender cables connecting main cable down to bridge deck every 7m
       for (let z = -98; z >= -270; z -= 7) {

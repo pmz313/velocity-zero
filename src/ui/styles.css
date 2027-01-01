@@ -1819,6 +1819,20 @@ dialog#debug-drawer::backdrop {
   flex-shrink: 0;
 }
 
+.drawer-header {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: #0a0f1c;
+  margin: -4px -2px 0;
+  padding: 4px 2px 10px;
+}
+
+#hud-root.drawer-open .hud-compass {
+  opacity: 0;
+  pointer-events: none;
+}
+
 details.menu-disclosure {
   flex-shrink: 0;
   border-radius: 12px;

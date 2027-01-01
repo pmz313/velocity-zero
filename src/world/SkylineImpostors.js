@@ -228,7 +228,8 @@ export class SkylineImpostors {
           const width = isDowntown ? rng.range(22, 34) : rng.range(18, 28);
           const archType = rng.chance(0.38) ? 0 : rng.chance(0.5) ? 2 : 1; // 0=ArtDeco, 1=Pyramid, 2=Tokyo
 
-          this._dummy.position.set(wx, STREET_Y, wz);
+          const skirt = 14;
+          this._dummy.position.set(wx, STREET_Y - skirt, wz);
           this._dummy.rotation.set(0, 0, 0);
           this._dummy.scale.set(1, 1, 1);
           this._dummy.updateMatrix();
@@ -237,7 +238,7 @@ export class SkylineImpostors {
           const s4 = count * 4;
           styleArr[s4] = archType;
           styleArr[s4 + 1] = width;
-          styleArr[s4 + 2] = height;
+          styleArr[s4 + 2] = height + skirt;
           styleArr[s4 + 3] = rng.next();
 
           // Architectural facade tint matching NYC/SF/Tokyo districts

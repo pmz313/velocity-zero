@@ -172,7 +172,7 @@
       <div class="title-card title-card-minimal">
         <div class="brand-header">
           <div class="brand-top-row">
-            <span class="brand-eyebrow">Voxel Metropolis · v5.7</span>
+            <span class="brand-eyebrow">Voxel Metropolis · v5.9</span>
             <span id="title-pb-text" class="pb-pill">PB --:--.---</span>
           </div>
           <h1 class="brand-title">VELOCITY <span class="brand-slash">//</span> ZERO</h1>
@@ -374,10 +374,12 @@
             <button id="sbx-confirm-switch" type="button" class="secondary-btn">Switch to Sandbox</button>
           </div>
 
-          <label id="sbx-mode-row" class="control-row drawer-section">
-            <span>Sandbox Mode</span>
-            <input id="sbx-mode-toggle" type="checkbox" />
-          </label>
+          <div id="sbx-mode-row" class="drawer-section">
+            <label class="control-row">
+              <span>Sandbox Mode</span>
+              <input id="sbx-mode-toggle" type="checkbox" />
+            </label>
+          </div>
 
           <div class="drawer-tabs" role="tablist" aria-label="Sandbox Tabs">
             <button type="button" class="drawer-tab-btn is-active" data-sbx-tab="mutators" role="tab">Physics</button>
@@ -487,7 +489,7 @@
           <div class="drawer-header">
             <div>
               <h2>DEBUG</h2>
-              <div class="sub-stat">Live</div>
+              <div id="dbg-status-label" class="sub-stat">Live</div>
             </div>
             <button id="debug-close" type="button" class="hud-btn" aria-label="Close">Close</button>
           </div>

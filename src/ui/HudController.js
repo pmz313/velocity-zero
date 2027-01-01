@@ -159,6 +159,7 @@ export class HudController {
       // Debug Drawer
       debugDrawer: $('debug-drawer'),
       debugClose: $('debug-close'),
+      dbgStatusLabel: $('dbg-status-label'),
       dbgGizmosToggle: $('dbg-gizmos-toggle'),
       dbgTimeScale: $('dbg-time-scale'),
       dbgTimeScaleVal: $('dbg-time-scale-val'),
@@ -320,6 +321,10 @@ export class HudController {
       }
       dlg.addEventListener('cancel', (e) => {
         e.preventDefault();
+        if (performance.now() - (this._lastDrawerOpenedAt || 0) < 220) {
+          return;
+        }
+        this._lastDialogCancelAt = performance.now();
         this.closeAllDrawers();
       });
     };
@@ -514,6 +519,19 @@ export class HudController {
     });
     this.el.dbgExportJson.addEventListener('click', () => this.cb.onExportDiagnostics());
     this.el.dbgResetSaves.addEventListener('click', () => {
+      if (!this._confirmClearSaves) {
+        this._confirmClearSaves = true;
+        this.el.dbgResetSaves.textContent = 'Confirm Clear?';
+        if (this._confirmClearTimer) clearTimeout(this._confirmClearTimer);
+        this._confirmClearTimer = setTimeout(() => {
+          this._confirmClearSaves = false;
+          if (this.el.dbgResetSaves) this.el.dbgResetSaves.textContent = 'Clear Saves';
+        }, 3500);
+        return;
+      }
+      this._confirmClearSaves = false;
+      if (this._confirmClearTimer) clearTimeout(this._confirmClearTimer);
+      this.el.dbgResetSaves.textContent = 'Clear Saves';
       this.cb.onResetSaves();
       this.refreshTitlePb();
       this.syncSandboxUi();
@@ -537,6 +555,9 @@ export class HudController {
   syncDebugFreezeLabel(frozen) {
     if (this.el.dbgStepPause) {
       this.el.dbgStepPause.textContent = frozen ? 'Resume' : 'Freeze';
+    }
+    if (this.el.dbgStatusLabel) {
+      this.el.dbgStatusLabel.textContent = frozen ? 'Frozen' : 'Live';
     }
   }
 
@@ -656,6 +677,9 @@ export class HudController {
     this.el.titleOverlay.classList.add('is-hidden');
     this.el.finishOverlay.classList.add('is-hidden');
     this.el.hudRoot.classList.remove('is-hidden');
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     const hintBar = document.getElementById('controls-hint-bar');
     if (hintBar) {
       hintBar.classList.remove('is-faded');
@@ -732,10 +756,12 @@ export class HudController {
   }
 
   openDrawer(name) {
+    if (performance.now() - (this._lastDialogCancelAt || 0) < 220) return;
     const map = { pause: this.el.pauseDrawer, sandbox: this.el.sandboxDrawer, debug: this.el.debugDrawer };
     const dlg = map[name];
     if (!dlg || dlg.open) return;
     this.closeAllDrawers(false);
+    this._lastDrawerOpenedAt = performance.now();
     if (name === 'debug') {
       // Non-modal so player can drive runner & orbit camera LIVE while inspecting telemetry!
       dlg.show();

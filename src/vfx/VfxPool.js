@@ -100,8 +100,8 @@ class PooledRibbon {
     this.material.uniforms.uColor.value.setHex(tierColor);
     this.material.uniforms.uTime.value = timeSec;
     this.material.uniforms.uSpeedNorm.value = speedNorm;
-    this.material.uniforms.uOpacity.value = Math.min(0.96, Math.max(0.0, (speed - 5) / 18)) * this.opacityScale;
-    const baseHalfW = Math.min(0.46, 0.1 + speed * 0.0054) * this.widthScale;
+    this.material.uniforms.uOpacity.value = Math.min(0.72, Math.max(0.0, (speed - 5) / 22)) * this.opacityScale;
+    const baseHalfW = Math.min(0.42, 0.1 + speed * 0.0046) * this.widthScale;
     this._rebuildGeometry(baseHalfW, camPos);
   }
 
@@ -639,14 +639,14 @@ export class VfxPool {
       this._sonicConeMat.uniforms.uColor.value.setHex(controller.tier === VELOCITY_TIERS.HYPER ? 0x38bdf8 : 0xff2e97);
       this._sonicConeMat.uniforms.uTime.value = this._elapsedSec;
       this._sonicCone.position.set(
-        controller.pos.x + Math.sin(controller.yaw) * 0.35,
+        controller.pos.x + Math.sin(controller.yaw) * 0.85,
         controller.pos.y + 1.0,
-        controller.pos.z + Math.cos(controller.yaw) * 0.35
+        controller.pos.z + Math.cos(controller.yaw) * 0.85
       );
       this._sonicCone.rotation.y = controller.yaw;
       this._sonicCone.rotation.x = controller.isWallClimbing ? -Math.PI * 0.5 : 0;
-      const baseOp = controller.tier === VELOCITY_TIERS.HYPER ? 0.52 : 0.36;
-      this._sonicConeMat.uniforms.uOpacity.value = baseOp + Math.sin(this._elapsedSec * 26) * 0.08;
+      const baseOp = controller.tier === VELOCITY_TIERS.HYPER ? 0.25 : 0.17;
+      this._sonicConeMat.uniforms.uOpacity.value = baseOp + Math.sin(this._elapsedSec * 26) * 0.04;
     } else {
       this._sonicCone.visible = false;
     }

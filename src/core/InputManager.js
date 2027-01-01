@@ -109,32 +109,50 @@ export class InputManager {
 
   _bindEvents() {
     this._boundHandlers.onKeyDown = (e) => {
-      if (e.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) {
+      const code = e.code;
+      const key = (e.key || '').toLowerCase();
+      const target = e.target;
+      const isTextField =
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') &&
+        target.type !== 'checkbox' &&
+        target.type !== 'range';
+      const isSelect = target instanceof HTMLElement && target.tagName === 'SELECT';
+
+      if (code === 'Escape' || e.key === 'Escape') {
+        if (!e.repeat && (this.isInSession || this.isGameplayActive)) {
+          e.preventDefault();
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          this.eventBus.emit('ui:escapePressed');
+        }
         return;
       }
 
-      const code = e.code;
-      const key = (e.key || '').toLowerCase();
-
-      if (code === 'Escape' || code === 'KeyP' || key === 'p') {
-        if (this.isInSession || this.isGameplayActive) {
+      if (!isTextField && !isSelect && (code === 'KeyP' || key === 'p')) {
+        if (!e.repeat && (this.isInSession || this.isGameplayActive)) {
           e.preventDefault();
           this.eventBus.emit('ui:togglePause');
         }
         return;
       }
 
-      if (code === 'KeyB' || key === 'b') {
-        if (this.isInSession || this.isGameplayActive) {
+      if (code === 'Backquote' || code === 'F3' || e.key === 'F3' || (!isTextField && key === '`')) {
+        if (!e.repeat) {
           e.preventDefault();
-          this.eventBus.emit('ui:toggleSandbox');
+          this.eventBus.emit('ui:toggleDebug');
         }
         return;
       }
 
-      if (code === 'Backquote' || code === 'F3') {
-        e.preventDefault();
-        this.eventBus.emit('ui:toggleDebug');
+      if (isTextField || isSelect) {
+        return;
+      }
+
+      if (code === 'KeyB' || key === 'b') {
+        if (!e.repeat && (this.isInSession || this.isGameplayActive)) {
+          e.preventDefault();
+          this.eventBus.emit('ui:toggleSandbox');
+        }
         return;
       }
 
@@ -297,7 +315,7 @@ export class InputManager {
       }
     };
 
-    window.addEventListener('keydown', this._boundHandlers.onKeyDown, { passive: false });
+    document.addEventListener('keydown', this._boundHandlers.onKeyDown, { capture: true, passive: false });
     window.addEventListener('keyup', this._boundHandlers.onKeyUp);
     window.addEventListener('blur', this._boundHandlers.onBlur);
     document.addEventListener('pointerlockchange', this._boundHandlers.onPointerLockChange);
@@ -556,7 +574,7 @@ export class InputManager {
   }
 
   dispose() {
-    window.removeEventListener('keydown', this._boundHandlers.onKeyDown);
+    document.removeEventListener('keydown', this._boundHandlers.onKeyDown, { capture: true });
     window.removeEventListener('keyup', this._boundHandlers.onKeyUp);
     window.removeEventListener('blur', this._boundHandlers.onBlur);
     document.removeEventListener('pointerlockchange', this._boundHandlers.onPointerLockChange);

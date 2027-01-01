@@ -245,6 +245,13 @@ class GameApp {
   }
 
   _wireCrossCuttingEvents() {
+    this.eventBus.on('ui:escapePressed', () => {
+      if (this.hud.isAnyDrawerOpen()) {
+        this.hud.closeAllDrawers();
+      } else if (this.mode === 'PLAYING') {
+        this.hud.openDrawer('pause');
+      }
+    });
     this.eventBus.on('ui:togglePause', () => {
       if (this.mode === 'PLAYING') this.hud.toggleDrawer('pause');
     });
@@ -733,9 +740,22 @@ class GameApp {
   }
 
   handleSandboxSpawn(kind) {
-    const dist = 6.5;
-    const x = this.controller.pos.x + Math.sin(this.controller.yaw) * dist;
-    const z = this.controller.pos.z + Math.cos(this.controller.yaw) * dist;
+    const px = this.controller.pos.x;
+    const pz = this.controller.pos.z;
+    if (
+      this._lastSpawnOrigin &&
+      Math.hypot(px - this._lastSpawnOrigin.x, pz - this._lastSpawnOrigin.z) < 2.5
+    ) {
+      this._spawnStreakCount = (this._spawnStreakCount || 0) + 1;
+    } else {
+      this._lastSpawnOrigin = { x: px, z: pz };
+      this._spawnStreakCount = 0;
+    }
+
+    const slot = this._spawnStreakCount % 4;
+    const dist = 6.5 + slot * 5.8;
+    const x = px + Math.sin(this.controller.yaw) * dist;
+    const z = pz + Math.cos(this.controller.yaw) * dist;
     const hit = this.physics.raycastDown(x, this.controller.pos.y + 4, z, 22);
     const y = hit ? hit.y : this.controller.pos.y;
     const pos = { x, y, z };
@@ -979,9 +999,15 @@ class GameApp {
       const oy = this._smoothCamY;
       const oz = this.controller.pos.z;
 
-      // Speed- & turn-responsive camera distance so the runner NEVER outruns or leaves frame during sharp turns!
+      // Speed- & turn-responsive camera distance with smooth easing (no abrupt close-snap on sudden stop!)
       const bankPull = Math.abs(this.controller.bankAngle) * 1.5;
-      const idealDist = 6.2 + Math.min(3.6, activeSpd * 0.04) + bankPull;
+      const targetDist = 6.4 + Math.min(3.4, activeSpd * 0.04) + bankPull;
+      if (this._smoothCamDist === undefined) {
+        this._smoothCamDist = targetDist;
+      } else {
+        this._smoothCamDist += (targetDist - this._smoothCamDist) * Math.min(1, 8.5 * frameDt);
+      }
+      const idealDist = this._smoothCamDist;
       const camYaw = this.controller.cameraYaw;
       const camPitch = this.controller.cameraPitch;
       const horizDist = Math.cos(camPitch) * idealDist;
@@ -1017,7 +1043,14 @@ class GameApp {
         lookZ = normalLookZ + (oz - n.z * 2.5 - normalLookZ) * b;
       }
 
-      const frac = this.physics.castCameraRay(ox, oy, oz, desiredX, desiredY, desiredZ, 0.45);
+      const rawFrac = this.physics.castCameraRay(ox, oy, oz, desiredX, desiredY, desiredZ, 0.45);
+      if (this._smoothCamFrac === undefined || rawFrac < this._smoothCamFrac) {
+        // Instant pull-in to avoid ever clipping through walls, smooth pull-out when unobstructed
+        this._smoothCamFrac = rawFrac;
+      } else {
+        this._smoothCamFrac += (rawFrac - this._smoothCamFrac) * Math.min(1, 9.0 * frameDt);
+      }
+      const frac = this._smoothCamFrac;
       let finalX = ox + (desiredX - ox) * frac;
       let finalY = oy + (desiredY - oy) * frac;
       let finalZ = oz + (desiredZ - oz) * frac;
