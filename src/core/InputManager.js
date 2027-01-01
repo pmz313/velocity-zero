@@ -176,11 +176,21 @@ export class InputManager {
         return;
       }
 
+      if ((code === 'KeyG' || key === 'g') && !e.repeat) {
+        e.preventDefault();
+        this.eventBus.emit('sandbox:quickSpawn');
+        return;
+      }
+
       if (code === 'Space') {
         e.preventDefault();
         if (!this.keys.has(code)) {
           this.actionState.jumpJustPressed = true;
         }
+      }
+
+      if ((code === 'KeyE' || code === 'KeyC') && !this.keys.has(code)) {
+        this.actionState.slideJustPressed = true;
       }
 
       if ((code === 'KeyX' || code === 'ControlLeft' || code === 'ControlRight') && !e.repeat) {
@@ -190,6 +200,9 @@ export class InputManager {
 
       if (code === 'KeyV' || code === 'AltLeft' || code === 'AltRight') {
         e.preventDefault();
+        if (!this.keys.has(code)) {
+          this.actionState.focusJustPressed = true;
+        }
       }
 
       if (code === 'KeyF' && !e.repeat) {
@@ -409,11 +422,15 @@ export class InputManager {
       this.actionState.jumpJustPressed = true;
     });
     bindPad(btnBoost, 'boost', null);
-    bindPad(btnSlide, 'slide', null);
+    bindPad(btnSlide, 'slide', () => {
+      this.actionState.slideJustPressed = true;
+    });
     bindPad(btnDash, 'dash', () => {
       this.actionState.dashJustPressed = true;
     });
-    bindPad(btnFocus, 'focus', null);
+    bindPad(btnFocus, 'focus', () => {
+      this.actionState.focusJustPressed = true;
+    });
     bindPad(btnAct, 'act', () => {
       this.actionState.actJustPressed = true;
     });
@@ -559,15 +576,19 @@ export class InputManager {
         this.keys.has('KeyC') ||
         touchSlideHeld ||
         Boolean(gp?.slideHeld),
+      slideJustPressed: Boolean(this.actionState.slideJustPressed),
       dashJustPressed: this.actionState.dashJustPressed || Boolean(gp?.dashJustPressed),
       focusHeld,
+      focusJustPressed: Boolean(this.actionState.focusJustPressed),
       actJustPressed: this.actionState.actJustPressed || Boolean(gp?.actJustPressed),
     };
 
     this.actionState.camDeltaX = 0;
     this.actionState.camDeltaY = 0;
     this.actionState.jumpJustPressed = false;
+    this.actionState.slideJustPressed = false;
     this.actionState.dashJustPressed = false;
+    this.actionState.focusJustPressed = false;
     this.actionState.actJustPressed = false;
 
     return out;

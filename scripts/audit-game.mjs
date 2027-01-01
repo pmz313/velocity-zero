@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { EventBus } from '../src/core/EventBus.js';
+import { computeCircuitMedalTimes, evaluateCircuitMedal } from '../src/core/Storage.js';
 import { PhysicsWorld } from '../src/sim/PhysicsWorld.js';
 import { SpeedsterController, createDefaultSimConfig, WATER_RUN_MIN_SPEED } from '../src/sim/SpeedsterController.js';
 import { RivalRaceSystem } from '../src/sim/RivalRaceSystem.js';
+import { ReplaySystem } from '../src/sim/ReplaySystem.js';
+import { RogueSpeedsterSystem } from '../src/sim/RogueSpeedsterSystem.js';
 import { VoxelCityWorld, GRAND_LAKE_BOUNDS, WATER_Y } from '../src/world/VoxelCityFramework.js';
 import { DestructionSystem } from '../src/world/DestructionSystem.js';
 import { CrowdAndDispatchSystem } from '../src/world/CrowdAndDispatchSystem.js';
@@ -807,6 +810,99 @@ let totalPropsTested = 0;
       sound.dispose();
     }
 
+    // I. v6.0 QUALITY-OF-LIFE & FUN-FACTOR PACK AUDIT
+    {
+      // I1. Precision Landing Kinetic Roll (buffers Slide right before touchdown; 0ms coyote time untouched!)
+      let perfectLanded = false;
+      busE.on('player:perfectLanding', () => (perfectLanded = true));
+      ctrlE.teleportTo({ x: 23, y: 12.0, z: 10, yaw: Math.PI }, true);
+      ctrlE.cameraYaw = 0;
+      ctrlE.isGrounded = false;
+      ctrlE.vel.z = -32;
+      ctrlE.vel.y = -20;
+      ctrlE.overdrive = 20;
+      let landTick = 0;
+      for (let i = 0; i < 45 && !perfectLanded; i++) {
+        // Press Slide just before hitting street y=0
+        const nearGround = ctrlE.pos.y < 1.8 && ctrlE.vel.y < -12;
+        ctrlE.step(DT, {
+          ...IDLE,
+          moveY: 1,
+          slideHeld: nearGround,
+          slideJustPressed: nearGround && landTick === 0,
+        });
+        if (nearGround) landTick++;
+      }
+      assert.equal(perfectLanded, true, 'Tapping Slide right before high drop MUST trigger Precision Landing Kinetic Roll');
+      assert.ok(ctrlE.horizontalSpeed >= 46, `Precision Landing must boost speed >= 46 m/s (got ${ctrlE.horizontalSpeed.toFixed(1)})`);
+      assert.ok(ctrlE.overdrive >= 35, 'Precision Landing must grant bonus Overdrive');
+
+      // I2. High-Speed Wall Skim Near-Miss Bonus
+      let wallSkimmed = false;
+      busE.on('player:wallSkim', () => (wallSkimmed = true));
+      physE.addBox({ minX: 700, maxX: 716, minY: 0, maxY: 45, minZ: 680, maxZ: 740, tag: 'building', wallRunnable: true });
+      physE.addBox({ minX: 690, maxX: 700, minY: -2, maxY: 0, minZ: 680, maxZ: 740, tag: 'ground' });
+      ctrlE.teleportTo({ x: 698.5, y: 0.02, z: 732, yaw: Math.PI }, true);
+      ctrlE.cameraYaw = 0;
+      ctrlE.step(DT, IDLE);
+      ctrlE.vel.z = -52;
+      ctrlE.overdrive = 30;
+      for (let i = 0; i < 12 && !wallSkimmed; i++) {
+        ctrlE.step(DT, { ...IDLE, moveY: 1, boostHeld: true });
+      }
+      assert.equal(wallSkimmed, true, 'Sprinting past a skyscraper wall at >=42 m/s MUST trigger WALL SKIM near-miss bonus');
+
+      // I3. Grindable Rooftop Sky-Cables & Spontaneous 4-Ring Kinetic Chains
+      const skyCables = physE.rails.filter((r) => r.tag === 'rooftop_cable');
+      assert.ok(skyCables.length >= 4, `Metropolis chunks MUST generate grindable rooftop_cable rails (found ${skyCables.length})`);
+      const chainId = worldE.spawnRingChain({ x: 0, y: 8, z: -20 }, Math.PI);
+      assert.ok(chainId, 'Passing a world speed ring MUST spawn a 4-ring Spontaneous Kinetic Chain');
+      assert.equal(worldE._activeRingChain.rings.length, 4, 'Spontaneous Kinetic Chain MUST create 4 aerial rings');
+      const ringTriggerIds = worldE._activeRingChain.rings.map((r) => r.triggerId);
+      let chainRes = null;
+      for (const tid of ringTriggerIds) {
+        chainRes = worldE.consumeChainRing(tid, chainId);
+      }
+      assert.ok(chainRes && chainRes.completed && chainRes.count === 4, 'Clearing all 4 chain rings MUST complete the Ring Chain Jackpot');
+
+      // I4. Ranked Circuit Medals & Built-in Gold Pace Ghost
+      const medalTimes = computeCircuitMedalTimes(1200);
+      assert.equal(evaluateCircuitMedal(medalTimes.ZERO - 100, medalTimes)?.id, 'ZERO', 'Sub-ZERO time must earn ZERO ACE medal');
+      assert.equal(evaluateCircuitMedal(medalTimes.GOLD - 100, medalTimes)?.id, 'GOLD', 'Sub-GOLD time must earn GOLD medal');
+      assert.equal(evaluateCircuitMedal(medalTimes.SILVER - 100, medalTimes)?.id, 'SILVER', 'Sub-SILVER time must earn SILVER medal');
+      assert.equal(evaluateCircuitMedal(medalTimes.BRONZE - 100, medalTimes)?.id, 'BRONZE', 'Sub-BRONZE time must earn BRONZE medal');
+      assert.equal(evaluateCircuitMedal(medalTimes.BRONZE + 5000, medalTimes), null, 'Over-BRONZE time must earn no medal');
+
+      const mockStorage = { state: { ghost: null }, getGhost() { return null; }, saveGhost() {} };
+      const replay = new ReplaySystem({ storage: mockStorage });
+      replay.configurePaceGhost(
+        'SOLAR-777',
+        [worldE.spawn, ...worldE.checkpoints, worldE.finish],
+        medalTimes.GOLD
+      );
+      replay.startRun('SOLAR-777', { usePaceFallback: true });
+      assert.ok(replay.activeGhost?.isPaceGhost, 'Ranked mode with no saved PB ghost MUST auto-load built-in Gold Pace Ghost');
+      const sampled = replay.sampleGhost(medalTimes.GOLD * 0.5);
+      assert.ok(sampled && Number.isFinite(sampled.x), 'Gold Pace Ghost MUST sample smooth interpolated 3D position');
+
+      // I5. Free-Roam Rogue Speedster Boss Encounters
+      let rogueDefeatedEvt = false;
+      busE.on('rogue:takedown', () => (rogueDefeatedEvt = true));
+      const rogueSys = new RogueSpeedsterSystem({ eventBus: busE });
+      const rogue = rogueSys.spawnNear(ctrlE);
+      assert.ok(rogue && rogue.name, 'RogueSpeedsterSystem.spawnNear MUST spawn a named crimson rival');
+      // Place player right beside Rogue with active Phase Dash -> MUST execute Takedown!
+      ctrlE.pos.x = rogue.pos.x;
+      ctrlE.pos.y = rogue.pos.y;
+      ctrlE.pos.z = rogue.pos.z + 4.0;
+      ctrlE.phaseTimer = 0.25;
+      ctrlE.overdrive = 15;
+      rogueSys.step(DT, ctrlE, physE, { enabled: true, actJustPressed: false });
+      assert.equal(rogueDefeatedEvt, true, 'Phase Dashing through a Free-Roam Rogue Speedster MUST execute a takedown');
+      assert.equal(rogueSys.stats.defeated, 1, 'Rogue takedown must increment defeated counter');
+      assert.equal(ctrlE.overdrive, 100, 'Rogue takedown must refill Overdrive to 100%');
+    }
+
     disposeRig(rigE);
   }
 
@@ -814,7 +910,7 @@ let totalPropsTested = 0;
     (1 - world.activeQuantizedBytes / Math.max(1, world.activeUnquantizedBytes)) * 100
   );
   console.log(
-    `AUDIT PASSED [v5.7 ALL 11 OPTIMIZATIONS VERIFIED]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Ground Turns & Ballistic Jumps, 78m Pylon Climb (${pylonPeakY.toFixed(1)}m), Parkour + Speedster + Phase 2 Racing verified, Quantized Trim-Sheet Chunks (-${vramSavings}% VRAM, Int16/Int8/Uint8 + Baked AO), ${world.skylineImpostors.activeCount} LOD2 Skyline Impostors (1 draw), Frustum + 2.5D Occlusion Culling + 1-Draw Instanced Debris + Baked ContactShadows + Reactive Doppler Audio verified, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
+    `AUDIT PASSED [v6.0 QOL & FUN-FACTOR + ALL 11 OPTIMIZATIONS VERIFIED]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Ground Turns & Ballistic Jumps, 78m Pylon Climb (${pylonPeakY.toFixed(1)}m), Parkour + Speedster + Phase 2 Racing + v6.0 Precision Landing/Wall Skims/Sky-Cables/Ring Chains/Medals/Gold Pace Ghost/Rogue Speedsters verified, Quantized Trim-Sheet Chunks (-${vramSavings}% VRAM), ${world.skylineImpostors.activeCount} LOD2 Impostors, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
   );
 
   disposeRig(rig);

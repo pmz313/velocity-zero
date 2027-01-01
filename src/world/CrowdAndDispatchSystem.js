@@ -379,6 +379,7 @@ export class CrowdAndDispatchSystem {
           p.stateTimer = 2.2;
           this.stats.nearMisses++;
           controller.addOverdrive(14);
+          controller.bumpCombo('PED SKIM', 150);
           this.eventBus.emit('crowd:nearMiss', {
             pos: { x: p.x, y: p.y + 1.2, z: p.z },
             role: p.role,

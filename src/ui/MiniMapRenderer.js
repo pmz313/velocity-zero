@@ -198,6 +198,22 @@ export class MiniMapRenderer {
       }
     }
 
+    // Active Free-Roam Rogue Speedster Boss blip (pulsing crimson diamond!)
+    if (state.rogue) {
+      const rm = this._clampToEdge(toMap(state.rogue.pos.x, state.rogue.pos.z), cx, cy, rad - 7);
+      const pulse = 0.5 + 0.5 * Math.sin((timeSec || 0) * 10);
+      ctx.save();
+      ctx.translate(rm.x, rm.y);
+      ctx.rotate(Math.PI * 0.25);
+      const sz = 5.4 + pulse * 1.8;
+      ctx.fillStyle = '#ff2e55';
+      ctx.fillRect(-sz * 0.5, -sz * 0.5, sz, sz);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(-sz * 0.5, -sz * 0.5, sz, sz);
+      ctx.restore();
+    }
+
     // Replay Ghost marker
     if (ghostSample && !ghostSample.done) {
       const gm = this._clampToEdge(toMap(ghostSample.x, ghostSample.z), cx, cy, rad - 6);

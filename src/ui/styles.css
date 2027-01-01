@@ -1918,4 +1918,62 @@ details.menu-disclosure[open] > summary::before {
   }
 }
 
+/* ==================== v6.0 QOL, FOCUS GLOW, MEDALS & CONTROLS SHEET ==================== */
+.controls-sheet {
+  gap: 5px;
+}
+
+.ctrl-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.ctrl-line kbd {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.telemetry-card.is-focusing {
+  border-color: rgba(0, 229, 255, 0.85);
+  box-shadow: 0 0 24px rgba(0, 229, 255, 0.38), inset 0 0 12px rgba(0, 229, 255, 0.22);
+}
+
+.overdrive-bar-track.is-empty-pulse {
+  box-shadow: 0 0 0 2px rgba(255, 183, 3, 0.85);
+  background: rgba(255, 183, 3, 0.28);
+}
+
+.medal-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  border: 1px solid currentColor;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.medal-badge.is-hidden {
+  display: none;
+}
+
+.medal-badge.medal-ZERO { color: #00e5ff; background: rgba(0, 229, 255, 0.16); }
+.medal-badge.medal-GOLD { color: #ffb703; background: rgba(255, 183, 3, 0.18); }
+.medal-badge.medal-SILVER { color: #e2e8f0; background: rgba(226, 232, 240, 0.16); }
+.medal-badge.medal-BRONZE { color: #fb923c; background: rgba(249, 115, 22, 0.18); }
+
 

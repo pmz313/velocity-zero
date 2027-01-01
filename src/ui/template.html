@@ -121,7 +121,7 @@
         </div>
 
         <footer class="hud-bottom-bar">
-          <div class="hud-plate telemetry-card">
+          <div id="hud-telemetry-card" class="hud-plate telemetry-card">
             <div class="speed-gauge-wrap">
               <svg class="speed-gauge-svg" viewBox="0 0 72 72" aria-hidden="true">
                 <circle class="speed-gauge-bg" cx="36" cy="36" r="31"></circle>
@@ -138,7 +138,7 @@
                 <span id="hud-tier-pill" class="tier-pill">CRUISE</span>
                 <span id="hud-rescues-label" class="sub-stat">FLOW 0</span>
               </div>
-              <div class="overdrive-bar-track" aria-label="Boost Energy">
+              <div id="hud-overdrive-track" class="overdrive-bar-track" aria-label="Boost Energy">
                 <div id="hud-overdrive-fill" class="overdrive-bar-fill"></div>
               </div>
               <div class="ground-meta-row">
@@ -154,7 +154,7 @@
           <div id="controls-hint-bar" class="hud-plate controls-hint-bar">
             <span><kbd>Shift</kbd>Boost</span>
             <span><kbd>Space</kbd>Jump</span>
-            <span><kbd>E</kbd>Slide</span>
+            <span><kbd>E</kbd>Slide/Roll</span>
             <span><kbd>X</kbd>Dash</span>
             <span><kbd>V</kbd>Focus</span>
             <span><kbd>H</kbd>HUD</span>
@@ -172,7 +172,7 @@
       <div class="title-card title-card-minimal">
         <div class="brand-header">
           <div class="brand-top-row">
-            <span class="brand-eyebrow">Voxel Metropolis · v5.9</span>
+            <span class="brand-eyebrow">Voxel Metropolis · v6.0</span>
             <span id="title-pb-text" class="pb-pill">PB --:--.---</span>
           </div>
           <h1 class="brand-title">VELOCITY <span class="brand-slash">//</span> ZERO</h1>
@@ -228,7 +228,10 @@
     <section id="finish-overlay" class="overlay-screen is-hidden" aria-label="Run Complete">
       <div class="title-card" style="max-width: 480px;">
         <div>
-          <div class="brand-eyebrow">Results</div>
+          <div class="brand-top-row">
+            <span class="brand-eyebrow">Results</span>
+            <span id="finish-medal-badge" class="medal-badge is-hidden">GOLD</span>
+          </div>
           <h2 id="finish-title" class="brand-title" style="font-size: 28px;">RUN COMPLETE</h2>
           <p id="finish-subtitle" class="brand-sub"></p>
         </div>
@@ -351,6 +354,31 @@
                 <span>Auto-Cam</span>
                 <input id="pause-autofollow" type="checkbox" checked />
               </label>
+              <label class="control-row">
+                <span>Precision Steer</span>
+                <input id="pause-precision-steer" type="checkbox" checked />
+              </label>
+              <label class="control-row">
+                <span>Reduced Motion</span>
+                <input id="pause-reduced-motion" type="checkbox" />
+              </label>
+            </div>
+          </details>
+
+          <details class="menu-disclosure">
+            <summary>Controls</summary>
+            <div class="disclosure-body controls-sheet">
+              <div class="ctrl-line"><span>Move / Carve</span><kbd>WASD / Arrows</kbd></div>
+              <div class="ctrl-line"><span>Turbo Boost</span><kbd>Shift</kbd></div>
+              <div class="ctrl-line"><span>Jump (0ms Coyote)</span><kbd>Space</kbd></div>
+              <div class="ctrl-line"><span>Slide / Perfect Roll</span><kbd>E / C</kbd></div>
+              <div class="ctrl-line"><span>Phase Dash / Takedown</span><kbd>X / Ctrl</kbd></div>
+              <div class="ctrl-line"><span>Kinetic Focus (Slow-Mo)</span><kbd>V / Alt</kbd></div>
+              <div class="ctrl-line"><span>Rescue / Takedown</span><kbd>F / Click</kbd></div>
+              <div class="ctrl-line"><span>Recenter Camera</span><kbd>Q / Mid-Click</kbd></div>
+              <div class="ctrl-line"><span>Quick Sandbox Spawn</span><kbd>G</kbd></div>
+              <div class="ctrl-line"><span>Restart / HUD / Sandbox</span><kbd>R / H / B</kbd></div>
+              <div class="ctrl-line"><span>Menu / Debug</span><kbd>Esc / F3</kbd></div>
             </div>
           </details>
         </div>

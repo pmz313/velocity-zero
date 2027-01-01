@@ -8,13 +8,14 @@ import {
   WebGLRenderer,
 } from 'three';
 import { EventBus } from './core/EventBus.js';
-import { StorageManager } from './core/Storage.js';
+import { StorageManager, MEDAL_TIERS, computeCircuitMedalTimes, evaluateCircuitMedal } from './core/Storage.js';
 import { InputManager } from './core/InputManager.js';
 import { DebugGizmos } from './core/DebugGizmos.js';
 import { PhysicsWorld } from './sim/PhysicsWorld.js';
 import { SpeedsterController, createDefaultSimConfig, VELOCITY_TIERS } from './sim/SpeedsterController.js';
 import { ReplaySystem } from './sim/ReplaySystem.js';
 import { RivalRaceSystem } from './sim/RivalRaceSystem.js';
+import { RogueSpeedsterSystem } from './sim/RogueSpeedsterSystem.js';
 import { VoxelCityWorld } from './world/VoxelCityFramework.js';
 import { createProceduralEnvMap } from './world/ProceduralTextures.js';
 import { AvatarRig, TIER_COLORS } from './world/AvatarRig.js';
@@ -24,7 +25,7 @@ import { DestructionSystem } from './world/DestructionSystem.js';
 import { CrowdAndDispatchSystem } from './world/CrowdAndDispatchSystem.js';
 import { VfxPool, WEATHER_PRESETS } from './vfx/VfxPool.js';
 import { SoundEngine } from './audio/SoundEngine.js';
-import { HudController } from './ui/HudController.js';
+import { HudController, formatTimeMs } from './ui/HudController.js';
 import { MiniMapRenderer } from './ui/MiniMapRenderer.js';
 
 const FIXED_DT = 1 / 60;
@@ -69,6 +70,8 @@ class GameApp {
     });
     this.replay = new ReplaySystem({ storage: this.storage });
     this.raceSystem = new RivalRaceSystem({ eventBus: this.eventBus });
+    this.rogueSystem = new RogueSpeedsterSystem({ eventBus: this.eventBus });
+    this.circuitMedalTimes = null;
     this.sound = new SoundEngine({ storage: this.storage });
     this.vfx = new VfxPool({
       scene: this.scene,
@@ -96,8 +99,11 @@ class GameApp {
     this.avatar = new AvatarRig({ ghost: false });
     this.ghostRig = new AvatarRig({ ghost: true });
     this.ghostRig.root.visible = false;
+    this.rogueRig = new AvatarRig({ ghost: false });
+    this.rogueRig.root.visible = false;
     this.scene.add(this.avatar.root);
     this.scene.add(this.ghostRig.root);
+    this.scene.add(this.rogueRig.root);
     this.rivalVisuals = new RivalVisuals({ scene: this.scene });
     this.contactShadows = new ContactShadows({ scene: this.scene });
     this._rivalWhooshCooldowns = new Map();
@@ -278,6 +284,40 @@ class GameApp {
         this.restartRun();
       }
     });
+    this.eventBus.on('sandbox:quickSpawn', () => {
+      if (this.mode === 'PLAYING' && this.simConfig.isSandbox && !this.hud.isAnyDrawerOpen()) {
+        this.handleSandboxSpawn(this.hud.getSelectedSpawnKind());
+      }
+    });
+    this.eventBus.on('player:focusEmpty', () => {
+      this.hud.pulseEmptyBoost();
+      this.sound.playJumpMissed();
+    });
+    this.eventBus.on('player:perfectLanding', ({ pos }) => {
+      this.sound.playBoostSurge();
+      this.vfx.spawnShockwave(pos, 0xffb703, 9.2, 0.42);
+      this.vfx.spawnSparkBurst(pos, 0xffb703, 18, 12, 5.5);
+      this.vfx.triggerScreenFlash(0xffb703, 0.24);
+      this._fovKick = Math.max(this._fovKick, 10);
+      this._camShake = Math.max(this._camShake, 0.24);
+      this.hud.pushToast('PERFECT LANDING! +350', '#ffb703');
+    });
+    this.eventBus.on('player:wallSkim', ({ pos }) => {
+      this.vfx.spawnSparkBurst(pos, 0x00e5ff, 10, 9.5, 4.0);
+    });
+    this.eventBus.on('rogue:spawn', ({ name }) => {
+      this.sound.playCheckpoint();
+      this.hud.pushToast(`ROGUE SPOTTED · ${name}`, '#ff2e55', 2200);
+    });
+    this.eventBus.on('rogue:takedown', ({ name, pos }) => {
+      this.sound.playFinish();
+      this.vfx.spawnShockwave(pos, 0xff2e55, 13.5, 0.6);
+      this.vfx.spawnSparkBurst(pos, 0x00e5ff, 26, 15, 7);
+      this.vfx.triggerScreenFlash(0xff2e55, 0.3);
+      this._fovKick = Math.max(this._fovKick, 12);
+      this._camShake = Math.max(this._camShake, 0.34);
+      this.hud.pushToast(`TAKEDOWN · ${name} (+1500)`, '#ff2e55', 2400);
+    });
 
     this.eventBus.on('player:footstep', ({ pos, speed, tier, onWater }) => {
       this.sound.playFootstep(speed, Boolean(onWater));
@@ -426,12 +466,28 @@ class GameApp {
       this.vfx.spawnSparkBurst(pos, 0xff2e97, 14, 9, 8.5);
       this.vfx.triggerScreenFlash(0xff2e97, 0.18);
     });
-    this.eventBus.on('trigger:speedRing', ({ pos }) => {
+    this.eventBus.on('trigger:speedRing', ({ pos, id, data }) => {
       this.sound.playBoostSurge();
-      this.vfx.spawnShockwave(pos, 0xffb703, 8.5, 0.42);
-      this.vfx.spawnSparkBurst(pos, 0xffb703, 16, 12, 5);
-      this.vfx.triggerScreenFlash(0xffb703, 0.22);
+      this.vfx.spawnShockwave(pos, data?.chainId ? 0x00e5ff : 0xffb703, 8.5, 0.42);
+      this.vfx.spawnSparkBurst(pos, data?.chainId ? 0x00e5ff : 0xffb703, 16, 12, 5);
+      this.vfx.triggerScreenFlash(data?.chainId ? 0x00e5ff : 0xffb703, 0.22);
       this._fovKick = Math.max(this._fovKick, 9);
+
+      if (data?.chainId) {
+        const res = this.world.consumeChainRing(id, data.chainId);
+        if (res.completed) {
+          this.controller.addOverdrive(100);
+          this.controller.bumpCombo('RING CHAIN JACKPOT', 1200);
+          this.sound.playFinish();
+          this.vfx.spawnShockwave(pos, 0x00e5ff, 12, 0.55);
+          this.hud.pushToast('RING CHAIN JACKPOT! +1200', '#00e5ff', 2200);
+        } else if (res.active) {
+          this.hud.pushToast(`RING CHAIN ${res.count}/${res.total}`, '#00e5ff', 1000);
+        }
+      } else if (this.simConfig.isFreeRoam || this.simConfig.isSandbox) {
+        this.world.spawnRingChain(pos, this.controller.yaw);
+        this.hud.pushToast('RING CHAIN IGNITED! (4 RINGS)', '#ffb703', 1500);
+      }
     });
     this.eventBus.on('trigger:checkpoint', ({ index, pos }) => {
       this.sound.playCheckpoint();
@@ -567,6 +623,8 @@ class GameApp {
     this.renderer.setPixelRatio(Math.min(rawDpr, cap));
     this.crowds.setBypassDispatches(s.profile === 'time-trial' || this.simConfig.mode === 'race');
     this.simConfig.autoFollowCamera = s.autoFollowCamera !== false;
+    this.simConfig.precisionSteering = s.precisionSteering !== false;
+    this.vfx.setReducedMotion(Boolean(s.reducedMotion));
     this.raceSystem.setDifficulty(s.rivalDifficulty || 'apex');
     const p = this.vfx.applyWeather(s.weather);
     this.world.syncWaterEnvironment(p.fog, p.skyMid, p.fogNear, p.fogFar);
@@ -592,6 +650,15 @@ class GameApp {
       this.world.setCircuitVisible(isCircuit);
       this.raceSystem.configureCircuit(summary.spawn, summary.checkpoints, summary.finish);
 
+      // Compute deterministic Seed Medal Thresholds & built-in Gold Pace Ghost
+      const circuitPts = [summary.spawn, ...summary.checkpoints, summary.finish];
+      let circuitDist = 0;
+      for (let i = 0; i < circuitPts.length - 1; i++) {
+        circuitDist += Math.hypot(circuitPts[i + 1].x - circuitPts[i].x, circuitPts[i + 1].z - circuitPts[i].z);
+      }
+      this.circuitMedalTimes = computeCircuitMedalTimes(circuitDist);
+      this.replay.configurePaceGhost(summary.seed, circuitPts, this.circuitMedalTimes.GOLD);
+
       this.controller.fallResetY = summary.fallResetY;
       this.controller.resetToSpawn(summary.spawn);
       this._smoothCamY = null;
@@ -599,6 +666,8 @@ class GameApp {
       this.vfx.resetTrails(this.avatar);
       this.raceSystem.reset({ active: this.simConfig.mode === 'race', difficulty: s.rivalDifficulty || 'apex' });
       this.rivalVisuals.reset(this.raceSystem.rivals);
+      this.rogueSystem.reset({ active: this.simConfig.mode === 'freeroam' });
+      this.rogueRig.root.visible = false;
       this.replay.routeMarker = null;
       this.gizmos.setRouteMarker(null);
       if (this.gizmos.enabled) this.gizmos.rebuildStaticWireframes();
@@ -638,9 +707,12 @@ class GameApp {
       this.simConfig.timeScale = 1.0;
       this.raceSystem.reset({ active: false });
       this.rivalVisuals.reset([]);
+      this.rogueSystem.reset({ active: true });
     } else {
       this.raceSystem.reset({ active: false });
       this.rivalVisuals.reset([]);
+      this.rogueSystem.reset({ active: false });
+      this.rogueRig.root.visible = false;
     }
     this.hud.syncSandboxUi(this._describeGhostStatus());
   }
@@ -681,6 +753,7 @@ class GameApp {
       this._accumulator = 0;
       this._smoothCamY = null;
       this.world.resetCheckpointVisuals();
+      this.world.clearRingChain();
       this.world.clearDynamicSpawns();
       const isCircuit = this.simConfig.mode === 'ranked' || this.simConfig.mode === 'race';
       this.world.setCircuitVisible(isCircuit);
@@ -691,13 +764,15 @@ class GameApp {
       this.avatar.updateFromController(this.controller);
       this.vfx.resetTrails(this.avatar);
       this.vfx.setDraftCharge(0);
-      this.replay.startRun(this.world.seedString);
+      this.replay.startRun(this.world.seedString, { usePaceFallback: this.simConfig.mode === 'ranked' });
       this.ghostRig.root.visible = false;
       this.raceSystem.reset({
         active: this.simConfig.mode === 'race',
         difficulty: this.storage.state.settings.rivalDifficulty || 'apex',
       });
       this.rivalVisuals.reset(this.raceSystem.rivals);
+      this.rogueSystem.reset({ active: this.simConfig.mode === 'freeroam' });
+      this.rogueRig.root.visible = false;
       if (this.gizmos.enabled) this.gizmos.rebuildStaticWireframes();
       const openName = this.hud.getOpenDrawerName();
       this.input.setInSession(true);
@@ -800,9 +875,10 @@ class GameApp {
     if (!g || (g.seed && g.seed !== this.world.seedString)) {
       return `No ghost saved for seed ${this.world.seedString}`;
     }
-    return `${g.frames.length} frames (${(g.durationMs / 1000).toFixed(2)}s · ${g.seed}) · ${
-      this.replay.ghostPlaybackEnabled ? 'ON' : 'OFF'
-    }`;
+    const label = g.isPaceGhost
+      ? `Gold Pace Ghost (${(g.durationMs / 1000).toFixed(2)}s · ${g.seed})`
+      : `${g.frames.length} frames (${(g.durationMs / 1000).toFixed(2)}s · ${g.seed})`;
+    return `${label} · ${this.replay.ghostPlaybackEnabled ? 'ON' : 'OFF'}`;
   }
 
   _handleCircuitFinish() {
@@ -826,6 +902,23 @@ class GameApp {
       this.storage.recordRaceWin(this.world.seedString, { isSandbox: this.simConfig.isSandbox });
     }
 
+    const isOfficial = !this.simConfig.isSandbox && !this.simConfig.isFreeRoam && !this.controller.practiceGraceUsedInRun;
+    const earnedMedal = isOfficial ? evaluateCircuitMedal(this.runElapsedMs, this.circuitMedalTimes) : null;
+    let nextMedalHint = '';
+    if (isOfficial && this.circuitMedalTimes) {
+      if (!earnedMedal) {
+        nextMedalHint = `BRONZE target: ${formatTimeMs(this.circuitMedalTimes.BRONZE)}`;
+      } else {
+        const idx = MEDAL_TIERS.findIndex((m) => m.id === earnedMedal.id);
+        if (idx > 0) {
+          const nextTier = MEDAL_TIERS[idx - 1];
+          nextMedalHint = `Next ${nextTier.label}: ${formatTimeMs(this.circuitMedalTimes[nextTier.id])}`;
+        } else {
+          nextMedalHint = 'MAX TIER · ZERO ACE ACHIEVED';
+        }
+      }
+    }
+
     const res = this.storage.recordRunResult(
       {
         timeMs: this.runElapsedMs,
@@ -834,6 +927,7 @@ class GameApp {
         rescues: this.crowds.stats.dispatchesCleared,
         seed: this.world.seedString,
         splits: this.runSplits.slice(),
+        medal: earnedMedal?.id || null,
       },
       {
         isSandbox: this.simConfig.isSandbox || this.simConfig.isFreeRoam,
@@ -855,6 +949,8 @@ class GameApp {
       isSandbox: this.simConfig.isSandbox,
       practiceGraceUsed: this.controller.practiceGraceUsedInRun,
       isNewPB: res.isNewPB,
+      medal: earnedMedal,
+      nextMedalHint,
       isRace,
       raceRank,
       standings,
@@ -941,6 +1037,11 @@ class GameApp {
     this.controller.step(dt, input);
     const ghostSample = this.replay.sampleGhost(this.runElapsedMs, this.world.seedString);
     this.raceSystem.step(dt, this.controller, this.runElapsedMs, ghostSample);
+    this.rogueSystem.step(dt, this.controller, this.physics, {
+      enabled: this.simConfig.mode === 'freeroam',
+      actJustPressed: input.actJustPressed,
+    });
+    this.world.tickRingChain(dt);
     this.destruction.update(dt, this.controller);
     this.crowds.update(dt, this.controller, input.actJustPressed, this.totalTimeSec);
     this.runElapsedMs += dt * 1000;
@@ -972,6 +1073,24 @@ class GameApp {
       this.avatar.updateFromController(this.controller);
       const ghostSample = this.replay.sampleGhost(this.runElapsedMs, this.world.seedString);
       this.ghostRig.updateFromGhostSample(ghostSample, this.totalTimeSec);
+      const rogue = this.rogueSystem.rogue;
+      if (rogue) {
+        this.rogueRig.updateFromGhostSample(
+          { x: rogue.pos.x, y: rogue.pos.y, z: rogue.pos.z, yaw: rogue.yaw, speed: rogue.speed, tierIdx: 2 },
+          this.totalTimeSec
+        );
+        if (Math.random() < 0.45) {
+          this.vfx.spawnSparkBurst(
+            { x: rogue.pos.x, y: rogue.pos.y + 0.9, z: rogue.pos.z },
+            0xff2e55,
+            1,
+            5.0,
+            2.5
+          );
+        }
+      } else {
+        this.rogueRig.root.visible = false;
+      }
       this.rivalVisuals.update(frameDt, this.raceSystem);
       this.contactShadows.update({
         controller: this.controller,
@@ -1125,6 +1244,9 @@ class GameApp {
         } else {
           wpTarget = { x: this.world.finish.x, z: this.world.finish.z, label: 'FINISH', color: '#ffb703' };
         }
+      } else if (this.rogueSystem.rogue) {
+        const rg = this.rogueSystem.rogue;
+        wpTarget = { x: rg.pos.x, z: rg.pos.z, label: 'ROGUE', color: '#ff2e55' };
       } else if (this.crowds.nearestDispatchInfo) {
         const d = this.crowds.nearestDispatchInfo;
         wpTarget = {
@@ -1148,6 +1270,10 @@ class GameApp {
         const relDeg = (Math.atan2(rightDot, fwdDot) * 180) / Math.PI;
         waypoint = { label: wpTarget.label, distance: dist, relDeg, color: wpTarget.color };
       }
+
+      const activeNearestAct = this.rogueSystem.rogue?.inRange
+        ? { id: this.rogueSystem.rogue.id, inRange: true, verb: 'TAKEDOWN' }
+        : this.crowds.nearestDispatchInfo;
 
       const ch = this.world.worldToChunk(this.controller.pos.x, this.controller.pos.z);
       const perks = this.controller.getFlowPerks();
@@ -1181,7 +1307,7 @@ class GameApp {
         flowScore: this.controller.flowScore,
         pendingFlowScore: this.controller.pendingFlowScore,
         flowPerkTier: perks.tierName,
-        nearestDispatch: this.crowds.nearestDispatchInfo,
+        nearestDispatch: activeNearestAct,
         cameraYaw: camYaw,
         waypoint,
       });
@@ -1190,6 +1316,7 @@ class GameApp {
         controller: this.controller,
         world: this.world,
         raceSystem: this.raceSystem,
+        rogue: this.rogueSystem.rogue,
         ghostSample,
         crowds: this.crowds,
         simConfig: this.simConfig,
@@ -1226,7 +1353,9 @@ class GameApp {
       this.totalTimeSec += clampedDt;
 
       if (this.mode === 'PLAYING' && !this.drawerPaused && !this.debugFrozen) {
-        const effScale = this.controller.updateFocusRealtime(clampedDt, this.input.isFocusHeld());
+        const focusEdge = Boolean(this.input.actionState.focusJustPressed);
+        this.input.actionState.focusJustPressed = false;
+        const effScale = this.controller.updateFocusRealtime(clampedDt, this.input.isFocusHeld(), focusEdge);
         this._accumulator += clampedDt * effScale;
         let steps = 0;
         while (this._accumulator >= FIXED_DT && steps < MAX_SUBSTEPS) {

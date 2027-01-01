@@ -7,12 +7,38 @@
 const STORAGE_KEY = 'velocity_zero_v4_metropolis';
 const SCHEMA_VERSION = 4;
 
+export const MEDAL_TIERS = [
+  { id: 'ZERO', label: 'ZERO ACE', avgSpeed: 60, color: '#00e5ff' },
+  { id: 'GOLD', label: 'GOLD', avgSpeed: 46, color: '#ffb703' },
+  { id: 'SILVER', label: 'SILVER', avgSpeed: 34, color: '#e2e8f0' },
+  { id: 'BRONZE', label: 'BRONZE', avgSpeed: 22, color: '#f97316' },
+];
+
+export function computeCircuitMedalTimes(totalDistanceMeters) {
+  const dist = Math.max(240, Number(totalDistanceMeters) || 1200);
+  return {
+    ZERO: Math.round((dist / 60) * 1000),
+    GOLD: Math.round((dist / 46) * 1000),
+    SILVER: Math.round((dist / 34) * 1000),
+    BRONZE: Math.round((dist / 22) * 1000),
+  };
+}
+
+export function evaluateCircuitMedal(timeMs, medalTimes) {
+  if (!medalTimes || !Number.isFinite(timeMs) || timeMs <= 0) return null;
+  if (timeMs <= medalTimes.ZERO) return MEDAL_TIERS[0];
+  if (timeMs <= medalTimes.GOLD) return MEDAL_TIERS[1];
+  if (timeMs <= medalTimes.SILVER) return MEDAL_TIERS[2];
+  if (timeMs <= medalTimes.BRONZE) return MEDAL_TIERS[3];
+  return null;
+}
+
 export function createDefaultSave() {
   return {
     version: SCHEMA_VERSION,
     // Ranked Circuit PBs keyed by seed — Sandbox & Free-Roam runs never write here.
     record: null, // Legacy / latest overall record mirror for backwards compatibility
-    recordsBySeed: {}, // { [seed]: { bestTimeMs, maxSpeed, cleanRating, rescues, seed, splits, recordedAt } }
+    recordsBySeed: {}, // { [seed]: { bestTimeMs, maxSpeed, cleanRating, rescues, seed, splits, medal, recordedAt } }
     bestFlowBySeed: {}, // { [seed]: number }
     raceWinsBySeed: {}, // { [seed]: number }
     settings: {
@@ -24,6 +50,8 @@ export function createDefaultSave() {
       touchControlsOverride: 'auto', // 'auto' | 'on' | 'off'
       mouseSensitivity: 1.0,
       autoFollowCamera: true,
+      precisionSteering: true,
+      reducedMotion: false,
       weather: 'golden-noon',
       citySeed: 'SOLAR-777',
       rivalDifficulty: 'apex', // 'cruiser' | 'apex' | 'supersonic'
@@ -44,6 +72,7 @@ function validateRecord(rec) {
   const splits = Array.isArray(rec.splits)
     ? rec.splits.filter((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0).slice(0, 16)
     : [];
+  const medal = ['ZERO', 'GOLD', 'SILVER', 'BRONZE'].includes(rec.medal) ? rec.medal : null;
   return {
     bestTimeMs: Math.round(rec.bestTimeMs),
     maxSpeed: typeof rec.maxSpeed === 'number' && Number.isFinite(rec.maxSpeed) ? Number(rec.maxSpeed.toFixed(1)) : 0,
@@ -51,6 +80,7 @@ function validateRecord(rec) {
     rescues: typeof rec.rescues === 'number' && Number.isFinite(rec.rescues) ? Math.max(0, Math.floor(rec.rescues)) : 0,
     seed: typeof rec.seed === 'string' ? rec.seed.slice(0, 32) : 'SOLAR-777',
     splits,
+    medal,
     recordedAt: typeof rec.recordedAt === 'string' ? rec.recordedAt.slice(0, 32) : '',
   };
 }
@@ -141,6 +171,12 @@ export class StorageManager {
         if (typeof s.autoFollowCamera === 'boolean') {
           base.settings.autoFollowCamera = s.autoFollowCamera;
         }
+        if (typeof s.precisionSteering === 'boolean') {
+          base.settings.precisionSteering = s.precisionSteering;
+        }
+        if (typeof s.reducedMotion === 'boolean') {
+          base.settings.reducedMotion = s.reducedMotion;
+        }
         if (['golden-noon', 'solar-dawn', 'amber-dusk', 'neon-overcast'].includes(s.weather)) {
           base.settings.weather = s.weather;
         }
@@ -221,6 +257,7 @@ export class StorageManager {
         rescues: result.rescues,
         seed: seedKey,
         splits: Array.isArray(result.splits) ? result.splits.map((n) => Math.round(n)) : [],
+        medal: result.medal || null,
         recordedAt: new Date().toISOString(),
       };
       this.state.recordsBySeed[seedKey] = rec;

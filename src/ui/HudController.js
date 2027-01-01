@@ -86,6 +86,8 @@ export class HudController {
       toastFeed: $('toast-feed'),
 
       // Bottom Telemetry + SVG Arc Gauge
+      telemetryCard: $('hud-telemetry-card'),
+      overdriveTrack: $('hud-overdrive-track'),
       speedNum: $('hud-speed-num'),
       speedArc: $('hud-speed-arc'),
       tierPill: $('hud-tier-pill'),
@@ -129,6 +131,8 @@ export class HudController {
       pauseDeadzone: $('pause-deadzone'),
       pauseDeadzoneVal: $('pause-deadzone-val'),
       pauseAutoFollow: $('pause-autofollow'),
+      pausePrecisionSteer: $('pause-precision-steer'),
+      pauseReducedMotion: $('pause-reduced-motion'),
 
       // Sandbox Drawer
       sandboxDrawer: $('sandbox-drawer'),
@@ -170,6 +174,7 @@ export class HudController {
       dbgKv: $('dbg-kv-grid'),
 
       // Finish Modal
+      finishMedalBadge: $('finish-medal-badge'),
       finishTitle: $('finish-title'),
       finishSub: $('finish-subtitle'),
       finishStandings: $('finish-standings'),
@@ -197,6 +202,18 @@ export class HudController {
     return this.el.minimapCanvas;
   }
 
+  getSelectedSpawnKind() {
+    return this.el.sbxSpawnSelect?.value || 'ramp';
+  }
+
+  pulseEmptyBoost() {
+    const trk = this.el.overdriveTrack;
+    if (!trk) return;
+    trk.classList.add('is-empty-pulse');
+    if (this._emptyPulseTimer) clearTimeout(this._emptyPulseTimer);
+    this._emptyPulseTimer = setTimeout(() => trk.classList.remove('is-empty-pulse'), 380);
+  }
+
   refreshTitlePb(seedOverride = null) {
     const seed = seedOverride || this.storage.state.settings.citySeed || 'SOLAR-777';
     const rec = this.storage.getRecordForSeed(seed);
@@ -204,6 +221,7 @@ export class HudController {
     const wins = this.storage.getRaceWinsForSeed(seed);
     if (this.el.titlePbText) {
       const parts = [rec ? `PB ${formatTimeMs(rec.bestTimeMs)}` : 'PB --:--.---'];
+      if (rec?.medal) parts.push(rec.medal);
       if (wins > 0) parts.push(`${wins}W`);
       if (bestFlow > 0) parts.push(`FLOW ${bestFlow}`);
       this.el.titlePbText.textContent = parts.join(' · ');
@@ -397,6 +415,16 @@ export class HudController {
       this.cb.onSettingsChanged();
     });
 
+    this.el.pausePrecisionSteer?.addEventListener('change', (e) => {
+      this.storage.updateSettings({ precisionSteering: e.target.checked });
+      this.cb.onSettingsChanged();
+    });
+
+    this.el.pauseReducedMotion?.addEventListener('change', (e) => {
+      this.storage.updateSettings({ reducedMotion: e.target.checked });
+      this.cb.onSettingsChanged();
+    });
+
     this.el.sbxConfirmSwitch?.addEventListener('click', () => {
       this.cb.onSwitchMode('sandbox');
       this.setSandboxStatus('Sandbox active');
@@ -587,6 +615,8 @@ export class HudController {
     if (this.el.pauseDeadzoneVal) this.el.pauseDeadzoneVal.textContent = `${dzPct}%`;
 
     if (this.el.pauseAutoFollow) this.el.pauseAutoFollow.checked = s.autoFollowCamera !== false;
+    if (this.el.pausePrecisionSteer) this.el.pausePrecisionSteer.checked = s.precisionSteering !== false;
+    if (this.el.pauseReducedMotion) this.el.pauseReducedMotion.checked = Boolean(s.reducedMotion);
     if (this.el.pauseRivalDiff) this.el.pauseRivalDiff.value = s.rivalDifficulty || 'apex';
 
     const coarse = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
@@ -710,7 +740,18 @@ export class HudController {
         ? 'Unranked Sandbox'
         : summary.practiceGraceUsed
         ? 'Unranked (Jump Grace)'
+        : summary.nextMedalHint
+        ? `Seed ${summary.seed} · ${summary.nextMedalHint}`
         : `Seed ${summary.seed}`;
+    }
+
+    if (this.el.finishMedalBadge) {
+      if (summary.medal && !summary.isSandbox && !summary.practiceGraceUsed) {
+        this.el.finishMedalBadge.textContent = summary.medal.label;
+        this.el.finishMedalBadge.className = `medal-badge medal-${summary.medal.id}`;
+      } else {
+        this.el.finishMedalBadge.className = 'medal-badge is-hidden';
+      }
     }
 
     if (this.el.finishStandings) {
@@ -919,6 +960,7 @@ export class HudController {
       this.el.dashBadge.textContent = dashState;
       this.el.dashBadge.style.color =
         dashState === 'FOCUS' ? 'var(--cyan)' : dashState === 'DASH' ? 'var(--gold)' : 'var(--text-muted)';
+      this.el.telemetryCard?.classList.toggle('is-focusing', dashState === 'FOCUS');
     }
 
     const totalFlow = (t.flowScore || 0) + (t.pendingFlowScore || 0);

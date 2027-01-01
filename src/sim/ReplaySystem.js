@@ -21,10 +21,67 @@ export class ReplaySystem {
     };
   }
 
-  startRun(currentSeed = null) {
+  configurePaceGhost(seed, circuitPoints, goldTimeMs) {
+    if (!Array.isArray(circuitPoints) || circuitPoints.length < 2 || !Number.isFinite(goldTimeMs) || goldTimeMs <= 0) {
+      this.paceGhost = null;
+      return null;
+    }
+    const segLens = [];
+    let totalLen = 0;
+    for (let i = 0; i < circuitPoints.length - 1; i++) {
+      const a = circuitPoints[i];
+      const b = circuitPoints[i + 1];
+      const d = Math.hypot(b.x - a.x, b.z - a.z);
+      segLens.push(d);
+      totalLen += d;
+    }
+    if (totalLen < 10) {
+      this.paceGhost = null;
+      return null;
+    }
+    const avgSpd = totalLen / (goldTimeMs / 1000);
+    const frames = [];
+    const stepMs = 150;
+    const sampleCount = Math.min(2400, Math.max(20, Math.ceil(goldTimeMs / stepMs)));
+    for (let s = 0; s <= sampleCount; s++) {
+      const tMs = Math.min(goldTimeMs, Math.round((s / sampleCount) * goldTimeMs));
+      const targetDist = (tMs / goldTimeMs) * totalLen;
+      let acc = 0;
+      let idx = 0;
+      while (idx < segLens.length - 1 && acc + segLens[idx] < targetDist) {
+        acc += segLens[idx++];
+      }
+      const a = circuitPoints[idx];
+      const b = circuitPoints[Math.min(circuitPoints.length - 1, idx + 1)];
+      const segD = Math.max(0.001, segLens[idx] || 1);
+      const frac = Math.max(0, Math.min(1, (targetDist - acc) / segD));
+      const x = a.x + (b.x - a.x) * frac;
+      const y = (a.y ?? 0) + ((b.y ?? 0) - (a.y ?? 0)) * frac;
+      const z = a.z + (b.z - a.z) * frac;
+      const yaw = Math.atan2(b.x - a.x, b.z - a.z);
+      frames.push([tMs, x, y, z, yaw, avgSpd, 1, 0]);
+    }
+    this.paceGhost = {
+      seed,
+      isSandbox: false,
+      isPaceGhost: true,
+      durationMs: Math.round(goldTimeMs),
+      frames,
+    };
+    return this.paceGhost;
+  }
+
+  startRun(currentSeed = null, { usePaceFallback = false } = {}) {
     this.currentFrames = [];
     this._recordAccumMs = 0;
-    this.activeGhost = this.storage.getGhost(currentSeed);
+    const saved = this.storage.getGhost(currentSeed);
+    if (saved) {
+      this.activeGhost = saved;
+    } else if (usePaceFallback && this.paceGhost && this.paceGhost.seed === currentSeed) {
+      this.activeGhost = this.paceGhost;
+    } else {
+      this.activeGhost = null;
+    }
   }
 
   captureTick(controller, elapsedMs, dtMs) {

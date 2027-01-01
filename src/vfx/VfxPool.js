@@ -767,8 +767,27 @@ export class VfxPool {
     this._draftCharge = Math.max(0, Math.min(1, charge));
   }
 
+  setReducedMotion(enabled) {
+    this.reducedMotion = Boolean(enabled);
+    if (this.reducedMotion && this.speedBlurOverlay) {
+      this.speedBlurOverlay.style.opacity = '0';
+      this.speedBlurOverlay.style.backdropFilter = 'none';
+      this.speedBlurOverlay.style.webkitBackdropFilter = 'none';
+      this._lastBlurPx = 0;
+    }
+  }
+
   _updatePeripheralMotionBlur(speed, isBoosting) {
     if (!this.speedBlurOverlay) return;
+    if (this.reducedMotion) {
+      if (this._lastBlurPx !== 0) {
+        this._lastBlurPx = 0;
+        this.speedBlurOverlay.style.opacity = '0';
+        this.speedBlurOverlay.style.backdropFilter = 'none';
+        this.speedBlurOverlay.style.webkitBackdropFilter = 'none';
+      }
+      return;
+    }
     const norm = Math.min(1, Math.max(0, (speed - 18) / 72));
     const boostAdd = isBoosting && speed > 16 ? 2.4 : 0;
     const blurPx = norm > 0.01 || boostAdd > 0 ? Number((Math.pow(norm, 1.35) * 14.2 + boostAdd).toFixed(1)) : 0;
@@ -800,7 +819,7 @@ export class VfxPool {
     const cy = h * 0.5;
     const maxR = Math.hypot(cx, cy);
 
-    if (this._screenFlash > 0.01) {
+    if (!this.reducedMotion && this._screenFlash > 0.01) {
       const grad = ctx.createRadialGradient(cx, cy, maxR * 0.42, cx, cy, maxR);
       grad.addColorStop(0, `${this._screenFlashColor}0)`);
       grad.addColorStop(1, `${this._screenFlashColor}${this._screenFlash.toFixed(3)})`);
@@ -810,10 +829,11 @@ export class VfxPool {
 
     // Kinetic Focus (Slow-Mo) cool cyan-indigo perimeter aura
     if (focusFactor > 0.02) {
+      const fAlpha = this.reducedMotion ? 0.55 : 1.0;
       const fGrad = ctx.createRadialGradient(cx, cy, maxR * 0.34, cx, cy, maxR * 1.02);
       fGrad.addColorStop(0, 'rgba(0, 229, 255, 0)');
-      fGrad.addColorStop(0.68, `rgba(14, 165, 233, ${(focusFactor * 0.16).toFixed(3)})`);
-      fGrad.addColorStop(1, `rgba(56, 189, 248, ${(focusFactor * 0.42).toFixed(3)})`);
+      fGrad.addColorStop(0.68, `rgba(14, 165, 233, ${(focusFactor * 0.16 * fAlpha).toFixed(3)})`);
+      fGrad.addColorStop(1, `rgba(56, 189, 248, ${(focusFactor * 0.42 * fAlpha).toFixed(3)})`);
       ctx.fillStyle = fGrad;
       ctx.fillRect(0, 0, w, h);
     }
@@ -822,10 +842,11 @@ export class VfxPool {
     if (draftCharge > 0.04) {
       const dtTime = performance.now() * 0.01;
       ctx.save();
+      const dAlpha = this.reducedMotion ? 0.45 : 1.0;
       ctx.strokeStyle =
         draftCharge >= 0.75
-          ? `rgba(255, 183, 3, ${(0.22 + draftCharge * 0.36).toFixed(2)})`
-          : `rgba(0, 229, 255, ${(0.18 + draftCharge * 0.32).toFixed(2)})`;
+          ? `rgba(255, 183, 3, ${((0.22 + draftCharge * 0.36) * dAlpha).toFixed(2)})`
+          : `rgba(0, 229, 255, ${((0.18 + draftCharge * 0.32) * dAlpha).toFixed(2)})`;
       ctx.lineWidth = 1.6 + draftCharge * 1.4;
       ctx.beginPath();
       const draftLines = 18;
@@ -839,6 +860,8 @@ export class VfxPool {
       ctx.stroke();
       ctx.restore();
     }
+
+    if (this.reducedMotion) return;
 
     // Subtle cinematic peripheral motion-focus vignette darkening above 20 m/s
     const focusNorm = Math.min(1, Math.max(0, (speed - 20) / 70));

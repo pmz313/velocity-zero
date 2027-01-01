@@ -813,17 +813,66 @@ export class VoxelCityWorld {
           );
         } else if (!hasHvac && archStyle !== 'SF_PYRAMID' && topW >= 12 && topD >= 14 && bRng.chance(0.28)) {
           addRampToChunk({ x: blockCenterX, y: topY, z: blockCenterZ - 1.5, w: 6, d: 8, rise: 3.2, dir: '-z' }, `roof_ramp_${bx}_${bz}`);
+          // Diegetic Runner's Vision cyan launch lip mounted cleanly outside the front roof cornice
+          batcher.add('trimCyan', blockCenterX, topY - 0.28, blockCenterZ - topD * 0.5 - 0.26, Math.min(10, topW * 0.65), 0.24, 0.36);
+        }
+
+        // Diegetic magenta wall-run accent panel on tall canyon facades (cleanly offset from wall)
+        if (topY >= 24 && bRng.chance(0.45)) {
+          const panelY = Math.min(topY - 5, STREET_Y + 9 + bRng.range(0, 6));
+          batcher.add('trimMagenta', blockCenterX + baseW * 0.5 + 0.14, panelY, blockCenterZ, 0.18, 2.2, Math.min(12, baseD * 0.55));
         }
 
         if (bRng.chance(0.24)) {
           addSpeedRingToChunk({ x: blockCenterX, y: topY + 4.5, z: blockCenterZ });
         }
 
-        localBlocks.push({ lx, lz, bx, bz, cx: blockCenterX, cz: blockCenterZ, topY, w: baseW, d: baseD, zone });
+        localBlocks.push({ lx, lz, bx, bz, cx: blockCenterX, cz: blockCenterZ, topY, w: baseW, d: baseD, topW, topD, zone });
       }
     }
 
-    // 3. Elevated Voxel Skybridges linking adjacent tall towers inside the chunk
+    // 3. Elevated Voxel Skybridges & Grindable Gold Rooftop Sky-Cables linking adjacent tall towers inside the chunk!
+    const addRooftopCable = (a, b) => {
+      if (!a || !b || a.topY < 14 || b.topY < 14 || Math.abs(a.topY - b.topY) > 18) return;
+      const alongX = Math.abs(b.cx - a.cx) >= Math.abs(b.cz - a.cz);
+      // Offset X-cables & Z-cables cleanly away from rooftop center spires and each other
+      const offX = alongX ? 0 : -2.2;
+      const offZ = alongX ? 2.2 : 0;
+      const p0 = { x: a.cx + offX, y: a.topY + 1.35, z: a.cz + offZ };
+      const p2 = { x: b.cx + offX, y: b.topY + 1.35, z: b.cz + offZ };
+      const midY = Math.min(a.topY, b.topY) - 0.95 + Math.abs(a.topY - b.topY) * 0.35;
+      const pts = [];
+      const steps = 8;
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const omt = 1 - t;
+        pts.push({
+          x: omt * omt * p0.x + 2 * omt * t * ((p0.x + p2.x) * 0.5) + t * t * p2.x,
+          y: omt * omt * p0.y + 2 * omt * t * midY + t * t * p2.y,
+          z: omt * omt * p0.z + 2 * omt * t * ((p0.z + p2.z) * 0.5) + t * t * p2.z,
+        });
+      }
+      // Render segmented glowing gold rooftop sky-cable in the merged chunk mesh (0 extra draw calls, zero coplanar overlap!)
+      for (let s = 0; s < steps; s++) {
+        const u = pts[s];
+        const v = pts[s + 1];
+        const segLen = Math.max(0.4, Math.hypot(v.x - u.x, v.z - u.z) - 0.06);
+        const mx = (u.x + v.x) * 0.5;
+        const my = (u.y + v.y) * 0.5;
+        const mz = (u.z + v.z) * 0.5;
+        batcher.add('trimGold', mx, my, mz, alongX ? segLen : 0.24, 0.22, alongX ? 0.24 : segLen);
+      }
+      // Cable anchor stanchions cleanly terminating below the cable underside (maxY = topY + 1.06 < cable bottom)
+      batcher.add('cableSteel', p0.x, a.topY + 0.53, p0.z, 0.3, 1.06, 0.3);
+      batcher.add('cableSteel', p2.x, b.topY + 0.53, p2.z, 0.3, 1.06, 0.3);
+      this.physics.addRail({
+        points: pts,
+        radius: 0.92,
+        tag: 'rooftop_cable',
+        chunkKey: key,
+      });
+    };
+
     for (let lz = 0; lz < BLOCKS_PER_CHUNK; lz++) {
       const a = localBlocks.find((b) => b.lx === 0 && b.lz === lz);
       const b = localBlocks.find((b) => b.lx === 1 && b.lz === lz);
@@ -851,6 +900,16 @@ export class VoxelCityWorld {
             });
           }
         }
+      } else if (a && b && chunkRng.chance(0.55)) {
+        addRooftopCable(a, b);
+      }
+    }
+    // Also string north-south rooftop sky-cables so skyline chains flow in both axes!
+    for (let lx = 0; lx < BLOCKS_PER_CHUNK; lx++) {
+      const a = localBlocks.find((b) => b.lx === lx && b.lz === 0);
+      const b = localBlocks.find((b) => b.lx === lx && b.lz === 1);
+      if (a && b && chunkRng.chance(0.5)) {
+        addRooftopCable(a, b);
       }
     }
 
@@ -1254,25 +1313,90 @@ export class VoxelCityWorld {
     });
   }
 
-  spawnSpeedRing(pos, yaw = Math.PI) {
-    const mesh = new Mesh(this._ringGeo, this.palette.trimGold);
-    mesh.position.set(pos.x, pos.y + 3.2, pos.z);
+  spawnSpeedRing(pos, yaw = Math.PI, extraData = null) {
+    const mesh = new Mesh(this._ringGeo, extraData?.chainId ? this.palette.trimCyan : this.palette.trimGold);
+    mesh.position.set(pos.x, pos.y + (extraData?.rawY ? 0 : 3.2), pos.z);
     mesh.rotation.y = yaw;
     this.dynamicGroup.add(mesh);
-    this.animatedRings.push({ mesh, chunkKey: null, dynamic: true });
+    const entry = { mesh, chunkKey: null, dynamic: true, chainId: extraData?.chainId || null, triggerId: null };
+    this.animatedRings.push(entry);
 
     const c = Math.abs(Math.cos(yaw));
     const s = Math.abs(Math.sin(yaw));
-    this.physics.addTrigger({
+    const trig = this.physics.addTrigger({
       type: 'ring',
-      x: pos.x,
-      y: pos.y + 3.2,
-      z: pos.z,
-      rx: 2.9 * c + 1.5 * s,
-      ry: 2.9,
-      rz: 2.9 * s + 1.5 * c,
+      x: mesh.position.x,
+      y: mesh.position.y,
+      z: mesh.position.z,
+      rx: 3.1 * c + 1.6 * s,
+      ry: 3.1,
+      rz: 3.1 * s + 1.6 * c,
+      data: extraData || undefined,
       dynamic: true,
     });
+    entry.triggerId = trig.id;
+    return { entry, triggerId: trig.id };
+  }
+
+  /**
+   * Spawns a spontaneous 4-ring Kinetic Arc Chain ahead along the player's heading.
+   */
+  spawnRingChain(origin, yaw) {
+    this.clearRingChain();
+    const chainId = `chain_${Date.now()}`;
+    const fwdX = Math.sin(yaw);
+    const fwdZ = Math.cos(yaw);
+    const rings = [];
+    for (let i = 1; i <= 4; i++) {
+      const dist = i * 20;
+      const rx = origin.x + fwdX * dist;
+      const rz = origin.z + fwdZ * dist;
+      const hit = this.physics.raycastDown(rx, Math.max(origin.y + 12, 40), rz, 60);
+      const baseFloor = hit ? hit.y : Math.max(0, origin.y - 3);
+      const arcBoost = Math.sin((i / 5) * Math.PI) * 3.5;
+      const ry = Math.max(baseFloor + 2.8, origin.y + arcBoost);
+      const spawned = this.spawnSpeedRing(
+        { x: rx, y: ry, z: rz },
+        yaw,
+        { chainId, step: i, total: 4, rawY: true }
+      );
+      rings.push(spawned);
+    }
+    this._activeRingChain = { id: chainId, rings, cleared: new Set(), ttl: 14.0 };
+    return chainId;
+  }
+
+  consumeChainRing(triggerId, chainId) {
+    const ch = this._activeRingChain;
+    if (!ch || ch.id !== chainId) return { active: false, completed: false, count: 0, total: 4 };
+    ch.cleared.add(triggerId);
+    const found = ch.rings.find((r) => r.triggerId === triggerId);
+    if (found?.entry?.mesh) found.entry.mesh.visible = false;
+    const completed = ch.cleared.size >= ch.rings.length;
+    if (completed) {
+      this.clearRingChain();
+    }
+    return { active: true, completed, count: ch.cleared.size, total: ch.rings.length };
+  }
+
+  clearRingChain() {
+    const ch = this._activeRingChain;
+    if (!ch) return;
+    const ids = new Set(ch.rings.map((r) => r.triggerId));
+    for (const r of ch.rings) {
+      if (r.entry?.mesh) this.dynamicGroup.remove(r.entry.mesh);
+    }
+    this.animatedRings = this.animatedRings.filter((r) => r.chainId !== ch.id);
+    this.physics.triggers = this.physics.triggers.filter((t) => !ids.has(t.id));
+    this._activeRingChain = null;
+  }
+
+  tickRingChain(dt) {
+    if (!this._activeRingChain) return;
+    this._activeRingChain.ttl -= dt;
+    if (this._activeRingChain.ttl <= 0) {
+      this.clearRingChain();
+    }
   }
 
   markCheckpointPassed(idx) {
@@ -1745,6 +1869,7 @@ export class VoxelCityWorld {
   }
 
   clearDynamicSpawns() {
+    this._activeRingChain = null;
     this.physics.removeDynamic();
     this.animatedRings = this.animatedRings.filter((r) => !r.dynamic);
     while (this.dynamicGroup.children.length > 0) {

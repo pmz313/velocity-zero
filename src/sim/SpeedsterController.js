@@ -31,6 +31,7 @@ export function createDefaultSimConfig() {
     crowdMode: 'reactive', // 'reactive' | 'cheer' | 'phase' | 'chaos'
     timeScale: 1.0,
     autoFollowCamera: true,
+    precisionSteering: true,
   };
 }
 
@@ -87,12 +88,19 @@ export class SpeedsterController {
     this._vaultAnimTimer = 0;
     this._jumpBufferTimer = 0;
 
-    // Speedster Pack: Kinetic Focus (Slow-Mo) & Phase Dash / Blink Burst
+    // Speedster Pack: Kinetic Focus (Slow-Mo), Phase Dash, Precision Landing Roll & Wall Skim
     this.isFocusing = false;
     this.focusFactor = 0;
+    this._focusPulseTimer = 0;
     this.phaseTimer = 0;
     this.dashCooldown = 0;
     this.airDashAvailable = true;
+    this._steerHoldTime = 0;
+    this._slideTapBuffer = 0;
+    this._postLandRollWindow = 0;
+    this._postLandImpactVel = 0;
+    this._wallSkimCooldown = 0;
+    this._lastSkimBoxId = null;
 
     this.speed = 0;
     this.horizontalSpeed = 0;
@@ -235,8 +243,19 @@ export class SpeedsterController {
     return Math.max(0.15, (baseTimeScale || 1.0) * focusMul);
   }
 
-  updateFocusRealtime(realDt, focusHeld) {
-    const wantsFocus = Boolean(focusHeld) && !this.isSinking && (this.config.infiniteOverdrive || this.overdrive > 3.5);
+  updateFocusRealtime(realDt, focusHeld, focusJustPressed = false) {
+    const hasEnergy = this.config.infiniteOverdrive || this.overdrive > 3.5;
+    if (focusJustPressed && !this.isSinking) {
+      if (hasEnergy) {
+        this._focusPulseTimer = 0.24;
+      } else {
+        this.eventBus.emit('player:focusEmpty', { pos: { ...this.pos } });
+      }
+    }
+    if (this._focusPulseTimer > 0) {
+      this._focusPulseTimer = Math.max(0, this._focusPulseTimer - realDt);
+    }
+    const wantsFocus = (Boolean(focusHeld) || this._focusPulseTimer > 0) && !this.isSinking && hasEnergy;
     this.isFocusing = wantsFocus;
     const target = wantsFocus ? 1 : 0;
     this.focusFactor += (target - this.focusFactor) * Math.min(1, 14 * realDt);
@@ -244,7 +263,10 @@ export class SpeedsterController {
     if (wantsFocus && !this.config.infiniteOverdrive) {
       const perks = this.getFlowPerks();
       this.overdrive = Math.max(0, this.overdrive - 22 * perks.drainMul * realDt);
-      if (this.overdrive <= 1.0) this.isFocusing = false;
+      if (this.overdrive <= 1.0) {
+        this.isFocusing = false;
+        this._focusPulseTimer = 0;
+      }
     }
     return this.getEffectiveTimeScale();
   }
@@ -783,8 +805,21 @@ export class SpeedsterController {
     this.wasGrounded = this.isGrounded;
     this.wasOnWater = this.isOnWater;
 
-    // 3. Slide / Dive state
+    // 3. Slide / Dive & Precision Landing Roll rhythm buffer (0ms coyote time untouched!)
+    if (this._slideTapBuffer > 0) this._slideTapBuffer = Math.max(0, this._slideTapBuffer - dt);
+    if (this._postLandRollWindow > 0) this._postLandRollWindow = Math.max(0, this._postLandRollWindow - dt);
+    if (this._wallSkimCooldown > 0) this._wallSkimCooldown = Math.max(0, this._wallSkimCooldown - dt);
+
     const wantsSlide = Boolean(input.slideHeld);
+    if (input.slideJustPressed) {
+      if (!this.isGrounded) {
+        this._slideTapBuffer = 0.14;
+      } else if (this._postLandRollWindow > 0 && this._postLandImpactVel >= 13) {
+        this._triggerPrecisionLanding(this._postLandImpactVel);
+        this._postLandRollWindow = 0;
+        this._postLandImpactVel = 0;
+      }
+    }
     if (wantsSlide && !this.isSliding) {
       this.isSliding = true;
       if (this.isGrounded && this.horizontalSpeed > 12) {
@@ -813,6 +848,13 @@ export class SpeedsterController {
       wishZ /= wishMag;
     }
 
+    // Track lateral steer hold for optional high-speed progressive precision ramp
+    if (Math.abs(input.moveX) > 0.12 && this.isGrounded) {
+      this._steerHoldTime = Math.min(0.5, this._steerHoldTime + dt);
+    } else {
+      this._steerHoldTime = 0;
+    }
+
     // 5. SUPER-FAST SPEEDSTER ACCELERATION & RAZOR-SHARP ANGULAR TURNING (plus Flow Combo speed perk!)
     const baseMax = (this.isBoosting ? 80 : 45) + flowPerks.speedBonus;
     const maxSpeed = this.isSliding ? baseMax * 1.12 : baseMax;
@@ -838,14 +880,18 @@ export class SpeedsterController {
           while (angDiff > Math.PI) angDiff -= Math.PI * 2;
           while (angDiff < -Math.PI) angDiff += Math.PI * 2;
 
-          // Ultra-snappy ground turn authority (rad/s) — turbo boost gets razor-sharp snap-carving!
-          const turnRate = this.isOnWater
+          // Ultra-snappy ground turn authority (rad/s) with optional 85ms precision tap ramp at >38 m/s!
+          let turnRate = this.isOnWater
             ? this.isBoosting
               ? 28.0
               : 18.0
             : this.isBoosting
             ? 36.0
             : 22.0;
+          if (this.config.precisionSteering !== false && curHoriz > 38 && Math.abs(angDiff) < 0.72) {
+            const ramp = 0.58 + 0.42 * Math.min(1, this._steerHoldTime / 0.085);
+            turnRate *= ramp;
+          }
           const maxStep = turnRate * dt;
           const nextAng = Math.abs(angDiff) <= maxStep ? wishAng : curAng + Math.sign(angDiff) * maxStep;
 
@@ -1284,7 +1330,16 @@ export class SpeedsterController {
       if (wasAirborne && impactVel > 4.5) {
         this.landingSquash = Math.min(0.45, impactVel * 0.018);
         this.cameraDip = Math.min(0.5, impactVel * 0.015);
-        const diveConverted = this.isSliding && impactVel > 10;
+        let perfectLanding = false;
+        if (impactVel >= 13 && (this._slideTapBuffer > 0 || input.slideJustPressed)) {
+          perfectLanding = true;
+          this._slideTapBuffer = 0;
+          this._triggerPrecisionLanding(impactVel);
+        } else if (impactVel >= 13) {
+          this._postLandRollWindow = 0.11;
+          this._postLandImpactVel = impactVel;
+        }
+        const diveConverted = !perfectLanding && this.isSliding && impactVel > 10;
         if (diveConverted) {
           const diveBoost = Math.min(24, impactVel * 0.62);
           this.vel.x += Math.sin(this.yaw) * diveBoost;
@@ -1296,6 +1351,7 @@ export class SpeedsterController {
           pos: { ...this.pos },
           impactVel,
           diveConverted,
+          perfectLanding,
         });
       }
 
@@ -1431,6 +1487,55 @@ export class SpeedsterController {
     this.pitchLean += (targetPitch - this.pitchLean) * Math.min(1, 11 * dt);
     this.landingSquash *= Math.max(0, 1 - 12 * dt);
     this.cameraDip *= Math.max(0, 1 - 9 * dt);
+    this._checkWallSkim();
+  }
+
+  _triggerPrecisionLanding(impactVel) {
+    const dirX = this.horizontalSpeed > 2 ? this.vel.x / this.horizontalSpeed : Math.sin(this.yaw);
+    const dirZ = this.horizontalSpeed > 2 ? this.vel.z / this.horizontalSpeed : Math.cos(this.yaw);
+    const burst = Math.min(24, 15 + impactVel * 0.32);
+    this.vel.x += dirX * burst;
+    this.vel.z += dirZ * burst;
+    this.horizontalSpeed = Math.hypot(this.vel.x, this.vel.z);
+    this.speed = Math.hypot(this.vel.x, this.vel.y, this.vel.z);
+    this.landingSquash = 0.38;
+    this.addOverdrive(22);
+    this.bumpCombo('PERFECT LANDING', 350);
+    this.eventBus.emit('player:perfectLanding', {
+      pos: { ...this.pos },
+      impactVel,
+      burst,
+    });
+  }
+
+  _checkWallSkim() {
+    if (
+      this._wallSkimCooldown > 0 ||
+      this.horizontalSpeed < 42 ||
+      this.isWallClimbing ||
+      this.isWallRunning ||
+      this.isWallSliding ||
+      this.isGrinding
+    ) {
+      return;
+    }
+    const rightX = Math.cos(this.yaw);
+    const rightZ = -Math.sin(this.yaw);
+    for (const side of [-1, 1]) {
+      const hit = this.physics.findClimbableWall(this.pos, rightX * side, rightZ * side, 1.35, this.radius);
+      if (hit && hit.box && hit.box.id !== this._lastSkimBoxId && hit.topY - this.pos.y >= 4.0) {
+        this._wallSkimCooldown = 1.6;
+        this._lastSkimBoxId = hit.box.id;
+        this.addOverdrive(12);
+        this.bumpCombo('WALL SKIM', 180);
+        this.eventBus.emit('player:wallSkim', {
+          pos: { x: this.pos.x + rightX * side * 0.65, y: this.pos.y + 1.0, z: this.pos.z + rightZ * side * 0.65 },
+          side,
+          speed: this.horizontalSpeed,
+        });
+        return;
+      }
+    }
   }
 
   _processTriggers() {
@@ -1469,8 +1574,8 @@ export class SpeedsterController {
         this.vel.x = dirX * cur;
         this.vel.z = dirZ * cur;
         this.addOverdrive(55);
-        this.bumpCombo('MACH SPEED RING');
-        this.eventBus.emit('trigger:speedRing', { pos: { x: t.x, y: t.y, z: t.z }, id: t.id });
+        this.bumpCombo(t.data?.chainId ? 'RING CHAIN' : 'MACH SPEED RING', t.data?.chainId ? 220 : 140);
+        this.eventBus.emit('trigger:speedRing', { pos: { x: t.x, y: t.y, z: t.z }, id: t.id, data: t.data || null });
       } else if (t.type === 'checkpoint') {
         if (this.config.isFreeRoam || this.config.isSandbox) continue;
         const idx = t.data.index ?? 0;
