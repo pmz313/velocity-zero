@@ -51,6 +51,7 @@ export class HudController {
       titleSeedRandom: $('title-seed-random'),
       titleProfileSelect: $('title-profile-select'),
       titleTouchSelect: $('title-touch-select'),
+      titleWeatherSelect: $('title-weather-select'),
       titleSoundToggle: $('title-sound-toggle'),
 
       // Top HUD bar
@@ -273,31 +274,50 @@ export class HudController {
 
     const applySeed = (rawSeed, closeDrawersAfter = false) => {
       const cleaned = String(rawSeed || '').trim().toUpperCase().slice(0, 32) || 'SOLAR-777';
-      if (cleaned === this.storage.state.settings.citySeed && !closeDrawersAfter) return;
-      this.storage.updateSettings({ citySeed: cleaned });
-      this.syncSeedUi(cleaned);
-      this.refreshTitlePb(cleaned);
-      if (closeDrawersAfter) this.closeAllDrawers(false);
-      this.cb.onSeedChanged(cleaned);
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      const changed = cleaned !== this.storage.state.settings.citySeed;
+      if (!changed && !closeDrawersAfter) return;
+      if (changed) {
+        this.storage.updateSettings({ citySeed: cleaned });
+        this.syncSeedUi(cleaned);
+        this.refreshTitlePb(cleaned);
+      }
+      if (closeDrawersAfter) this.closeAllDrawers(true);
+      if (changed) this.cb.onSeedChanged(cleaned);
     };
 
     this.el.titleSeedRandom?.addEventListener('click', () => applySeed(generateRandomSeedString(), false));
     this.el.titleSeedInput?.addEventListener('change', () => applySeed(this.el.titleSeedInput.value, false));
     this.el.titleSeedInput?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.isComposing) applySeed(this.el.titleSeedInput.value, false);
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        applySeed(this.el.titleSeedInput.value, false);
+      }
     });
 
     this.el.pauseSeedRandom?.addEventListener('click', () => applySeed(generateRandomSeedString(), true));
-    this.el.pauseSeedInput?.addEventListener('change', () => applySeed(this.el.pauseSeedInput.value, true));
+    this.el.pauseSeedInput?.addEventListener('change', () => {
+      if (!this.el.pauseDrawer.open) return;
+      applySeed(this.el.pauseSeedInput.value, true);
+    });
     this.el.pauseSeedInput?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.isComposing) applySeed(this.el.pauseSeedInput.value, true);
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        applySeed(this.el.pauseSeedInput.value, true);
+      }
     });
 
     this.el.titleSoundToggle?.addEventListener('change', (e) => setSoundEnabled(e.target.checked));
     this.el.pauseSoundToggle?.addEventListener('change', (e) => setSoundEnabled(e.target.checked));
-    this.el.btnHudRestore?.addEventListener('click', () => this.setPhotoMode(false));
+    this.el.btnHudRestore?.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      this.setPhotoMode(false);
+    });
 
-    this.el.btnLaunchPlay?.addEventListener('click', () => {
+    this.el.btnLaunchPlay?.addEventListener('click', (e) => {
+      e.currentTarget.blur();
       const chosen = this.el.titleModeSelect?.value || 'freeroam';
       this.cb.onStartRun(chosen);
     });
@@ -317,9 +337,18 @@ export class HudController {
     this.el.titleTouchSelect?.addEventListener('change', (e) => handleTouchChange(e.target.value));
     this.el.pauseTouchSelect?.addEventListener('change', (e) => handleTouchChange(e.target.value));
 
-    this.el.btnRestart.addEventListener('click', () => this.cb.onRestart());
-    this.el.btnPause.addEventListener('click', () => this.toggleDrawer('pause'));
-    this.el.contextActBtn.addEventListener('click', () => this.cb.onTriggerAct());
+    this.el.btnRestart.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      this.cb.onRestart();
+    });
+    this.el.btnPause.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      this.toggleDrawer('pause');
+    });
+    this.el.contextActBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      this.cb.onTriggerAct();
+    });
 
     this.el.sbxTabs.forEach((tabBtn) => {
       tabBtn.addEventListener('click', () => {
@@ -339,7 +368,8 @@ export class HudController {
       }
       dlg.addEventListener('cancel', (e) => {
         e.preventDefault();
-        if (performance.now() - (this._lastDrawerOpenedAt || 0) < 220) {
+        // Frame-rate-independent guard against Chromium CloseWatcher firing cancel on the same Escape keyup that opened the drawer
+        if (performance.now() - (this._lastDrawerOpenedAt || 0) < 650) {
           return;
         }
         this._lastDialogCancelAt = performance.now();
@@ -389,6 +419,7 @@ export class HudController {
       this.cb.onWeatherChange(w);
       this.applySettingsToUi();
     };
+    this.el.titleWeatherSelect?.addEventListener('change', (e) => handleWeatherChange(e.target.value));
     this.el.pauseWeatherSelect.addEventListener('change', (e) => handleWeatherChange(e.target.value));
     this.el.sbxWeatherSelect?.addEventListener('change', (e) => handleWeatherChange(e.target.value));
 
@@ -599,6 +630,7 @@ export class HudController {
     if (this.el.pauseProfileSelect) this.el.pauseProfileSelect.value = s.profile;
     if (this.el.pauseDprSelect) this.el.pauseDprSelect.value = s.dprCap;
     if (this.el.pauseTouchSelect) this.el.pauseTouchSelect.value = s.touchControlsOverride;
+    if (this.el.titleWeatherSelect) this.el.titleWeatherSelect.value = s.weather;
     if (this.el.pauseWeatherSelect) this.el.pauseWeatherSelect.value = s.weather;
     if (this.el.sbxWeatherSelect) this.el.sbxWeatherSelect.value = s.weather;
 

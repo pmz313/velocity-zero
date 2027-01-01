@@ -186,14 +186,14 @@ export class PhysicsWorld {
     const clampZ = Math.max(waterZone.minZ + 6, Math.min(waterZone.maxZ - 6, z));
 
     const candidates = [
-      // South shore (facing North into lake)
-      { x: clampX, y: waterZone.shoreY + 0.5, z: waterZone.maxZ + pad, yaw: Math.PI },
-      // North shore (facing South into lake)
-      { x: clampX, y: waterZone.shoreY + 0.5, z: waterZone.minZ - pad, yaw: 0 },
-      // West shore (facing East into lake)
-      { x: waterZone.minX - pad, y: waterZone.shoreY + 0.5, z: clampZ, yaw: Math.PI * 0.5 },
-      // East shore (facing West into lake)
-      { x: waterZone.maxX + pad, y: waterZone.shoreY + 0.5, z: clampZ, yaw: -Math.PI * 0.5 },
+      // South shore (facing South inland away from lake)
+      { x: clampX, y: waterZone.shoreY + 0.5, z: waterZone.maxZ + pad, yaw: 0 },
+      // North shore (facing North inland away from lake)
+      { x: clampX, y: waterZone.shoreY + 0.5, z: waterZone.minZ - pad, yaw: Math.PI },
+      // West shore (facing West inland away from lake)
+      { x: waterZone.minX - pad, y: waterZone.shoreY + 0.5, z: clampZ, yaw: -Math.PI * 0.5 },
+      // East shore (facing East inland away from lake)
+      { x: waterZone.maxX + pad, y: waterZone.shoreY + 0.5, z: clampZ, yaw: Math.PI * 0.5 },
     ];
 
     let best = candidates[0];

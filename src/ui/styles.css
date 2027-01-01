@@ -1821,11 +1821,19 @@ dialog#debug-drawer::backdrop {
 
 .drawer-header {
   position: sticky;
-  top: 0;
-  z-index: 4;
+  top: calc(-1 * max(14px, var(--safe-top)));
+  z-index: 12;
   background: #0a0f1c;
-  margin: -4px -2px 0;
-  padding: 4px 2px 10px;
+  margin: calc(-1 * max(14px, var(--safe-top))) calc(-1 * max(16px, var(--safe-right))) 0 -16px;
+  padding: max(14px, var(--safe-top)) max(16px, var(--safe-right)) 12px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.drawer-shell.dock-left .drawer-header {
+  margin-left: calc(-1 * max(18px, var(--safe-left)));
+  margin-right: -18px;
+  padding-left: max(18px, var(--safe-left));
+  padding-right: 18px;
 }
 
 #hud-root.drawer-open .hud-compass {

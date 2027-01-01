@@ -112,12 +112,13 @@ export class InputManager {
       const code = e.code;
       const key = (e.key || '').toLowerCase();
       const target = e.target;
+      const isVisibleTarget = target instanceof HTMLElement && target.offsetParent !== null;
       const isTextField =
-        target instanceof HTMLElement &&
+        isVisibleTarget &&
         (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') &&
         target.type !== 'checkbox' &&
         target.type !== 'range';
-      const isSelect = target instanceof HTMLElement && target.tagName === 'SELECT';
+      const isSelect = isVisibleTarget && target.tagName === 'SELECT';
 
       if (code === 'Escape' || e.key === 'Escape') {
         if (!e.repeat && (this.isInSession || this.isGameplayActive)) {
@@ -250,6 +251,9 @@ export class InputManager {
     this._boundHandlers.onMouseDown = (e) => {
       if (!this.isGameplayActive) return;
       if (this._isUiHit(e.target)) return;
+      if (document.activeElement instanceof HTMLElement && document.activeElement !== this.canvas) {
+        document.activeElement.blur();
+      }
       if (e.button === 1) {
         e.preventDefault();
         this.eventBus.emit('camera:recenter');

@@ -749,6 +749,7 @@ class GameApp {
     try {
       this.mode = 'PLAYING';
       this.runElapsedMs = 0;
+      this.runClockStarted = !(this.simConfig.mode === 'ranked' || this.simConfig.mode === 'race');
       this.runSplits = [];
       this._accumulator = 0;
       this._smoothCamY = null;
@@ -775,6 +776,7 @@ class GameApp {
       this.rogueRig.root.visible = false;
       if (this.gizmos.enabled) this.gizmos.rebuildStaticWireframes();
       const openName = this.hud.getOpenDrawerName();
+      if (!openName) this.drawerPaused = false;
       this.input.setInSession(true);
       this.input.setGameplayActive(!openName || openName === 'debug');
     } catch (err) {
@@ -827,10 +829,13 @@ class GameApp {
       this._spawnStreakCount = 0;
     }
 
-    const slot = this._spawnStreakCount % 4;
-    const dist = 6.5 + slot * 5.8;
-    const x = px + Math.sin(this.controller.yaw) * dist;
-    const z = pz + Math.cos(this.controller.yaw) * dist;
+    const slot = this._spawnStreakCount % 6;
+    const dist = 7.5 + slot * 6.2;
+    const fwdX = Math.sin(this.controller.yaw);
+    const fwdZ = Math.cos(this.controller.yaw);
+    const sideOffset = slot === 0 ? 0 : (slot % 2 === 1 ? 1 : -1) * 2.8;
+    const x = px + fwdX * dist + fwdZ * sideOffset;
+    const z = pz + fwdZ * dist - fwdX * sideOffset;
     const hit = this.physics.raycastDown(x, this.controller.pos.y + 4, z, 22);
     const y = hit ? hit.y : this.controller.pos.y;
     const pos = { x, y, z };
@@ -1033,10 +1038,23 @@ class GameApp {
 
   _stepSimulationTick(dt) {
     const input = this.input.sampleForTick(dt);
+    if (!this.runClockStarted) {
+      const hasAction =
+        Math.abs(input.moveX) > 0.05 ||
+        Math.abs(input.moveY) > 0.05 ||
+        input.jumpJustPressed ||
+        input.boostHeld ||
+        input.dashJustPressed;
+      if (hasAction) {
+        this.runClockStarted = true;
+      }
+    }
     this.destruction.checkShattersBeforeMove(this.controller);
     this.controller.step(dt, input);
     const ghostSample = this.replay.sampleGhost(this.runElapsedMs, this.world.seedString);
-    this.raceSystem.step(dt, this.controller, this.runElapsedMs, ghostSample);
+    if (this.runClockStarted) {
+      this.raceSystem.step(dt, this.controller, this.runElapsedMs, ghostSample);
+    }
     this.rogueSystem.step(dt, this.controller, this.physics, {
       enabled: this.simConfig.mode === 'freeroam',
       actJustPressed: input.actJustPressed,
@@ -1044,8 +1062,10 @@ class GameApp {
     this.world.tickRingChain(dt);
     this.destruction.update(dt, this.controller);
     this.crowds.update(dt, this.controller, input.actJustPressed, this.totalTimeSec);
-    this.runElapsedMs += dt * 1000;
-    this.replay.captureTick(this.controller, this.runElapsedMs, dt * 1000);
+    if (this.runClockStarted) {
+      this.runElapsedMs += dt * 1000;
+      this.replay.captureTick(this.controller, this.runElapsedMs, dt * 1000);
+    }
   }
 
   _updateCameraAndRender(frameDt) {

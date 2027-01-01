@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
-  <meta name="description" content="VELOCITY // ZERO v5.7 — Local-first Three.js Infinite Voxel Metropolis with NYC/SF/Tokyo architecture, Grand Solar Lake & Suspension Bridge, water-running, rail grinding, speed vaulting, Kinetic Focus, Phase Dash, and strict zero-coyote-time physics." />
+  <meta name="description" content="VELOCITY // ZERO v6.1 — Local-first Three.js Infinite Voxel Metropolis with NYC/SF/Tokyo architecture, Grand Solar Lake & Suspension Bridge, water-running, rail grinding, Precision Landing, Rogue Speedsters, and strict zero-coyote-time physics." />
   <title>VELOCITY // ZERO — Infinite Voxel Metropolis</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0f1c'/%3E%3Cpath d='M5 7h6l5 13 5-13h6L18.5 26h-5L5 7z' fill='%2300e5ff'/%3E%3C/svg%3E" />
   <style>{{CSS}}</style>
 </head>
 <body>
   <div id="viewport-shell">
-    <canvas id="game-canvas" aria-label="VELOCITY // ZERO 3D game viewport"></canvas>
+    <canvas id="game-canvas" tabindex="-1" aria-label="VELOCITY // ZERO 3D game viewport"></canvas>
     <div id="speed-blur-overlay" aria-hidden="true"></div>
     <canvas id="speedlines-canvas" aria-hidden="true"></canvas>
 
@@ -172,7 +172,7 @@
       <div class="title-card title-card-minimal">
         <div class="brand-header">
           <div class="brand-top-row">
-            <span class="brand-eyebrow">Voxel Metropolis · v6.0</span>
+            <span class="brand-eyebrow">Voxel Metropolis · v6.1</span>
             <span id="title-pb-text" class="pb-pill">PB --:--.---</span>
           </div>
           <h1 class="brand-title">VELOCITY <span class="brand-slash">//</span> ZERO</h1>
@@ -199,6 +199,15 @@
                 <button id="title-seed-random" type="button" class="mini-btn" title="Random Seed">Shuffle</button>
               </div>
             </div>
+            <label class="control-row">
+              <span>Sky</span>
+              <select id="title-weather-select">
+                <option value="golden-noon">Noon</option>
+                <option value="solar-dawn">Dawn</option>
+                <option value="cyber-dusk">Dusk</option>
+                <option value="neon-overcast">Overcast</option>
+              </select>
+            </label>
             <label class="control-row">
               <span>HUD Layout</span>
               <select id="title-profile-select">
@@ -378,7 +387,7 @@
               <div class="ctrl-line"><span>Recenter Camera</span><kbd>Q / Mid-Click</kbd></div>
               <div class="ctrl-line"><span>Quick Sandbox Spawn</span><kbd>G</kbd></div>
               <div class="ctrl-line"><span>Restart / HUD / Sandbox</span><kbd>R / H / B</kbd></div>
-              <div class="ctrl-line"><span>Menu / Debug</span><kbd>Esc / F3</kbd></div>
+              <div class="ctrl-line"><span>Menu / Debug</span><kbd>Esc / P / F3</kbd></div>
             </div>
           </details>
         </div>

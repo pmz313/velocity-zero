@@ -244,6 +244,16 @@ let totalPropsTested = 0;
     distToSink <= 75,
     `Nearby shore respawn must be close to sink spot (<= 75m, NOT back at origin 200m+ away), got ${distToSink.toFixed(1)}m`
   );
+  // Verify shoreline respawn faces INLAND away from lake center (0, -184), not back into water!
+  const lakeCx = (GRAND_LAKE_BOUNDS.waterMinX + GRAND_LAKE_BOUNDS.waterMaxX) * 0.5;
+  const lakeCz = (GRAND_LAKE_BOUNDS.waterMinZ + GRAND_LAKE_BOUNDS.waterMaxZ) * 0.5;
+  const awayX = respawnTarget.x - lakeCx;
+  const awayZ = respawnTarget.z - lakeCz;
+  const faceDot = Math.sin(respawnTarget.yaw) * awayX + Math.cos(respawnTarget.yaw) * awayZ;
+  assert.ok(
+    faceDot > 0,
+    `Shoreline water respawn MUST face inland away from lake (dot=${faceDot.toFixed(2)}, yaw=${respawnTarget.yaw.toFixed(2)})`
+  );
 
   // Test B1: Street Curb Traversal — Zero Sticking on Plaza, Sidewalk, Park & Parallel Curb Glide!
   {
