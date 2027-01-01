@@ -41,6 +41,7 @@ export function createDefaultSave() {
     recordsBySeed: {}, // { [seed]: { bestTimeMs, maxSpeed, cleanRating, rescues, seed, splits, medal, recordedAt } }
     bestFlowBySeed: {}, // { [seed]: number }
     raceWinsBySeed: {}, // { [seed]: number }
+    speedTrapsBySeed: {}, // { [seed]: { [trapId]: bestKmh } }
     settings: {
       profile: 'default', // 'default' | 'left-handed' | 'time-trial'
       dprCap: 'auto', // 'auto' | '1' | '1.5' | '2'
@@ -146,6 +147,18 @@ export class StorageManager {
           }
         }
       }
+      if (isPlainObject(parsed.speedTrapsBySeed)) {
+        for (const [seedK, traps] of Object.entries(parsed.speedTrapsBySeed)) {
+          if (!isPlainObject(traps)) continue;
+          const cleanSeed = seedK.slice(0, 32);
+          base.speedTrapsBySeed[cleanSeed] = {};
+          for (const [trapId, kmh] of Object.entries(traps)) {
+            if (typeof kmh === 'number' && Number.isFinite(kmh) && kmh > 0 && kmh < 999) {
+              base.speedTrapsBySeed[cleanSeed][trapId.slice(0, 32)] = Math.round(kmh);
+            }
+          }
+        }
+      }
       if (base.record && !base.recordsBySeed[base.record.seed]) {
         base.recordsBySeed[base.record.seed] = base.record;
       }
@@ -177,7 +190,7 @@ export class StorageManager {
         if (typeof s.reducedMotion === 'boolean') {
           base.settings.reducedMotion = s.reducedMotion;
         }
-        if (['golden-noon', 'solar-dawn', 'amber-dusk', 'neon-overcast'].includes(s.weather)) {
+        if (['golden-noon', 'solar-dawn', 'cyber-dusk', 'neon-overcast'].includes(s.weather)) {
           base.settings.weather = s.weather;
         }
         if (typeof s.citySeed === 'string' && s.citySeed.trim().length > 0) {
@@ -187,7 +200,6 @@ export class StorageManager {
           base.settings.rivalDifficulty = s.rivalDifficulty;
         }
       }
-
       return base;
     } catch (err) {
       this.lastError = String(err?.message || err);
@@ -219,6 +231,28 @@ export class StorageManager {
   getRaceWinsForSeed(seed) {
     const key = String(seed || this.state.settings.citySeed || 'SOLAR-777').slice(0, 32);
     return this.state.raceWinsBySeed?.[key] || 0;
+  }
+
+  getSpeedTrapRecord(seed, trapId) {
+    const key = String(seed || this.state.settings.citySeed || 'SOLAR-777').slice(0, 32);
+    return this.state.speedTrapsBySeed?.[key]?.[trapId] || 0;
+  }
+
+  recordSpeedTrap(seed, trapId, speedKmh, { isSandbox = false } = {}) {
+    const kmh = Math.round(Number(speedKmh) || 0);
+    const key = String(seed || this.state.settings.citySeed || 'SOLAR-777').slice(0, 32);
+    const prev = this.getSpeedTrapRecord(key, trapId);
+    if (isSandbox || kmh <= 0) {
+      return { isNewRecord: false, bestKmh: Math.max(prev, kmh), prevKmh: prev };
+    }
+    const isNewRecord = kmh > prev;
+    if (isNewRecord) {
+      if (!this.state.speedTrapsBySeed) this.state.speedTrapsBySeed = {};
+      if (!this.state.speedTrapsBySeed[key]) this.state.speedTrapsBySeed[key] = {};
+      this.state.speedTrapsBySeed[key][trapId] = kmh;
+      this.save();
+    }
+    return { isNewRecord, bestKmh: isNewRecord ? kmh : prev, prevKmh: prev };
   }
 
   recordRaceWin(seed, { isSandbox = false } = {}) {

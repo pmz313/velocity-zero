@@ -152,7 +152,8 @@ export class SkylineImpostors {
           // Smooth aerial perspective fog blending into the distant sky horizon
           float fogT = clamp((vCamDist - uFogNear) / max(1.0, uFogFar - uFogNear), 0.0, 1.0);
           vec3 hazeCol = mix(uFogColor, uSkyColor, smoothstep(0.1, 0.9, y) * 0.35);
-          vec3 finalCol = mix(baseCol, hazeCol, fogT * 0.82);
+          float baseBlend = 1.0 - smoothstep(0.0, 0.24, y);
+          vec3 finalCol = mix(baseCol, hazeCol, clamp(fogT * 0.82 + baseBlend * 0.72, 0.0, 1.0));
 
           // Soft fade out right at the far horizon edge
           float alpha = 1.0 - smoothstep(uFogFar * 0.84, uFogFar * 1.02, vCamDist);
@@ -228,7 +229,7 @@ export class SkylineImpostors {
           const width = isDowntown ? rng.range(22, 34) : rng.range(18, 28);
           const archType = rng.chance(0.38) ? 0 : rng.chance(0.5) ? 2 : 1; // 0=ArtDeco, 1=Pyramid, 2=Tokyo
 
-          const skirt = 14;
+          const skirt = 36;
           this._dummy.position.set(wx, STREET_Y - skirt, wz);
           this._dummy.rotation.set(0, 0, 0);
           this._dummy.scale.set(1, 1, 1);

@@ -1,5 +1,9 @@
 import {
   ACESFilmicToneMapping,
+  BufferGeometry,
+  Float32BufferAttribute,
+  Line,
+  LineBasicMaterial,
   PCFSoftShadowMap,
   PerspectiveCamera,
   SRGBColorSpace,
@@ -104,6 +108,18 @@ class GameApp {
     this.scene.add(this.avatar.root);
     this.scene.add(this.ghostRig.root);
     this.scene.add(this.rogueRig.root);
+    // Pre-allocated zero-GC 3D crimson neon ribbon trailing behind Free-Roam Rogue Speedsters
+    const rogueTrailGeo = new BufferGeometry();
+    this._rogueTrailPositions = new Float32Array(26 * 3);
+    rogueTrailGeo.setAttribute('position', new Float32BufferAttribute(this._rogueTrailPositions, 3));
+    rogueTrailGeo.setDrawRange(0, 0);
+    this.rogueTrailLine = new Line(
+      rogueTrailGeo,
+      new LineBasicMaterial({ color: 0xff2e55, transparent: true, opacity: 0.92 })
+    );
+    this.rogueTrailLine.frustumCulled = false;
+    this.rogueTrailLine.visible = false;
+    this.scene.add(this.rogueTrailLine);
     this.rivalVisuals = new RivalVisuals({ scene: this.scene });
     this.contactShadows = new ContactShadows({ scene: this.scene });
     this._rivalWhooshCooldowns = new Map();
@@ -305,6 +321,39 @@ class GameApp {
     this.eventBus.on('player:wallSkim', ({ pos }) => {
       this.vfx.spawnSparkBurst(pos, 0x00e5ff, 10, 9.5, 4.0);
     });
+    this.eventBus.on('player:cornerBoost', ({ pos }) => {
+      this.sound.playBoostSurge();
+      this.vfx.spawnShockwave(pos, 0xffb703, 7.6, 0.36);
+      this.vfx.spawnSparkBurst(pos, 0xffb703, 14, 11, 4.5);
+      this._fovKick = Math.max(this._fovKick, 8);
+      this.hud.pushToast('CORNER DRIFT BOOST! +260', '#ffb703');
+    });
+    this.eventBus.on('player:railTransfer', ({ pos }) => {
+      this.sound.playBoostSurge();
+      this.vfx.spawnShockwave(pos, 0x00e5ff, 8.2, 0.38);
+      this.vfx.spawnSparkBurst(pos, 0x00e5ff, 16, 12, 5.0);
+      this._fovKick = Math.max(this._fovKick, 9);
+      this.hud.pushToast('RAIL TRANSFER! +300', '#00e5ff');
+    });
+    this.eventBus.on('trigger:updraft', ({ pos }) => {
+      this.sound.playUpdraftLaunch();
+      this.vfx.spawnShockwave(pos, 0x00e5ff, 9.5, 0.45);
+      this.vfx.spawnSparkBurst(pos, 0x00e5ff, 18, 9, 14);
+      this._fovKick = Math.max(this._fovKick, 9);
+      this.hud.pushToast('UPDRAFT LAUNCH!', '#00e5ff');
+    });
+    this.eventBus.on('trigger:speedTrap', ({ id, name, kmh, pos }) => {
+      const rec = this.storage.recordSpeedTrap(this.world.seedString, id, kmh, {
+        isSandbox: this.simConfig.isSandbox,
+      });
+      this.sound.playSpeedTrapFlash(rec.isNewRecord);
+      const col = rec.isNewRecord ? 0xffb703 : 0xff2e97;
+      this.vfx.spawnShockwave(pos, col, 11.0, 0.48);
+      this.vfx.spawnSparkBurst(pos, col, 16, 12, 6);
+      this.vfx.triggerScreenFlash(col, rec.isNewRecord ? 0.24 : 0.14);
+      const badge = rec.isNewRecord ? ' · NEW RECORD!' : rec.bestKmh > 0 ? ` · PB ${rec.bestKmh}` : '';
+      this.hud.pushToast(`${name} · ${kmh} KM/H${badge}`, rec.isNewRecord ? '#ffb703' : '#ff2e97', 2300);
+    });
     this.eventBus.on('rogue:spawn', ({ name }) => {
       this.sound.playCheckpoint();
       this.hud.pushToast(`ROGUE SPOTTED · ${name}`, '#ff2e55', 2200);
@@ -319,8 +368,8 @@ class GameApp {
       this.hud.pushToast(`TAKEDOWN · ${name} (+1500)`, '#ff2e55', 2400);
     });
 
-    this.eventBus.on('player:footstep', ({ pos, speed, tier, onWater }) => {
-      this.sound.playFootstep(speed, Boolean(onWater));
+    this.eventBus.on('player:footstep', ({ pos, speed, tier, onWater, surfaceTag }) => {
+      this.sound.playFootstep(speed, Boolean(onWater), surfaceTag || 'street');
       if (onWater && pos) {
         this.vfx.spawnSparkBurst(pos, 0xe0f2fe, 3, 6.0, 4.2);
       } else if (tier !== VELOCITY_TIERS.CRUISE && pos) {
@@ -1099,6 +1148,22 @@ class GameApp {
           { x: rogue.pos.x, y: rogue.pos.y, z: rogue.pos.z, yaw: rogue.yaw, speed: rogue.speed, tierIdx: 2 },
           this.totalTimeSec
         );
+        if (rogue.trail && rogue.trail.length >= 2) {
+          const pts = rogue.trail;
+          const n = Math.min(26, pts.length);
+          const posArr = this._rogueTrailPositions;
+          for (let i = 0; i < n; i++) {
+            posArr[i * 3] = pts[i].x;
+            posArr[i * 3 + 1] = pts[i].y;
+            posArr[i * 3 + 2] = pts[i].z;
+          }
+          const attr = this.rogueTrailLine.geometry.getAttribute('position');
+          attr.needsUpdate = true;
+          this.rogueTrailLine.geometry.setDrawRange(0, n);
+          this.rogueTrailLine.visible = true;
+        } else {
+          this.rogueTrailLine.visible = false;
+        }
         if (Math.random() < 0.45) {
           this.vfx.spawnSparkBurst(
             { x: rogue.pos.x, y: rogue.pos.y + 0.9, z: rogue.pos.z },
@@ -1110,6 +1175,7 @@ class GameApp {
         }
       } else {
         this.rogueRig.root.visible = false;
+        this.rogueTrailLine.visible = false;
       }
       this.rivalVisuals.update(frameDt, this.raceSystem);
       this.contactShadows.update({
@@ -1254,29 +1320,36 @@ class GameApp {
 
       this.gizmos.update(this.controller, this._camOrigin, this._camActual);
 
-      // Compute primary directional compass waypoint (Circuit CP/Finish > Active Dispatch > Route Marker)
+      // Compute primary directional compass waypoint + 3D vertical elevation delta
       let wpTarget = null;
       if (this.simConfig.mode === 'ranked' || this.simConfig.mode === 'race') {
         const nextIdx = this.controller.getNextUnpassedCheckpointIndex(this.world.checkpoints.length);
         if (nextIdx >= 0) {
           const cp = this.world.checkpoints[nextIdx];
-          wpTarget = { x: cp.x, z: cp.z, label: `CP ${nextIdx + 1}`, color: '#00e5ff' };
+          wpTarget = { x: cp.x, y: cp.y ?? 0, z: cp.z, label: `CP ${nextIdx + 1}`, color: '#00e5ff' };
         } else {
-          wpTarget = { x: this.world.finish.x, z: this.world.finish.z, label: 'FINISH', color: '#ffb703' };
+          wpTarget = { x: this.world.finish.x, y: this.world.finish.y ?? 0, z: this.world.finish.z, label: 'FINISH', color: '#ffb703' };
         }
       } else if (this.rogueSystem.rogue) {
         const rg = this.rogueSystem.rogue;
-        wpTarget = { x: rg.pos.x, z: rg.pos.z, label: 'ROGUE', color: '#ff2e55' };
+        wpTarget = { x: rg.pos.x, y: rg.pos.y ?? 0, z: rg.pos.z, label: 'ROGUE', color: '#ff2e55' };
       } else if (this.crowds.nearestDispatchInfo) {
         const d = this.crowds.nearestDispatchInfo;
         wpTarget = {
           x: d.x,
+          y: d.y ?? 0,
           z: d.z,
           label: d.label.split(' ')[0],
           color: `#${d.colorHex.toString(16).padStart(6, '0')}`,
         };
       } else if (this.replay.routeMarker) {
-        wpTarget = { x: this.replay.routeMarker.x, z: this.replay.routeMarker.z, label: 'MARKER', color: '#38bdf8' };
+        wpTarget = {
+          x: this.replay.routeMarker.x,
+          y: this.replay.routeMarker.y ?? 0,
+          z: this.replay.routeMarker.z,
+          label: 'MARKER',
+          color: '#38bdf8',
+        };
       }
 
       let waypoint = null;
@@ -1288,11 +1361,21 @@ class GameApp {
         const fwdDot = dx * -Math.sin(camYaw) + dz * -Math.cos(camYaw);
         const rightDot = dx * Math.cos(camYaw) + dz * -Math.sin(camYaw);
         const relDeg = (Math.atan2(rightDot, fwdDot) * 180) / Math.PI;
-        waypoint = { label: wpTarget.label, distance: dist, relDeg, color: wpTarget.color };
+        const altDelta = (wpTarget.y ?? 0) - this.controller.pos.y;
+        waypoint = { label: wpTarget.label, distance: dist, relDeg, altDelta, color: wpTarget.color };
       }
 
-      const activeNearestAct = this.rogueSystem.rogue?.inRange
-        ? { id: this.rogueSystem.rogue.id, inRange: true, verb: 'TAKEDOWN' }
+      // Live Ranked Pace Gap vs Gold Pace Ghost or PB Ghost (negative = ahead!)
+      let ghostDeltaSec = null;
+      if (this.simConfig.mode === 'ranked' && this.runClockStarted && ghostSample && !ghostSample.done && wpTarget) {
+        const playerToWp = Math.hypot(wpTarget.x - this.controller.pos.x, wpTarget.z - this.controller.pos.z);
+        const ghostToWp = Math.hypot(wpTarget.x - ghostSample.x, wpTarget.z - ghostSample.z);
+        const refSpeed = Math.max(26, ghostSample.speed || 46);
+        ghostDeltaSec = Math.max(-99, Math.min(99, (playerToWp - ghostToWp) / refSpeed));
+      }
+
+      const activeNearestAct = this.rogueSystem.rogue?.lockOn
+        ? { id: this.rogueSystem.rogue.id, inRange: true, verb: 'LOCK-ON [X/F]' }
         : this.crowds.nearestDispatchInfo;
 
       const ch = this.world.worldToChunk(this.controller.pos.x, this.controller.pos.z);
@@ -1302,6 +1385,8 @@ class GameApp {
         tier: this.controller.tier,
         overdrive: this.controller.overdrive,
         elapsedMs: this.runElapsedMs,
+        runClockStarted: this.runClockStarted,
+        ghostDeltaSec,
         isFreeRoam: this.simConfig.isFreeRoam,
         isRace: this.simConfig.mode === 'race',
         raceRank: this.raceSystem.playerRank,
@@ -1327,6 +1412,7 @@ class GameApp {
         flowScore: this.controller.flowScore,
         pendingFlowScore: this.controller.pendingFlowScore,
         flowPerkTier: perks.tierName,
+        styleColor: perks.styleColor,
         nearestDispatch: activeNearestAct,
         cameraYaw: camYaw,
         waypoint,

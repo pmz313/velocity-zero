@@ -60,10 +60,13 @@ export class RogueSpeedsterSystem {
       yaw,
       speed: profile.baseSpeed,
       stridePhase: 0,
-      turnTimer: 4.5,
-      ttl: 65.0,
+      turnTimer: 3.6,
+      ttl: 72.0,
       inRange: false,
+      lockOn: false,
       distToPlayer: 88,
+      trail: [{ x: ax, y: STREET_Y + 0.9, z: az }],
+      _trailAccum: 0,
     };
     this.stats.spawned++;
     this.eventBus.emit('rogue:spawn', {
@@ -91,26 +94,28 @@ export class RogueSpeedsterSystem {
     r.ttl -= dt;
     r.turnTimer -= dt;
 
-    // Rubber-banded cruise speed so the chase stays thrilling & catchable with Boost/Overdrive
+    // Smart pursuit rubber-banding so the Rogue stays thrillingly within 35-95m and catchable!
     const dxToP = controller.pos.x - r.pos.x;
     const dzToP = controller.pos.z - r.pos.z;
     const dist = Math.hypot(dxToP, dzToP);
     r.distToPlayer = dist;
-    r.inRange = dist <= 9.5 && Math.abs(controller.pos.y - r.pos.y) < 5.5;
+    r.lockOn = dist <= 14.5 && Math.abs(controller.pos.y - r.pos.y) < 6.5;
+    r.inRange = r.lockOn;
 
-    if (r.ttl <= 0 || dist > 380) {
+    if (r.ttl <= 0 || dist > 360) {
       this.rogue = null;
-      this.spawnTimer = 16.0;
+      this.spawnTimer = 14.0;
       return null;
     }
 
-    // Check Takedown: Phase Dash collision OR F (Act) within 9.5m!
-    const phaseTakedown = (controller.phaseTimer || 0) > 0 && dist <= 8.5 && Math.abs(controller.pos.y - r.pos.y) < 5.0;
-    const actTakedown = actJustPressed && r.inRange;
+    // Check Takedown: Phase Dash collision OR F (Act) within 14.5m LOCK-ON range!
+    const phaseTakedown =
+      (controller.phaseTimer || 0) > 0 && dist <= 12.5 && Math.abs(controller.pos.y - r.pos.y) < 6.0;
+    const actTakedown = actJustPressed && r.lockOn;
     if (phaseTakedown || actTakedown) {
       const defeated = { ...r, pos: { ...r.pos } };
       this.rogue = null;
-      this.spawnTimer = 22.0;
+      this.spawnTimer = 20.0;
       this.stats.defeated++;
       controller.addOverdrive(100);
       controller.triggerHitStop(0.055);
@@ -123,24 +128,38 @@ export class RogueSpeedsterSystem {
       return null;
     }
 
-    // Make crisp 90° avenue turns periodically (and steer clear of lake basin)
+    // Make crisp 90° avenue turns — bias toward player's corridor when > 80m away & steer clear of lake basin
     const nextCheckX = r.pos.x + r.dirX * 26;
     const nextCheckZ = r.pos.z + r.dirZ * 26;
-    if (r.turnTimer <= 0 || isInsideLakeBasin(nextCheckX, nextCheckZ, 12)) {
-      r.turnTimer = 4.2 + (this.rosterIndex % 3) * 0.9;
-      // Rotate 90° toward a direction that keeps the chase engaging around the player
-      const cand1 = { x: -r.dirZ, z: r.dirX };
-      const cand2 = { x: r.dirZ, z: -r.dirX };
-      const d1 = Math.hypot(r.pos.x + cand1.x * 30 - controller.pos.x, r.pos.z + cand1.z * 30 - controller.pos.z);
-      const d2 = Math.hypot(r.pos.x + cand2.x * 30 - controller.pos.x, r.pos.z + cand2.z * 30 - controller.pos.z);
-      const chosen = d1 <= d2 && !isInsideLakeBasin(r.pos.x + cand1.x * 30, r.pos.z + cand1.z * 30, 12) ? cand1 : cand2;
-      r.dirX = chosen.x;
-      r.dirZ = chosen.z;
+    const headingAway = dist > 85 && r.dirX * dxToP + r.dirZ * dzToP < -0.25 * dist;
+    if (r.turnTimer <= 0 || headingAway || isInsideLakeBasin(nextCheckX, nextCheckZ, 12)) {
+      r.turnTimer = 3.4 + (this.rosterIndex % 3) * 0.7;
+      const cands = [
+        { x: -r.dirZ, z: r.dirX },
+        { x: r.dirZ, z: -r.dirX },
+      ];
+      if (headingAway) cands.push({ x: -r.dirX, z: -r.dirZ });
+      let best = cands[0];
+      let bestScore = Infinity;
+      for (const c of cands) {
+        const tx = r.pos.x + c.x * 36;
+        const tz = r.pos.z + c.z * 36;
+        if (isInsideLakeBasin(tx, tz, 12)) continue;
+        const targetDist = Math.hypot(tx - controller.pos.x, tz - controller.pos.z);
+        // Sweet spot around 55m from player so chases stay intense & visual
+        const score = Math.abs(targetDist - 55);
+        if (score < bestScore) {
+          bestScore = score;
+          best = c;
+        }
+      }
+      r.dirX = best.x;
+      r.dirZ = best.z;
     }
 
-    const rubber = dist > 110 ? -6 : dist < 24 ? 6 : 0;
-    const targetSpd = Math.max(30, Math.min(58, r.baseSpeed + rubber));
-    r.speed += (targetSpd - r.speed) * Math.min(1, 3.2 * dt);
+    const rubber = dist > 95 ? -10 : dist > 68 ? -5 : dist < 24 ? 5 : 0;
+    const targetSpd = Math.max(28, Math.min(56, r.baseSpeed + rubber));
+    r.speed += (targetSpd - r.speed) * Math.min(1, 3.6 * dt);
     r.vel.x = r.dirX * r.speed;
     r.vel.z = r.dirZ * r.speed;
     r.pos.x += r.vel.x * dt;
@@ -150,14 +169,22 @@ export class RogueSpeedsterSystem {
     r.yaw = Math.atan2(r.dirX, r.dirZ);
     r.stridePhase += (7 + r.speed * 0.35) * dt;
 
+    // Sample 24-point 3D neon crimson slipstream ribbon trail behind Rogue
+    r._trailAccum = (r._trailAccum || 0) + dt;
+    if (r._trailAccum >= 0.045) {
+      r._trailAccum = 0;
+      r.trail.push({ x: r.pos.x, y: r.pos.y + 0.95, z: r.pos.z });
+      if (r.trail.length > 26) r.trail.shift();
+    }
+
     // Bonus: tailing in the Rogue's crimson slipstream recharges Overdrive!
-    if (dist > 4 && dist < 26 && controller.horizontalSpeed > 24) {
+    if (dist > 4 && dist < 30 && controller.horizontalSpeed > 22) {
       const toRogueX = (r.pos.x - controller.pos.x) / dist;
       const toRogueZ = (r.pos.z - controller.pos.z) / dist;
       const pFwdX = Math.sin(controller.yaw);
       const pFwdZ = Math.cos(controller.yaw);
-      if (toRogueX * pFwdX + toRogueZ * pFwdZ > 0.78) {
-        controller.addOverdrive(16 * dt);
+      if (toRogueX * pFwdX + toRogueZ * pFwdZ > 0.76) {
+        controller.addOverdrive(18 * dt);
       }
     }
 

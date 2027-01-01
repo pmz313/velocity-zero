@@ -913,6 +913,112 @@ let totalPropsTested = 0;
       assert.equal(ctrlE.overdrive, 100, 'Rogue takedown must refill Overdrive to 100%');
     }
 
+    // J. v7.0 NEXT-WAVE QOL & FUN-FACTOR PACK AUDIT
+    {
+      // J1. Kinetic Style Ranks (D -> C -> B -> A -> S -> ZERO) & unique-move multiplier
+      ctrlE.bankFlowScore();
+      const moves = [
+        'SPEED VAULT',
+        'WALL-RUN',
+        'CABLE GRIND',
+        'PERFECT LANDING',
+        'PHASE DASH',
+        'WALL SKIM',
+        'CORNER DRIFT BOOST',
+        'RAIL TRANSFER',
+        'UPDRAFT LAUNCH',
+        'RING CHAIN',
+        'HYDRO-RUN',
+        'SKY LAUNCH',
+      ];
+      for (const m of moves) ctrlE.bumpCombo(m, 100);
+      const rank = ctrlE.getStyleRank();
+      assert.equal(rank.rank, 'ZERO', `12+ combo with 5+ unique moves MUST achieve ZERO style rank (got ${rank.rank})`);
+      assert.ok(rank.regenBonus >= 0.3, 'ZERO style rank must grant Overdrive regen bonus');
+      ctrlE.bankFlowScore();
+
+      // J2. Stationary Pivot-Turn (A/D) & Quick-180° Flick (S)
+      ctrlE.teleportTo({ x: 4, y: 0.02, z: 10, yaw: Math.PI }, true);
+      ctrlE.step(DT, IDLE);
+      const yawBeforePivot = ctrlE.yaw;
+      for (let i = 0; i < 10; i++) ctrlE.step(DT, { ...IDLE, moveX: 1 });
+      assert.ok(Math.abs(ctrlE.yaw - yawBeforePivot) > 0.4, 'Holding D while stationary MUST smoothly pivot runner yaw');
+      ctrlE.vel.x = 0;
+      ctrlE.vel.z = 0;
+      ctrlE.horizontalSpeed = 0;
+      const yawBefore180 = ctrlE.yaw;
+      ctrlE.step(DT, { ...IDLE, moveY: -1 });
+      assert.ok(Math.abs(ctrlE.yaw - yawBefore180) > 2.8, 'Tapping S while stationary MUST trigger 180° Quick-Turn');
+
+      // J3. Kinetic Corner Drift Boost
+      let cornerBoosted = false;
+      busE.on('player:cornerBoost', () => (cornerBoosted = true));
+      ctrlE.teleportTo({ x: 23, y: 0.02, z: 10, yaw: Math.PI }, true);
+      ctrlE.cameraYaw = 0;
+      ctrlE.step(DT, IDLE);
+      ctrlE.vel.z = -44;
+      ctrlE.horizontalSpeed = 44;
+      for (let i = 0; i < 14 && !cornerBoosted; i++) {
+        ctrlE.step(DT, { ...IDLE, moveX: 1, moveY: 0.3, slideHeld: true, boostHeld: true });
+      }
+      assert.equal(cornerBoosted, true, 'Hard corner carve during high-speed ground slide MUST trigger CORNER DRIFT BOOST');
+
+      // J4. Rail-Switch Transfer ("Trick Transfer")
+      let railTransferred = false;
+      busE.on('player:railTransfer', () => (railTransferred = true));
+      const rA = physE.addRail({
+        points: [{ x: 800, y: 4, z: 800 }, { x: 800, y: 4, z: 770 }],
+        radius: 0.9,
+        tag: 'street_rail',
+      });
+      const rB = physE.addRail({
+        points: [{ x: 804, y: 4, z: 775 }, { x: 804, y: 4, z: 745 }],
+        radius: 0.9,
+        tag: 'street_rail',
+      });
+      ctrlE.teleportTo({ x: 804, y: 4.2, z: 770, yaw: Math.PI }, true);
+      ctrlE.isGrounded = false;
+      ctrlE.vel.z = -28;
+      ctrlE.vel.y = -1;
+      ctrlE._lastRailId = rA.id;
+      ctrlE._railTransferWindow = 1.2;
+      ctrlE._railCooldown = 0;
+      ctrlE.step(DT, { ...IDLE, moveY: 1 });
+      assert.equal(railTransferred, true, 'Landing on a different rail within 1.45s of exiting a rail MUST trigger RAIL TRANSFER');
+
+      // J5. Wind-Tunnel Updraft Vents & 3 Iconic Speed Trap Gates
+      const updrafts = physE.triggers.filter((t) => t.type === 'updraft');
+      assert.ok(updrafts.length >= 1, `World MUST spawn Wind-Tunnel Updraft Vents (found ${updrafts.length})`);
+      let updraftFired = false;
+      busE.on('trigger:updraft', () => (updraftFired = true));
+      const u = updrafts[0];
+      ctrlE.teleportTo({ x: u.x, y: u.y, z: u.z, yaw: Math.PI }, true);
+      ctrlE.step(DT, IDLE);
+      assert.equal(updraftFired, true, 'Entering an Updraft Vent MUST emit trigger:updraft');
+      assert.ok(ctrlE.vel.y >= 34, `Updraft Vent MUST launch runner strongly upward (got vel.y=${ctrlE.vel.y.toFixed(1)})`);
+
+      const traps = physE.triggers.filter((t) => t.type === 'speedTrap');
+      assert.equal(traps.length, 3, `World MUST place 3 iconic Speed Trap Gates (found ${traps.length})`);
+      let trapKmh = 0;
+      busE.on('trigger:speedTrap', ({ kmh }) => (trapKmh = kmh));
+      const tr = traps[0];
+      ctrlE.teleportTo({ x: tr.x, y: tr.y, z: tr.z, yaw: Math.PI }, true);
+      ctrlE.vel.z = -65;
+      ctrlE.step(DT, IDLE);
+      assert.ok(trapKmh >= 200, `Blasting through a Speed Trap Gate at 65 m/s MUST flash >= 200 KM/H (got ${trapKmh})`);
+
+      // J6. Rogue 3D Slipstream Ribbon Trail & 14.5m LOCK-ON range
+      const rogueSys2 = new RogueSpeedsterSystem({ eventBus: busE });
+      const rg2 = rogueSys2.spawnNear(ctrlE);
+      for (let i = 0; i < 12; i++) rogueSys2.step(DT, ctrlE, physE, { enabled: true, actJustPressed: false });
+      assert.ok(rg2.trail.length >= 3, `Rogue Speedster MUST record 3D slipstream ribbon trail points (got ${rg2.trail.length})`);
+      ctrlE.pos.x = rg2.pos.x;
+      ctrlE.pos.y = rg2.pos.y;
+      ctrlE.pos.z = rg2.pos.z + 12.0;
+      rogueSys2.step(DT, ctrlE, physE, { enabled: true, actJustPressed: false });
+      assert.equal(rg2.lockOn, true, 'Being within 14.5m of Rogue Speedster MUST engage LOCK-ON');
+    }
+
     disposeRig(rigE);
   }
 
@@ -920,7 +1026,7 @@ let totalPropsTested = 0;
     (1 - world.activeQuantizedBytes / Math.max(1, world.activeUnquantizedBytes)) * 100
   );
   console.log(
-    `AUDIT PASSED [v6.0 QOL & FUN-FACTOR + ALL 11 OPTIMIZATIONS VERIFIED]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Ground Turns & Ballistic Jumps, 78m Pylon Climb (${pylonPeakY.toFixed(1)}m), Parkour + Speedster + Phase 2 Racing + v6.0 Precision Landing/Wall Skims/Sky-Cables/Ring Chains/Medals/Gold Pace Ghost/Rogue Speedsters verified, Quantized Trim-Sheet Chunks (-${vramSavings}% VRAM), ${world.skylineImpostors.activeCount} LOD2 Impostors, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
+    `AUDIT PASSED [v7.0 KINETIC FLOW + ALL 11 OPTIMIZATIONS VERIFIED]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Inland Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Ground Turns & Ballistic Jumps, 78m Pylon Climb (${pylonPeakY.toFixed(1)}m), v6.0+v7.0 Style Ranks/Pivot/Drift Boost/Rail Transfer/Updrafts/Speed Traps/Rogue Ribbon verified, Quantized Trim-Sheet Chunks (-${vramSavings}% VRAM), ${world.skylineImpostors.activeCount} LOD2 Impostors, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
   );
 
   disposeRig(rig);

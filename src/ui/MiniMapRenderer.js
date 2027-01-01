@@ -128,6 +128,29 @@ export class MiniMapRenderer {
     ctx.lineTo(bNorth.x, bNorth.y);
     ctx.stroke();
 
+    const py = controller.pos.y;
+    const drawElevationChevron = (mx, my, targetY, color) => {
+      if (typeof targetY !== 'number') return;
+      const dy = targetY - py;
+      if (Math.abs(dy) < 4) return;
+      const up = dy > 0;
+      const ox = mx + 6.5;
+      const oy = my + (up ? -2.5 : 2.5);
+      ctx.beginPath();
+      if (up) {
+        ctx.moveTo(ox, oy - 3);
+        ctx.lineTo(ox + 2.6, oy + 1.5);
+        ctx.lineTo(ox - 2.6, oy + 1.5);
+      } else {
+        ctx.moveTo(ox, oy + 3);
+        ctx.lineTo(ox + 2.6, oy - 1.5);
+        ctx.lineTo(ox - 2.6, oy - 1.5);
+      }
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    };
+
     // Circuit path & sequential gates in Ranked or Race mode
     const isCircuitMode = simConfig.mode === 'ranked' || simConfig.mode === 'race';
     if (isCircuitMode && world?.checkpoints) {
@@ -162,6 +185,7 @@ export class MiniMapRenderer {
           ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
           ctx.lineWidth = 1.4;
           ctx.stroke();
+          drawElevationChevron(m.x, m.y, cp.y ?? 0, '#00e5ff');
         }
       }
 
@@ -181,6 +205,7 @@ export class MiniMapRenderer {
           ctx.strokeRect(-sz * 0.5, -sz * 0.5, sz, sz);
         }
         ctx.restore();
+        if (ready) drawElevationChevron(fm.x, fm.y, world.finish.y ?? 0, '#ffb703');
       }
     }
 
@@ -191,10 +216,12 @@ export class MiniMapRenderer {
         if (d.resolved) continue;
         const m = toMap(d.x, d.z);
         if (Math.hypot(m.x - cx, m.y - cy) > rad - 4) continue;
+        const hex = `#${(d.colorHex ?? 0x22c55e).toString(16).padStart(6, '0')}`;
         ctx.beginPath();
         ctx.arc(m.x, m.y, 2.8, 0, Math.PI * 2);
-        ctx.fillStyle = `#${(d.colorHex ?? 0x22c55e).toString(16).padStart(6, '0')}`;
+        ctx.fillStyle = hex;
         ctx.fill();
+        drawElevationChevron(m.x, m.y, d.y ?? 0, hex);
       }
     }
 
@@ -212,6 +239,7 @@ export class MiniMapRenderer {
       ctx.lineWidth = 1.4;
       ctx.strokeRect(-sz * 0.5, -sz * 0.5, sz, sz);
       ctx.restore();
+      drawElevationChevron(rm.x, rm.y, state.rogue.pos.y ?? 0, '#ff2e55');
     }
 
     // Replay Ghost marker

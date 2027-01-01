@@ -352,14 +352,39 @@ export class SoundEngine {
     });
   }
 
-  playFootstep(speed, onWater = false) {
-    if (onWater) {
+  playFootstep(speed, onWater = false, surfaceTag = 'street') {
+    if (onWater || surfaceTag === 'water') {
       this._playNoiseBurst({ freq: 1450 + Math.min(1200, speed * 14), duration: 0.08, gain: 0.11 });
       this._playTone({ freqStart: 220, freqEnd: 110, duration: 0.05, type: 'sine', gain: 0.05 });
       return;
     }
-    const pitch = 115 + Math.min(95, speed * 1.85);
+    const pitchBoost = Math.min(95, speed * 1.85);
+    if (surfaceTag === 'glass') {
+      // Crystalline high-Q skybridge tap
+      this._playTone({ freqStart: 1320 + pitchBoost * 3.5, freqEnd: 940, duration: 0.045, type: 'sine', gain: 0.055 });
+      this._playNoiseBurst({ freq: 3400, duration: 0.025, gain: 0.045 });
+      return;
+    }
+    if (surfaceTag === 'roof' || surfaceTag === 'bridge') {
+      // Resonant metallic steel-deck / rooftop tap
+      this._playTone({ freqStart: 260 + pitchBoost * 1.6, freqEnd: 130, duration: 0.05, type: 'triangle', gain: 0.068 });
+      this._playNoiseBurst({ freq: 2100 + pitchBoost * 4, duration: 0.032, gain: 0.05 });
+      return;
+    }
+    const pitch = 115 + pitchBoost;
     this._playTone({ freqStart: pitch, freqEnd: 52, duration: 0.055, type: 'triangle', gain: 0.068 });
+  }
+
+  playUpdraftLaunch() {
+    this._playNoiseBurst({ freq: 420, freqEnd: 2400, duration: 0.36, gain: 0.18 });
+    this._playTone({ freqStart: 240, freqEnd: 880, duration: 0.32, type: 'sine', gain: 0.11 });
+  }
+
+  playSpeedTrapFlash(isNewRecord = false) {
+    this._playTone({ freqStart: 784, freqEnd: 1175, duration: 0.14, type: 'triangle', gain: 0.13 });
+    if (isNewRecord) {
+      this._playTone({ freqStart: 1046, freqEnd: 1568, duration: 0.22, type: 'sine', gain: 0.14, delay: 0.07 });
+    }
   }
 
   playWaterSplash(heavy = true) {

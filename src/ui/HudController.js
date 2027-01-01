@@ -901,13 +901,19 @@ export class HudController {
     }
 
     const isOpenWorld = t.isFreeRoam || this.simConfig.isSandbox;
-    const timeStr = isOpenWorld ? `${t.chunkLabel}` : formatTimeMs(t.elapsedMs);
+    const isArmed = !isOpenWorld && t.runClockStarted === false;
+    const timeStr = isOpenWorld ? `${t.chunkLabel}` : isArmed ? 'READY · 00:00.000' : formatTimeMs(t.elapsedMs);
     if (prev.timeStr !== timeStr) {
       prev.timeStr = timeStr;
       this.el.timerValue.textContent = timeStr;
+      this.el.timerValue.classList.toggle('is-ready-clock', isArmed);
     }
 
-    const cpStr = isOpenWorld ? '' : `CP ${t.checkpointsPassed}/${t.checkpointsTotal}`;
+    const paceStr =
+      !isOpenWorld && !t.isRace && typeof t.ghostDeltaSec === 'number' && Number.isFinite(t.ghostDeltaSec)
+        ? ` · ${t.ghostDeltaSec <= 0 ? '' : '+'}${t.ghostDeltaSec.toFixed(1)}s`
+        : '';
+    const cpStr = isOpenWorld ? '' : `CP ${t.checkpointsPassed}/${t.checkpointsTotal}${paceStr}`;
     if (prev.cpStr !== cpStr) {
       prev.cpStr = cpStr;
       this.el.cpValue.textContent = cpStr;
@@ -1009,10 +1015,14 @@ export class HudController {
       if (t.comboCount > 0) {
         const perk = t.flowPerkTier ? ` · ${t.flowPerkTier}` : '';
         this.el.comboPill.textContent = `FLOW x${t.comboCount} · +${t.pendingFlowScore || 0}${perk}`;
+        if (t.styleColor) {
+          this.el.comboPill.style.borderColor = t.styleColor;
+          this.el.comboPill.style.color = t.styleColor;
+        }
       }
     }
 
-    // Directional Compass + Waypoint Chevron (single clean tracker for CPs, Dispatches & Pins)
+    // Directional Compass + Waypoint Chevron + 3D Elevation Cue (↑+24m / ↓-12m)
     if (this.el.compassHeading && typeof t.cameraYaw === 'number') {
       const deg = (((-t.cameraYaw * 180) / Math.PI) % 360 + 360) % 360;
       const cardIdx = Math.round(deg / 45) % 8;
@@ -1023,7 +1033,8 @@ export class HudController {
       }
 
       const wp = t.waypoint;
-      const wpKey = wp ? `${wp.label}:${wp.distance}:${Math.round(wp.relDeg / 4)}:${wp.color}` : 'none';
+      const altRounded = wp && typeof wp.altDelta === 'number' ? Math.round(wp.altDelta) : 0;
+      const wpKey = wp ? `${wp.label}:${wp.distance}:${altRounded}:${Math.round(wp.relDeg / 4)}:${wp.color}` : 'none';
       if (prev.wpKey !== wpKey) {
         prev.wpKey = wpKey;
         if (!wp) {
@@ -1037,15 +1048,19 @@ export class HudController {
             this.el.compassArrow.style.color = wp.color || 'var(--gold)';
           }
           if (this.el.compassWpLabel) {
-            this.el.compassWpLabel.textContent = `${wp.label} · ${wp.distance}m`;
+            const altTag =
+              Math.abs(altRounded) >= 4
+                ? ` · ${altRounded > 0 ? `↑+${altRounded}m` : `↓${altRounded}m`}`
+                : '';
+            this.el.compassWpLabel.textContent = `${wp.label} · ${wp.distance}m${altTag}`;
           }
         }
       }
     }
 
-    // Deduplicate dispatch UI: Compass tracks distance/direction; show Action prompt cleanly when in range!
+    // Deduplicate dispatch UI: Compass tracks distance/direction; show Action/LOCK-ON prompt cleanly when in range!
     const d = t.nearestDispatch;
-    const dispKey = d ? `${d.id}:${d.inRange}` : 'none';
+    const dispKey = d ? `${d.id}:${d.inRange}:${d.verb || ''}` : 'none';
     if (prev.dispKey !== dispKey) {
       prev.dispKey = dispKey;
       if (!d || !d.inRange) {
@@ -1054,7 +1069,7 @@ export class HudController {
       } else {
         this.el.contextActBtn.classList.remove('is-hidden');
         this.el.padAct?.classList.add('is-highlighted');
-        this.el.contextActLabel.textContent = d.verb.split(' ')[0];
+        this.el.contextActLabel.textContent = d.verb || 'ACT';
       }
     }
   }

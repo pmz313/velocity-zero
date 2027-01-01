@@ -945,6 +945,29 @@ export class VoxelCityWorld {
       if (chunkRng.chance(0.45)) {
         addSpeedRingToChunk({ x: aveX, y: STREET_Y + 5.5, z: aveZ + 12 });
       }
+      if (chunkRng.chance(0.38) || (cx === 0 && cz === 0)) {
+        // Glowing Cyan Wind-Tunnel Updraft Vent (launches runner ~45m into skyscraper canopy!)
+        const ux = cx === 0 && cz === 0 ? -9.5 : aveX - 6.8;
+        const uz = cx === 0 && cz === 0 ? -24 : aveZ - 26;
+        batcher.add('cableSteel', ux, STREET_Y + 0.16, uz, 3.6, 0.24, 3.6);
+        batcher.add('trimCyan', ux, STREET_Y + 0.34, uz, 2.7, 0.14, 2.7);
+        const ventRing = new Mesh(this._jumpHaloGeo, this.palette.trimCyan);
+        ventRing.rotation.x = Math.PI / 2;
+        ventRing.position.set(ux, STREET_Y + 1.15, uz);
+        chunkGroup.add(ventRing);
+        this.animatedRings.push({ mesh: ventRing, chunkKey: key, dynamic: false });
+        this.physics.addTrigger({
+          type: 'updraft',
+          x: ux,
+          y: STREET_Y + 2.6,
+          z: uz,
+          rx: 2.3,
+          ry: 2.8,
+          rz: 2.3,
+          data: { upSpeed: 36, fwdSpeed: 14 },
+          chunkKey: key,
+        });
+      }
       if (chunkRng.chance(0.48)) {
         const tier = chunkRng.chance(0.22) ? 3 : chunkRng.chance(0.45) ? 2 : 1;
         const kind = tier === 3 ? 'pylon' : tier === 2 ? chunkRng.pick(['glass', 'van']) : chunkRng.pick(['crate', 'barrier']);
@@ -1793,6 +1816,35 @@ export class VoxelCityWorld {
     ]) {
       batcher.addBounds('industrialOrange', bx - 1.2, bx + 1.2, B.surfaceY - 0.5, B.surfaceY + 1.4, bz - 1.2, bz + 1.2);
       batcher.add('trimCyan', bx, B.surfaceY + 1.65, bz, 1.5, 0.36, 1.5);
+    }
+
+    // 7. Three Iconic Free-Roam Speed Trap Gates (save per-seed peak KM/H records!)
+    const speedTraps = [
+      { id: 'bridge_deck', name: 'GRAND BRIDGE DECK', x: 0, y: deckY, z: -184, halfW: 7.9 },
+      { id: 'north_boulevard', name: 'NORTH BOULEVARD', x: 0, y: STREET_Y, z: -318, halfW: 8.6 },
+      { id: 'east_canyon', name: 'SOLAR CANYON AVE', x: 46, y: STREET_Y, z: -34, halfW: 8.2 },
+    ];
+    for (const trap of speedTraps) {
+      const baseY = trap.y + (trap.id === 'bridge_deck' ? 0.56 : 0.06);
+      const topY = baseY + 6.4;
+      for (const side of [-1, 1]) {
+        const px = trap.x + side * trap.halfW;
+        batcher.addBounds('cableSteel', px - 0.36, px + 0.36, baseY, topY, trap.z - 0.36, trap.z + 0.36);
+        batcher.add('trimMagenta', px, topY + 0.32, trap.z, 0.85, 0.45, 0.85);
+      }
+      // Overhead translucent laser scan crossbar (cleanly above pylon tops -> zero Z-fighting)
+      batcher.add('trimCyan', trap.x, topY + 0.72, trap.z, trap.halfW * 2.04, 0.24, 0.32);
+      this.physics.addTrigger({
+        type: 'speedTrap',
+        x: trap.x,
+        y: trap.y + 3.4,
+        z: trap.z,
+        rx: trap.halfW - 0.4,
+        ry: 4.5,
+        rz: 2.2,
+        data: { id: trap.id, name: trap.name },
+        chunkKey: null,
+      });
     }
 
     const flushed = batcher.flushQuantized(this.lakeGroup, this.trimMaterial, 0, 0, -184);

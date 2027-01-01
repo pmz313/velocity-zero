@@ -101,6 +101,11 @@ export class SpeedsterController {
     this._postLandImpactVel = 0;
     this._wallSkimCooldown = 0;
     this._lastSkimBoxId = null;
+    this._lastRailId = null;
+    this._railTransferWindow = 0;
+    this._driftTurnAccum = 0;
+    this._driftCooldown = 0;
+    this._quickTurnCooldown = 0;
 
     this.speed = 0;
     this.horizontalSpeed = 0;
@@ -114,9 +119,10 @@ export class SpeedsterController {
     this.hitStopTimer = 0;
     this.cameraDip = 0;
 
-    // Flow Score & Combo Multiplier Perks
+    // Flow Score, Style Ranks (D->ZERO) & Unique-Move Combo Multiplier Perks
     this.comboCount = 0;
     this.comboTimer = 0;
+    this.comboUniqueMoves = new Set();
     this.flowScore = 0;
     this.pendingFlowScore = 0;
     this.bestFlowChain = 0;
@@ -158,6 +164,7 @@ export class SpeedsterController {
     this.overdrive = 100;
     this.comboCount = 0;
     this.comboTimer = 0;
+    this.comboUniqueMoves.clear();
     this.flowScore = 0;
     this.pendingFlowScore = 0;
     this.bestFlowChain = 0;
@@ -203,6 +210,11 @@ export class SpeedsterController {
     this.railSpeed = 0;
     this._railCooldown = 0;
     this._railBonusTimer = 0;
+    this._lastRailId = null;
+    this._railTransferWindow = 0;
+    this._driftTurnAccum = 0;
+    this._driftCooldown = 0;
+    this._quickTurnCooldown = 0;
     this._vaultCooldown = 0;
     this._vaultAnimTimer = 0;
     this._jumpBufferTimer = 0;
@@ -225,17 +237,62 @@ export class SpeedsterController {
     this.overdrive = Math.min(100, Math.max(0, this.overdrive + amount));
   }
 
+  getStyleRank() {
+    const c = this.comboCount;
+    const u = this.comboUniqueMoves.size;
+    if (c >= 12 && u >= 5) return { rank: 'ZERO', color: '#00e5ff', uniqueCount: u, regenBonus: 0.35 };
+    if (c >= 9 && u >= 4) return { rank: 'S', color: '#ff2e97', uniqueCount: u, regenBonus: 0.25 };
+    if (c >= 6 && u >= 3) return { rank: 'A', color: '#ffb703', uniqueCount: u, regenBonus: 0.15 };
+    if (c >= 4 && u >= 2) return { rank: 'B', color: '#38bdf8', uniqueCount: u, regenBonus: 0.08 };
+    if (c >= 2) return { rank: 'C', color: '#cbd5e1', uniqueCount: u, regenBonus: 0 };
+    if (c >= 1) return { rank: 'D', color: '#94a3b8', uniqueCount: u, regenBonus: 0 };
+    return { rank: '', color: '#94a3b8', uniqueCount: 0, regenBonus: 0 };
+  }
+
   getFlowPerks() {
+    const style = this.getStyleRank();
     if (this.comboCount >= 10) {
-      return { regenMul: 1.35, speedBonus: 10, drainMul: 0.75, tierName: 'OVERFLOW' };
+      return {
+        regenMul: 1.35 + style.regenBonus,
+        speedBonus: 10,
+        drainMul: 0.75,
+        tierName: `${style.rank || 'S'} · OVERFLOW`,
+        styleRank: style.rank,
+        styleColor: style.color,
+        uniqueCount: style.uniqueCount,
+      };
     }
     if (this.comboCount >= 6) {
-      return { regenMul: 1.25, speedBonus: 6, drainMul: 0.88, tierName: 'SURGE' };
+      return {
+        regenMul: 1.25 + style.regenBonus,
+        speedBonus: 6,
+        drainMul: 0.88,
+        tierName: `${style.rank || 'A'} · SURGE`,
+        styleRank: style.rank,
+        styleColor: style.color,
+        uniqueCount: style.uniqueCount,
+      };
     }
     if (this.comboCount >= 3) {
-      return { regenMul: 1.2, speedBonus: 0, drainMul: 1.0, tierName: 'SYNC' };
+      return {
+        regenMul: 1.2 + style.regenBonus,
+        speedBonus: 0,
+        drainMul: 1.0,
+        tierName: `${style.rank || 'B'} · SYNC`,
+        styleRank: style.rank,
+        styleColor: style.color,
+        uniqueCount: style.uniqueCount,
+      };
     }
-    return { regenMul: 1.0, speedBonus: 0, drainMul: 1.0, tierName: '' };
+    return {
+      regenMul: 1.0 + style.regenBonus,
+      speedBonus: 0,
+      drainMul: 1.0,
+      tierName: style.rank ? `${style.rank} RANK` : '',
+      styleRank: style.rank,
+      styleColor: style.color,
+      uniqueCount: style.uniqueCount,
+    };
   }
 
   getEffectiveTimeScale(baseTimeScale = this.config.timeScale) {
@@ -274,17 +331,25 @@ export class SpeedsterController {
   bumpCombo(label, basePoints = 100) {
     this.comboCount++;
     this.comboTimer = 4.8;
-    const mult = 1 + (this.comboCount - 1) * 0.25;
-    const gained = Math.round(basePoints * mult);
+    const moveKey = String(label || 'TRICK').split('·')[0].trim().toUpperCase();
+    this.comboUniqueMoves.add(moveKey);
+    const uniqueCount = this.comboUniqueMoves.size;
+    const countMult = 1 + (this.comboCount - 1) * 0.25;
+    const varietyMult = 1 + Math.max(0, uniqueCount - 1) * 0.18;
+    const gained = Math.round(basePoints * countMult * varietyMult);
     this.pendingFlowScore += gained;
     this.lastTrickLabel = label;
+    const perks = this.getFlowPerks();
     this.eventBus.emit('player:combo', {
       count: this.comboCount,
       label,
       gained,
       pendingFlowScore: this.pendingFlowScore,
       flowScore: this.flowScore,
-      perkTier: this.getFlowPerks().tierName,
+      perkTier: perks.tierName,
+      styleRank: perks.styleRank,
+      styleColor: perks.styleColor,
+      uniqueCount,
     });
   }
 
@@ -296,6 +361,7 @@ export class SpeedsterController {
     this.pendingFlowScore = 0;
     this.comboCount = 0;
     this.comboTimer = 0;
+    this.comboUniqueMoves.clear();
     this.eventBus.emit('player:flowBanked', {
       banked,
       totalFlowScore: this.flowScore,
@@ -537,6 +603,8 @@ export class SpeedsterController {
       this.vel.x = dirX * launchSpd;
       this.vel.z = dirZ * launchSpd;
       this.vel.y = Math.max(18.5, dirY * launchSpd + 14.5);
+      this._lastRailId = rail.id;
+      this._railTransferWindow = 1.45;
       this.isGrinding = false;
       this.activeRail = null;
       this._railCooldown = 0.3;
@@ -563,6 +631,8 @@ export class SpeedsterController {
 
     // Phase Dash directly off rail -> explosive electric launch!
     if (input.dashJustPressed && this._tryPhaseDash(input, dirX, dirZ, 1)) {
+      this._lastRailId = rail.id;
+      this._railTransferWindow = 1.45;
       this.isGrinding = false;
       this.activeRail = null;
       this._railCooldown = 0.34;
@@ -622,10 +692,12 @@ export class SpeedsterController {
     }
 
     if (reachedEnd) {
+      this._lastRailId = rail.id;
+      this._railTransferWindow = 1.45;
       this.vel.y = Math.max(7.5, fy * this.railSpeed + 4.0);
       this.isGrinding = false;
       this.activeRail = null;
-      this._railCooldown = 0.28;
+      this._railCooldown = 0.25;
       this.eventBus.emit('player:railEnd', { pos: { ...this.pos }, jumped: false });
     }
 
@@ -717,6 +789,9 @@ export class SpeedsterController {
 
     if (this._wallCooldown > 0) this._wallCooldown = Math.max(0, this._wallCooldown - dt);
     if (this._railCooldown > 0) this._railCooldown = Math.max(0, this._railCooldown - dt);
+    if (this._railTransferWindow > 0) this._railTransferWindow = Math.max(0, this._railTransferWindow - dt);
+    if (this._driftCooldown > 0) this._driftCooldown = Math.max(0, this._driftCooldown - dt);
+    if (this._quickTurnCooldown > 0) this._quickTurnCooldown = Math.max(0, this._quickTurnCooldown - dt);
     if (this._vaultCooldown > 0) this._vaultCooldown = Math.max(0, this._vaultCooldown - dt);
     if (this._vaultAnimTimer > 0) this._vaultAnimTimer = Math.max(0, this._vaultAnimTimer - dt);
     if (this.phaseTimer > 0) this.phaseTimer = Math.max(0, this.phaseTimer - dt);
@@ -740,7 +815,7 @@ export class SpeedsterController {
       else this._triggerCooldowns.set(id, rem - dt);
     }
 
-    // 1. Overdrive Boost energy (with Flow Combo regeneration & drain perks!)
+    // 1. Overdrive Boost energy (with Flow Combo & Style Rank regeneration perks!)
     const flowPerks = this.getFlowPerks();
     const canBoost = this.config.infiniteOverdrive || this.overdrive > 1.0;
     this.isBoosting = Boolean(input.boostHeld && canBoost);
@@ -822,6 +897,7 @@ export class SpeedsterController {
     }
     if (wantsSlide && !this.isSliding) {
       this.isSliding = true;
+      this._driftTurnAccum = 0;
       if (this.isGrounded && this.horizontalSpeed > 12) {
         const boost = 10.5;
         this.vel.x += Math.sin(this.yaw) * boost;
@@ -830,8 +906,37 @@ export class SpeedsterController {
         this.vel.y = Math.min(this.vel.y, -30);
       }
       this.eventBus.emit('player:slideStart', { pos: { ...this.pos }, airborne: !this.isGrounded });
+    } else if (!wantsSlide && this.isSliding) {
+      // Release slide after carving a sharp corner >= 33° -> fire Kinetic Corner Drift Boost!
+      if (this.isGrounded && this._driftTurnAccum >= 0.58 && this._driftCooldown <= 0 && this.horizontalSpeed >= 24) {
+        this._triggerCornerDriftBoost();
+      }
+      this._driftTurnAccum = 0;
+      this.isSliding = false;
     } else if (!wantsSlide) {
       this.isSliding = false;
+      this._driftTurnAccum = 0;
+    }
+
+    // 3b. Stationary Pivot-Turn (A/D at < 2.2 m/s) & Quick-180° Flick (S tap when slow)
+    const preHoriz = Math.hypot(this.vel.x, this.vel.z);
+    let didStationaryTurn = false;
+    if (this.isGrounded && !this.isOnWater && preHoriz < 2.2) {
+      if (Math.abs(input.moveX) > 0.15 && Math.abs(input.moveY) < 0.25) {
+        const pivotStep = input.moveX * 3.4 * dt;
+        this.yaw -= pivotStep;
+        if (this.config.autoFollowCamera && this._manualOrbitCooldown <= 0) {
+          this.cameraYaw = this.yaw - Math.PI;
+        }
+        didStationaryTurn = true;
+      } else if (input.moveY < -0.78 && Math.abs(input.moveX) < 0.25 && this._quickTurnCooldown <= 0) {
+        this.yaw += Math.PI;
+        if (this.config.autoFollowCamera && this._manualOrbitCooldown <= 0) {
+          this.cameraYaw = this.yaw - Math.PI;
+        }
+        this._quickTurnCooldown = 0.45;
+        didStationaryTurn = true;
+      }
     }
 
     // 4. Camera-relative desired movement vector
@@ -840,8 +945,8 @@ export class SpeedsterController {
     const camRightX = Math.cos(this.cameraYaw);
     const camRightZ = -Math.sin(this.cameraYaw);
 
-    let wishX = camFwdX * input.moveY + camRightX * input.moveX;
-    let wishZ = camFwdZ * input.moveY + camRightZ * input.moveX;
+    let wishX = didStationaryTurn ? 0 : camFwdX * input.moveY + camRightX * input.moveX;
+    let wishZ = didStationaryTurn ? 0 : camFwdZ * input.moveY + camRightZ * input.moveX;
     const wishMag = Math.hypot(wishX, wishZ);
     if (wishMag > 0.001) {
       wishX /= wishMag;
@@ -907,7 +1012,7 @@ export class SpeedsterController {
           this.vel.z = Math.cos(nextAng) * turnSpeed;
         }
       } else if (this.isGrounded && this.isSliding) {
-        // Sharper carving during ground slides (amplified during turbo!)
+        // Sharper carving during ground slides + Kinetic Corner Drift Boost accumulation!
         const accel = this.isBoosting ? 74 : 46;
         this.vel.x += wishX * accel * wishMag * dt;
         this.vel.z += wishZ * accel * wishMag * dt;
@@ -923,6 +1028,13 @@ export class SpeedsterController {
           const sSpd = Math.hypot(this.vel.x, this.vel.z);
           this.vel.x = Math.sin(nextAng) * sSpd;
           this.vel.z = Math.cos(nextAng) * sSpd;
+          if (curHoriz >= 26 && Math.abs(input.moveX) > 0.35) {
+            this._driftTurnAccum += Math.abs(carveStep);
+            if (this._driftTurnAccum >= 0.88 && this._driftCooldown <= 0) {
+              this._triggerCornerDriftBoost();
+              this._driftTurnAccum = 0;
+            }
+          }
         }
       } else {
         // Ballistic jump physics: preserve launch direction and horizontal momentum mid-air!
@@ -1276,12 +1388,15 @@ export class SpeedsterController {
         const facingX = speedMag > 1.5 ? vx / speedMag : Math.sin(this.yaw);
         const facingZ = speedMag > 1.5 ? vz / speedMag : Math.cos(this.yaw);
         const dot = facingX * railHit.tangent.x + facingZ * railHit.tangent.z;
+        const isTransfer =
+          this._railTransferWindow > 0 && this._lastRailId !== null && railHit.rail.id !== this._lastRailId;
         this.isGrinding = true;
         this.activeRail = railHit.rail;
         this.railDist = railHit.distAlong;
         this.railDir = dot >= 0 ? 1 : -1;
-        this.railSpeed = Math.max(30, speedMag + 6);
+        this.railSpeed = Math.min(112, Math.max(30, speedMag + (isTransfer ? 20 : 6)));
         this._railBonusTimer = 0;
+        this._railTransferWindow = 0;
         this.isGrounded = false;
         this.isOnWater = false;
         this.isSliding = false;
@@ -1292,9 +1407,15 @@ export class SpeedsterController {
         this.pos.x = railHit.point.x;
         this.pos.y = railHit.point.y;
         this.pos.z = railHit.point.z;
-        this.addOverdrive(16);
-        this.bumpCombo(railHit.rail.tag === 'suspension_cable' ? 'CABLE GRIND' : 'RAIL GRIND', 140);
-        this.eventBus.emit('player:railStart', { pos: { ...this.pos }, tag: railHit.rail.tag });
+        if (isTransfer) {
+          this.addOverdrive(22);
+          this.bumpCombo('RAIL TRANSFER', 300);
+          this.eventBus.emit('player:railTransfer', { pos: { ...this.pos }, speed: this.railSpeed });
+        } else {
+          this.addOverdrive(16);
+          this.bumpCombo(railHit.rail.tag === 'suspension_cable' ? 'CABLE GRIND' : 'RAIL GRIND', 140);
+        }
+        this.eventBus.emit('player:railStart', { pos: { ...this.pos }, tag: railHit.rail.tag, isTransfer });
         this._stepRailGrind(dt, input);
         return;
       }
@@ -1477,6 +1598,7 @@ export class SpeedsterController {
           speed: this.horizontalSpeed,
           tier: this.tier,
           onWater: this.isOnWater,
+          surfaceTag: this.isOnWater ? 'water' : this.groundHit?.tag || 'street',
         });
       }
     } else if (this.isWallRunning) {
@@ -1488,6 +1610,21 @@ export class SpeedsterController {
     this.landingSquash *= Math.max(0, 1 - 12 * dt);
     this.cameraDip *= Math.max(0, 1 - 9 * dt);
     this._checkWallSkim();
+  }
+
+  _triggerCornerDriftBoost() {
+    this._driftCooldown = 0.9;
+    const spd = Math.hypot(this.vel.x, this.vel.z);
+    const dirX = spd > 1 ? this.vel.x / spd : Math.sin(this.yaw);
+    const dirZ = spd > 1 ? this.vel.z / spd : Math.cos(this.yaw);
+    const boosted = Math.min(110, Math.max(54, spd + 18));
+    this.vel.x = dirX * boosted;
+    this.vel.z = dirZ * boosted;
+    this.horizontalSpeed = boosted;
+    this.speed = Math.hypot(this.vel.x, this.vel.y, this.vel.z);
+    this.addOverdrive(18);
+    this.bumpCombo('CORNER DRIFT BOOST', 260);
+    this.eventBus.emit('player:cornerBoost', { pos: { ...this.pos }, speed: boosted });
   }
 
   _triggerPrecisionLanding(impactVel) {
@@ -1566,6 +1703,31 @@ export class SpeedsterController {
         this.addOverdrive(28);
         this.bumpCombo('SKY LAUNCH');
         this.eventBus.emit('trigger:jumpPad', { pos: { x: t.x, y: t.y, z: t.z } });
+      } else if (t.type === 'updraft') {
+        this._triggerCooldowns.set(t.id, 0.65);
+        this.vel.y = Math.max(this.vel.y, t.data.upSpeed ?? 36);
+        const fwd = t.data.fwdSpeed ?? 14;
+        this.vel.x += Math.sin(this.yaw) * fwd;
+        this.vel.z += Math.cos(this.yaw) * fwd;
+        this.isGrounded = false;
+        this.isWallClimbing = false;
+        this.airDashAvailable = true;
+        this.addOverdrive(22);
+        this.bumpCombo('UPDRAFT LAUNCH', 220);
+        this.eventBus.emit('trigger:updraft', { pos: { x: t.x, y: t.y, z: t.z } });
+      } else if (t.type === 'speedTrap') {
+        this._triggerCooldowns.set(t.id, 4.5);
+        const kmh = Math.round(Math.hypot(this.vel.x, this.vel.z) * 3.6);
+        if (kmh >= 60) {
+          this.addOverdrive(25);
+          this.bumpCombo(`SPEED TRAP · ${kmh} KM/H`, 300);
+          this.eventBus.emit('trigger:speedTrap', {
+            id: t.data?.id || 'trap',
+            name: t.data?.name || 'SPEED TRAP',
+            kmh,
+            pos: { x: t.x, y: t.y, z: t.z },
+          });
+        }
       } else if (t.type === 'ring') {
         this._triggerCooldowns.set(t.id, 1.0);
         const cur = Math.max(82, this.horizontalSpeed + 24);

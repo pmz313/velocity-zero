@@ -1984,4 +1984,9 @@ details.menu-disclosure[open] > summary::before {
 .medal-badge.medal-SILVER { color: #e2e8f0; background: rgba(226, 232, 240, 0.16); }
 .medal-badge.medal-BRONZE { color: #fb923c; background: rgba(249, 115, 22, 0.18); }
 
+.timer-value.is-ready-clock {
+  color: var(--cyan);
+  text-shadow: 0 0 12px rgba(0, 229, 255, 0.55);
+}
+
 
