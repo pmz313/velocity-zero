@@ -368,8 +368,9 @@ export class HudController {
       }
       dlg.addEventListener('cancel', (e) => {
         e.preventDefault();
-        // Frame-rate-independent guard against Chromium CloseWatcher firing cancel on the same Escape keyup that opened the drawer
-        if (performance.now() - (this._lastDrawerOpenedAt || 0) < 650) {
+        // Frame-rate-independent guard: if Pause was just opened by Escape keydown, ignore the paired CloseWatcher cancel on Escape keyup!
+        if (this._escapeOpenGuard || performance.now() - (this._lastDrawerOpenedAt || 0) < 1600) {
+          this._escapeOpenGuard = false;
           return;
         }
         this._lastDialogCancelAt = performance.now();
@@ -828,13 +829,14 @@ export class HudController {
     return null;
   }
 
-  openDrawer(name) {
-    if (performance.now() - (this._lastDialogCancelAt || 0) < 220) return;
+  openDrawer(name, { viaEscape = false } = {}) {
+    if (name === 'pause' && performance.now() - (this._lastDialogCancelAt || 0) < 220) return;
     const map = { pause: this.el.pauseDrawer, sandbox: this.el.sandboxDrawer, debug: this.el.debugDrawer };
     const dlg = map[name];
     if (!dlg || dlg.open) return;
     this.closeAllDrawers(false);
     this._lastDrawerOpenedAt = performance.now();
+    this._escapeOpenGuard = Boolean(viaEscape);
     if (name === 'debug') {
       // Non-modal so player can drive runner & orbit camera LIVE while inspecting telemetry!
       dlg.show();
@@ -855,12 +857,16 @@ export class HudController {
 
   closeAllDrawers(notifyResume = true) {
     const wasDebugOpen = this.el.debugDrawer.open;
+    this._escapeOpenGuard = false;
     for (const dlg of [this.el.pauseDrawer, this.el.sandboxDrawer, this.el.debugDrawer]) {
       if (dlg.open) dlg.close();
     }
     this.el.hudRoot.classList.remove('drawer-open');
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
+    }
+    if (notifyResume) {
+      document.getElementById('game-canvas')?.focus?.({ preventScroll: true });
     }
     if (wasDebugOpen) {
       this.syncDebugFreezeLabel(false);

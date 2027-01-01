@@ -428,15 +428,20 @@ export class SpeedsterController {
       return true;
     }
 
-    // Detach cleanly if player pulls backward (S)
+    // Detach cleanly if player pulls backward (S) — strong outward kick + cooldown so it never snaps into 0 KM/H wall-run!
     if (input.moveY < -0.25) {
       this.isWallClimbing = false;
-      this.vel.x = n.x * 12;
-      this.vel.z = n.z * 12;
-      this.vel.y = Math.max(-4, this.wallClimbSpeed * 0.35);
+      this.isWallRunning = false;
+      this.isWallSliding = false;
+      this.pos.x += n.x * 0.16;
+      this.pos.z += n.z * 0.16;
+      this.vel.x = n.x * 16;
+      this.vel.z = n.z * 16;
+      this.vel.y = Math.max(4.5, Math.min(12, this.wallClimbSpeed * 0.28));
+      this.yaw = Math.atan2(n.x, n.z);
       this.wallNormal = null;
       this.wallBox = null;
-      this._wallCooldown = 0.25;
+      this._wallCooldown = 0.48;
       return true;
     }
 
@@ -918,12 +923,12 @@ export class SpeedsterController {
       this._driftTurnAccum = 0;
     }
 
-    // 3b. Stationary Pivot-Turn (A/D at < 2.2 m/s) & Quick-180° Flick (S tap when slow)
+    // 3b. Stationary Pivot-Turn (A/D at < 3.0 m/s) & Quick-180° Flick (S tap when slow)
     const preHoriz = Math.hypot(this.vel.x, this.vel.z);
     let didStationaryTurn = false;
-    if (this.isGrounded && !this.isOnWater && preHoriz < 2.2) {
+    if (this.isGrounded && !this.isOnWater && preHoriz < 3.0) {
       if (Math.abs(input.moveX) > 0.15 && Math.abs(input.moveY) < 0.25) {
-        const pivotStep = input.moveX * 3.4 * dt;
+        const pivotStep = input.moveX * 3.8 * dt;
         this.yaw -= pivotStep;
         if (this.config.autoFollowCamera && this._manualOrbitCooldown <= 0) {
           this.cameraYaw = this.yaw - Math.PI;
@@ -972,8 +977,11 @@ export class SpeedsterController {
 
     if (wishMag > 0.05) {
       if (this.isGrounded && !this.isSliding) {
-        const accelRate = this.isBoosting ? 112 : 80;
-        const targetSpeed = Math.max(curHoriz, Math.min(maxSpeed * wishMag, curHoriz + accelRate * dt));
+        const accelRate = this.isBoosting ? 116 : 86;
+        // Snappy athletic speedster launch kick off standstill (no sluggish 0 -> 2 km/h crawl!)
+        const minLaunchSpd = this.isBoosting ? 14.0 : 9.5;
+        const nextSpd = curHoriz < minLaunchSpd * wishMag ? Math.max(curHoriz + accelRate * dt, minLaunchSpd * wishMag) : curHoriz + accelRate * dt;
+        const targetSpeed = Math.max(curHoriz, Math.min(maxSpeed * wishMag, nextSpd));
         if (curHoriz < 1.2) {
           this.vel.x = wishX * targetSpeed;
           this.vel.z = wishZ * targetSpeed;
@@ -985,16 +993,16 @@ export class SpeedsterController {
           while (angDiff > Math.PI) angDiff -= Math.PI * 2;
           while (angDiff < -Math.PI) angDiff += Math.PI * 2;
 
-          // Ultra-snappy ground turn authority (rad/s) with optional 85ms precision tap ramp at >38 m/s!
+          // Ultra-snappy ground turn authority (rad/s) with smooth 110ms micro-correction ramp at >38 m/s!
           let turnRate = this.isOnWater
             ? this.isBoosting
               ? 28.0
               : 18.0
             : this.isBoosting
-            ? 36.0
+            ? 34.0
             : 22.0;
           if (this.config.precisionSteering !== false && curHoriz > 38 && Math.abs(angDiff) < 0.72) {
-            const ramp = 0.58 + 0.42 * Math.min(1, this._steerHoldTime / 0.085);
+            const ramp = 0.42 + 0.58 * Math.min(1, this._steerHoldTime / 0.11);
             turnRate *= ramp;
           }
           const maxStep = turnRate * dt;
@@ -1071,7 +1079,7 @@ export class SpeedsterController {
           ? 1.8
           : this.isOnWater
           ? 22.0 // releasing throttle on water rapidly sheds speed -> triggers sinking!
-          : 15.5
+          : 10.8 // smooth kinetic coasting instead of jarring instant brake!
         : 0.15 * this.config.airDragScale;
       const factor = Math.max(0, 1 - decel * dt);
       this.vel.x *= factor;
@@ -1255,12 +1263,20 @@ export class SpeedsterController {
         this.bumpCombo('SLIDE LAUNCH', 140);
       }
       if ((wallJumpAllowed || wallSlideJump) && !this.isGrounded && this.wallNormal) {
-        const kickOut = wallSlideJump ? 22.0 : 18.5;
-        this.vel.x += this.wallNormal.x * kickOut;
-        this.vel.z += this.wallNormal.z * kickOut;
+        const kickOut = wallSlideJump ? 20.0 : 18.5;
+        const n = this.wallNormal;
+        const tangX = n.z;
+        const tangZ = -n.x;
+        const along = this.vel.x * tangX + this.vel.z * tangZ;
+        this.pos.x += n.x * 0.14;
+        this.pos.z += n.z * 0.14;
+        this.vel.x = n.x * kickOut + tangX * along;
+        this.vel.z = n.z * kickOut + tangZ * along;
+        this.yaw = Math.atan2(this.vel.x, this.vel.z);
         this.isWallRunning = false;
         this.isWallSliding = false;
-        this._wallCooldown = 0.22;
+        this.wallNormal = null;
+        this._wallCooldown = wallSlideJump ? 0.45 : 0.34;
         this.bumpCombo(wallSlideJump ? 'WALL-SLIDE KICK' : 'WALL-KICK', 140);
       }
       this.isGrounded = false;
@@ -1546,7 +1562,10 @@ export class SpeedsterController {
       this.isGrounded = false;
       this.isOnWater = false;
       this.groundedTicks = 0;
-      if (latestWall && this._wallCooldown <= 0 && horizSpd > 14 && this.vel.y > -16) {
+      const wallTangSpd = latestWall
+        ? Math.abs(this.vel.x * latestWall.z - this.vel.z * latestWall.x)
+        : 0;
+      if (latestWall && this._wallCooldown <= 0 && horizSpd > 14 && wallTangSpd > 8.0 && this.vel.y > -16) {
         if (!this.isWallRunning) {
           this.bumpCombo('WALL-RUN', 100);
           this.eventBus.emit('player:wallRunStart', { pos: { ...this.pos } });

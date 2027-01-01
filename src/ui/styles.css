@@ -1986,7 +1986,385 @@ details.menu-disclosure[open] > summary::before {
 
 .timer-value.is-ready-clock {
   color: var(--cyan);
-  text-shadow: 0 0 12px rgba(0, 229, 255, 0.55);
+  text-shadow: 0 0 12px rgba(0, 200, 255, 0.55);
 }
+
+/* ==================== v8.0 OBSIDIAN-BLACK & ELECTRIC-BLUE CYBER-HUD OVERHAUL ==================== */
+:root {
+  --surface-glass: rgba(6, 11, 24, 0.84);
+  --surface-strong: rgba(5, 9, 20, 0.96);
+  --surface-elevated: rgba(15, 28, 56, 0.52);
+  --border-subtle: rgba(56, 189, 248, 0.22);
+  --border-bright: rgba(0, 200, 255, 0.52);
+  --cyan: #00c8ff;
+  --blue-deep: #1d72ff;
+}
+
+/* Custom sleek dark scrollbars everywhere (eliminates white native scrollbars on short viewports!) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 200, 255, 0.44) rgba(6, 10, 22, 0.45);
+}
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: rgba(6, 10, 22, 0.48);
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(0, 200, 255, 0.65), rgba(29, 114, 255, 0.65));
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #38bdf8, #2563eb);
+}
+
+/* Hide Radar behind open drawers + dark frosted backdrop on Sandbox & Pause drawers */
+#hud-root.drawer-open .minimap-wrap {
+  opacity: 0;
+  pointer-events: none;
+}
+
+dialog#pause-drawer::backdrop,
+dialog#sandbox-drawer::backdrop {
+  background: rgba(4, 8, 18, 0.46);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+/* Elevated obsidian glass Title / Finish cards & Drawer panels with luminous electric-blue top rim */
+.title-card {
+  position: relative;
+  background: linear-gradient(165deg, rgba(8, 15, 32, 0.96) 0%, rgba(4, 8, 18, 0.97) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  box-shadow:
+    0 28px 72px rgba(0, 0, 0, 0.65),
+    0 0 36px rgba(0, 160, 255, 0.14),
+    inset 0 1px 0 rgba(125, 211, 252, 0.24);
+}
+
+.title-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 24px;
+  right: 24px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--cyan), var(--blue-deep), transparent);
+  pointer-events: none;
+}
+
+.drawer-panel {
+  background: linear-gradient(180deg, rgba(7, 13, 28, 0.97) 0%, rgba(4, 8, 18, 0.98) 100%);
+  border-left: 1px solid rgba(56, 189, 248, 0.28);
+  box-shadow: -14px 0 44px rgba(0, 0, 0, 0.58), inset 1px 0 0 rgba(125, 211, 252, 0.14);
+}
+
+.drawer-shell.dock-left .drawer-panel {
+  border-right: 1px solid rgba(56, 189, 248, 0.28);
+  box-shadow: 14px 0 44px rgba(0, 0, 0, 0.58), inset -1px 0 0 rgba(125, 211, 252, 0.14);
+}
+
+.drawer-header {
+  background: linear-gradient(180deg, #070d1c 0%, rgba(7, 13, 28, 0.97) 100%);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.24);
+}
+
+.drawer-header h2 {
+  background: linear-gradient(90deg, #ffffff, #7dd3fc);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.drawer-section,
+details.menu-disclosure {
+  background: rgba(11, 21, 42, 0.58);
+  border: 1px solid rgba(56, 189, 248, 0.18);
+  box-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.06);
+}
+
+/* Tactile Upgraded Buttons across Title, HUD & Drawers */
+.primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid rgba(186, 230, 253, 0.55);
+  background: linear-gradient(135deg, #22dcff 0%, #00b8ff 48%, #1d72ff 100%);
+  color: #030917;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  box-shadow:
+    0 8px 24px rgba(0, 184, 255, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transition: transform 90ms ease, filter 120ms ease, box-shadow 140ms ease;
+}
+
+.primary-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.primary-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow:
+    0 10px 28px rgba(0, 200, 255, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.primary-btn:active {
+  transform: translateY(0) scale(0.97);
+}
+
+.mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  background: linear-gradient(180deg, rgba(18, 34, 66, 0.82) 0%, rgba(10, 19, 38, 0.88) 100%);
+  color: #e2f2ff;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(186, 230, 253, 0.12);
+  transition: background 120ms ease, border-color 120ms ease, transform 80ms ease, box-shadow 120ms ease;
+}
+
+.mini-btn:hover {
+  background: linear-gradient(180deg, rgba(0, 175, 255, 0.28) 0%, rgba(29, 114, 255, 0.24) 100%);
+  border-color: rgba(0, 200, 255, 0.72);
+  color: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 5px 16px rgba(0, 184, 255, 0.24);
+}
+
+.mini-btn:active {
+  transform: translateY(0) scale(0.97);
+}
+
+.mini-btn.danger {
+  background: linear-gradient(180deg, rgba(127, 29, 29, 0.42) 0%, rgba(69, 10, 10, 0.55) 100%);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+.mini-btn.danger:hover {
+  background: linear-gradient(180deg, rgba(220, 38, 38, 0.38) 0%, rgba(153, 27, 27, 0.52) 100%);
+  border-color: rgba(248, 113, 113, 0.82);
+  box-shadow: 0 5px 16px rgba(239, 68, 68, 0.25);
+}
+
+.hud-btn {
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: linear-gradient(180deg, rgba(11, 22, 46, 0.88) 0%, rgba(6, 12, 26, 0.92) 100%);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(186, 230, 253, 0.14);
+}
+
+.hud-btn:hover {
+  background: linear-gradient(180deg, rgba(18, 38, 76, 0.94) 0%, rgba(9, 18, 40, 0.96) 100%);
+  border-color: rgba(0, 200, 255, 0.72);
+  box-shadow: 0 6px 20px rgba(0, 184, 255, 0.24), inset 0 1px 0 rgba(186, 230, 253, 0.24);
+}
+
+.drawer-tabs {
+  background: rgba(5, 10, 22, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.2);
+}
+
+.drawer-tab-btn {
+  transition: background 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+
+.drawer-tab-btn:hover:not(.is-active) {
+  color: #e0f2fe;
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.drawer-tab-btn.is-active {
+  background: linear-gradient(135deg, rgba(0, 200, 255, 0.26), rgba(29, 114, 255, 0.28));
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(0, 200, 255, 0.55), 0 2px 10px rgba(0, 184, 255, 0.2);
+}
+
+/* Custom-Styled Obsidian Dropdowns (<select>) with crisp electric-blue chevron */
+.mode-select-hero,
+.control-row select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: rgba(8, 16, 34, 0.96);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2338bdf8' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  padding-right: 30px;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #f0f9ff;
+  box-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.08);
+  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.mode-select-hero:hover,
+.control-row select:hover {
+  border-color: rgba(0, 200, 255, 0.72);
+  background-color: rgba(12, 24, 48, 0.98);
+}
+
+.mode-select-hero:focus-visible,
+.control-row select:focus-visible {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 2px rgba(0, 200, 255, 0.28);
+  outline: none;
+}
+
+.seed-input {
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  background: rgba(6, 12, 26, 0.95);
+  color: #e0f7ff;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.seed-input:focus-visible {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 2px rgba(0, 200, 255, 0.25);
+  outline: none;
+}
+
+/* Custom Glowing Pill Toggle Switches for all Checkboxes */
+.control-row input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 40px;
+  height: 22px;
+  min-block-size: 22px;
+  min-inline-size: 40px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.control-row input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background 150ms ease;
+}
+
+.control-row input[type="checkbox"]:checked {
+  background: linear-gradient(135deg, #00c8ff, #1d72ff);
+  border-color: rgba(186, 230, 253, 0.72);
+  box-shadow: 0 0 12px rgba(0, 200, 255, 0.42);
+}
+
+.control-row input[type="checkbox"]:checked::after {
+  transform: translateX(18px);
+  background: #ffffff;
+}
+
+/* Custom Sleek Range Sliders */
+.control-row input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 28, 56, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  cursor: pointer;
+}
+
+.control-row input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #00c8ff);
+  border: 2px solid #061024;
+  box-shadow: 0 0 10px rgba(0, 200, 255, 0.65);
+  transition: transform 100ms ease;
+}
+
+.control-row input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+}
+
+.control-row input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #00c8ff);
+  border: 2px solid #061024;
+  box-shadow: 0 0 10px rgba(0, 200, 255, 0.65);
+}
+
+/* High-contrast Opaque Obsidian Combo Pill + Crisp HUD Plates */
+#combo-pill {
+  padding: 4px 13px;
+  background: rgba(6, 11, 24, 0.92);
+  border: 1px solid rgba(0, 200, 255, 0.65);
+  color: #e0f7ff;
+  box-shadow: 0 6px 20px rgba(0, 140, 255, 0.28), inset 0 1px 0 rgba(186, 230, 253, 0.18);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.hud-plate {
+  border-color: rgba(56, 189, 248, 0.26);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(186, 230, 253, 0.12);
+}
+
+.overdrive-bar-fill {
+  background: linear-gradient(90deg, #1d72ff, #00c8ff, #7dd3fc);
+  box-shadow: 0 0 10px rgba(0, 200, 255, 0.45);
+}
+
+/* Fix Debug Drawer Key/Value Wrapping & Route Ghost Status Mid-Token Wrap */
+.debug-kv {
+  grid-template-columns: 124px minmax(0, 1fr);
+  gap: 5px 10px;
+}
+
+.debug-kv span:nth-child(odd) {
+  white-space: nowrap;
+}
+
+.debug-kv span:nth-child(even) {
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #e2f2ff;
+}
+
+#sbx-ghost-status {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 196px;
+  text-align: right;
+}
+
+/* Upgraded Obsidian-Blue Cyber Touch Pads */
+.touch-pad {
+  background: radial-gradient(circle at 30% 25%, rgba(16, 30, 62, 0.88), rgba(6, 11, 24, 0.92));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(186, 230, 253, 0.22);
+}
+
+.touch-pad.is-pressed {
+  background: radial-gradient(circle at 50% 50%, rgba(0, 200, 255, 0.5), rgba(29, 114, 255, 0.42));
+  box-shadow: 0 0 22px rgba(0, 200, 255, 0.55);
+}
+
 
 

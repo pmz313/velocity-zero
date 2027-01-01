@@ -2,30 +2,40 @@ import {
   BoxGeometry,
   Color,
   ConeGeometry,
+  CylinderGeometry,
   Group,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
   OctahedronGeometry,
+  PointLight,
   RingGeometry,
 } from 'three';
 import { VELOCITY_TIERS } from '../sim/SpeedsterController.js';
 import { getProceduralTextures } from './ProceduralTextures.js';
 
 export const TIER_COLORS = {
-  [VELOCITY_TIERS.CRUISE]: 0x00e5ff,
-  [VELOCITY_TIERS.OVERDRIVE]: 0xffb703,
-  [VELOCITY_TIERS.SUPERSONIC]: 0xff2e97,
-  [VELOCITY_TIERS.HYPER]: 0xffffff,
+  [VELOCITY_TIERS.CRUISE]: 0x00c8ff,
+  [VELOCITY_TIERS.OVERDRIVE]: 0x22e0ff,
+  [VELOCITY_TIERS.SUPERSONIC]: 0x60b8ff,
+  [VELOCITY_TIERS.HYPER]: 0xdbf4ff,
 };
 
 /**
- * Articulated procedural Solar-Cyber humanoid speedster rig.
- * Preserves foot ground-contact legibility during squash-and-stretch and stride cycles.
+ * Articulated procedural Obsidian-Black & Electric-Blue Kinetic Speedster hero rig.
+ * Features sculpted carbon-black armor, metallic cobalt-blue plating, glowing electric-blue
+ * energy conduits, swept lightning ear-wings, dorsal thruster spine, and dynamic PointLight.
  */
 export class AvatarRig {
-  constructor({ ghost = false, suitColor = null, darkColor = null, accentColor = null } = {}) {
+  constructor({
+    ghost = false,
+    suitColor = null,
+    darkColor = null,
+    plateColor = null,
+    accentColor = null,
+    enableLight = !ghost,
+  } = {}) {
     this.isGhost = ghost;
     this.customAccent = accentColor;
     this.root = new Group();
@@ -33,21 +43,20 @@ export class AvatarRig {
     this.root.add(this.bodyPivot);
 
     const tex = ghost ? null : getProceduralTextures();
-    const flat = false;
-    const finalSuit = suitColor ?? (ghost ? 0x38bdf8 : 0xf4f7fb);
-    const finalDark = darkColor ?? (ghost ? 0x0ea5e9 : 0x1b2434);
+    const finalSuit = suitColor ?? (ghost ? 0x38bdf8 : 0x141d30);
+    const finalDark = darkColor ?? (ghost ? 0x0ea5e9 : 0x090e1a);
+    const finalPlate = plateColor ?? (ghost ? 0x38bdf8 : 0x1d72ff);
     const finalAccent = accentColor ?? (ghost ? 0x7dd3fc : TIER_COLORS.CRUISE);
 
     this.suitMat = new MeshStandardMaterial({
       color: finalSuit,
       map: tex?.runnerArmor?.map || null,
       bumpMap: tex?.runnerArmor?.bumpMap || null,
-      bumpScale: 0.03,
-      roughness: 0.28,
-      metalness: 0.42,
-      flatShading: flat,
+      bumpScale: 0.04,
+      roughness: 0.24,
+      metalness: 0.68,
       transparent: ghost,
-      opacity: ghost ? 0.36 : 1,
+      opacity: ghost ? 0.34 : 1,
     });
 
     this.darkMat = new MeshStandardMaterial({
@@ -55,121 +64,211 @@ export class AvatarRig {
       bumpMap: tex?.runnerArmor?.bumpMap || null,
       bumpScale: 0.025,
       roughness: 0.42,
-      metalness: 0.48,
-      flatShading: flat,
+      metalness: 0.42,
       transparent: ghost,
-      opacity: ghost ? 0.3 : 1,
+      opacity: ghost ? 0.28 : 1,
+    });
+
+    this.plateMat = new MeshStandardMaterial({
+      color: finalPlate,
+      emissive: new Color(finalPlate),
+      emissiveIntensity: ghost ? 0.35 : 0.38,
+      roughness: 0.18,
+      metalness: 0.76,
+      transparent: ghost,
+      opacity: ghost ? 0.38 : 1,
     });
 
     this.emissiveMat = new MeshStandardMaterial({
       color: finalAccent,
       emissive: new Color(finalAccent),
-      emissiveIntensity: ghost ? 1.1 : 2.0,
-      roughness: 0.16,
-      metalness: 0.15,
-      flatShading: flat,
+      emissiveIntensity: ghost ? 1.2 : 2.5,
+      roughness: 0.14,
+      metalness: 0.18,
       transparent: ghost,
-      opacity: ghost ? 0.55 : 1,
+      opacity: ghost ? 0.58 : 1,
     });
 
-    // Pelvis / Hips anchored at y = 0.95m (legs extend down to y = 0)
+    // Real dynamic electric-blue PointLight mounted on the hero (casts live glow on streets, walls & water!)
+    this.heroLight = null;
+    if (enableLight && !ghost) {
+      this.heroLight = new PointLight(finalAccent, 2.2, 22, 1.55);
+      this.heroLight.position.set(0, 1.38, -0.18);
+      this.root.add(this.heroLight);
+    }
+
+    // Pelvis / Hips anchored at y = 0.94m (legs extend cleanly down to y = 0)
     this.pelvis = new Group();
     this.pelvis.position.y = 0.94;
     this.bodyPivot.add(this.pelvis);
+
+    const belt = new Mesh(new BoxGeometry(0.39, 0.1, 0.25), this.plateMat);
+    belt.position.y = 0.01;
+    this.pelvis.add(belt);
+    const beltCore = new Mesh(new BoxGeometry(0.12, 0.06, 0.27), this.emissiveMat);
+    beltCore.position.y = 0.01;
+    this.pelvis.add(beltCore);
 
     // Torso
     this.torso = new Group();
     this.pelvis.add(this.torso);
 
-    const chest = new Mesh(new BoxGeometry(0.46, 0.52, 0.26), this.suitMat);
-    chest.position.y = 0.3;
+    // Tapered athletic obsidian-black chest carapace
+    const chest = new Mesh(new BoxGeometry(0.46, 0.44, 0.26), this.suitMat);
+    chest.position.y = 0.34;
     chest.castShadow = !ghost;
     this.torso.add(chest);
 
-    const waist = new Mesh(new BoxGeometry(0.36, 0.22, 0.22), this.darkMat);
-    waist.position.y = 0.02;
+    const waist = new Mesh(new BoxGeometry(0.34, 0.24, 0.21), this.darkMat);
+    waist.position.y = 0.07;
     waist.castShadow = !ghost;
     this.torso.add(waist);
 
-    // Glowing solar spine & chest core
-    const chestCore = new Mesh(new OctahedronGeometry(0.09, 0), this.emissiveMat);
-    chestCore.position.set(0, 0.34, 0.14);
+    // Sculpted metallic cobalt-blue chest armor V-plates & armored collar
+    const chestPlateL = new Mesh(new BoxGeometry(0.19, 0.24, 0.06), this.plateMat);
+    chestPlateL.position.set(-0.11, 0.39, 0.125);
+    chestPlateL.rotation.z = -0.16;
+    this.torso.add(chestPlateL);
+
+    const chestPlateR = new Mesh(new BoxGeometry(0.19, 0.24, 0.06), this.plateMat);
+    chestPlateR.position.set(0.11, 0.39, 0.125);
+    chestPlateR.rotation.z = 0.16;
+    this.torso.add(chestPlateR);
+
+    const collar = new Mesh(new BoxGeometry(0.32, 0.09, 0.24), this.plateMat);
+    collar.position.set(0, 0.56, -0.01);
+    this.torso.add(collar);
+
+    // Layered cobalt-blue angular shoulder pauldrons
+    const pauldronGeo = new BoxGeometry(0.18, 0.11, 0.27);
+    const pauldronL = new Mesh(pauldronGeo, this.plateMat);
+    pauldronL.position.set(-0.29, 0.53, 0);
+    pauldronL.rotation.z = 0.26;
+    pauldronL.castShadow = !ghost;
+    this.torso.add(pauldronL);
+
+    const pauldronR = new Mesh(pauldronGeo, this.plateMat);
+    pauldronR.position.set(0.29, 0.53, 0);
+    pauldronR.rotation.z = -0.26;
+    pauldronR.castShadow = !ghost;
+    this.torso.add(pauldronR);
+
+    // Front glowing electric-blue Arc Reactor Core
+    const chestCore = new Mesh(new OctahedronGeometry(0.085, 0), this.emissiveMat);
+    chestCore.position.set(0, 0.38, 0.155);
     this.torso.add(chestCore);
 
-    const spineStrip = new Mesh(new BoxGeometry(0.09, 0.42, 0.08), this.emissiveMat);
-    spineStrip.position.set(0, 0.28, -0.14);
-    this.torso.add(spineStrip);
+    // Back Kinetic Spine Reactor Pack (signature third-person visual!)
+    const packHousing = new Mesh(new BoxGeometry(0.24, 0.38, 0.1), this.darkMat);
+    packHousing.position.set(0, 0.34, -0.155);
+    packHousing.castShadow = !ghost;
+    this.torso.add(packHousing);
 
-    // Aero shoulder fins (anchor points for twin velocity ribbons)
-    const finGeo = new ConeGeometry(0.08, 0.42, 4);
+    const packBlueTrimL = new Mesh(new BoxGeometry(0.055, 0.34, 0.115), this.plateMat);
+    packBlueTrimL.position.set(-0.1, 0.34, -0.16);
+    this.torso.add(packBlueTrimL);
+
+    const packBlueTrimR = new Mesh(new BoxGeometry(0.055, 0.34, 0.115), this.plateMat);
+    packBlueTrimR.position.set(0.1, 0.34, -0.16);
+    this.torso.add(packBlueTrimR);
+
+    // Segmented luminous electric-blue spinal conduit nodes
+    for (let i = 0; i < 4; i++) {
+      const node = new Mesh(new BoxGeometry(0.095, 0.062, 0.06), this.emissiveMat);
+      node.position.set(0, 0.19 + i * 0.095, -0.2);
+      this.torso.add(node);
+    }
+
+    // Swept aerodynamic twin shoulder thruster fins (anchors for electric ribbons)
+    const finGeo = new ConeGeometry(0.065, 0.44, 4);
     const finL = new Mesh(finGeo, this.emissiveMat);
-    finL.position.set(-0.27, 0.48, -0.14);
-    finL.rotation.x = -1.1;
-    finL.rotation.z = 0.25;
+    finL.position.set(-0.26, 0.5, -0.18);
+    finL.rotation.x = -1.18;
+    finL.rotation.z = 0.28;
     this.torso.add(finL);
     this.leftRibbonAnchor = new Object3D();
-    this.leftRibbonAnchor.position.set(-0.29, 0.46, -0.25);
+    this.leftRibbonAnchor.position.set(-0.29, 0.48, -0.28);
     this.torso.add(this.leftRibbonAnchor);
 
     const finR = new Mesh(finGeo, this.emissiveMat);
-    finR.position.set(0.27, 0.48, -0.14);
-    finR.rotation.x = -1.1;
-    finR.rotation.z = -0.25;
+    finR.position.set(0.26, 0.5, -0.18);
+    finR.rotation.x = -1.18;
+    finR.rotation.z = -0.28;
     this.torso.add(finR);
     this.rightRibbonAnchor = new Object3D();
-    this.rightRibbonAnchor.position.set(0.29, 0.46, -0.25);
+    this.rightRibbonAnchor.position.set(0.29, 0.48, -0.28);
     this.torso.add(this.rightRibbonAnchor);
 
-    // Head + Visor helmet
+    // Head + Aerodynamic Obsidian Speedster Helmet + Electric-Blue LED Visor + Lightning Ear-Wings
     this.head = new Group();
     this.head.position.set(0, 0.62, 0.02);
     this.torso.add(this.head);
 
-    const skull = new Mesh(new BoxGeometry(0.28, 0.3, 0.32), this.suitMat);
-    skull.position.y = 0.14;
+    const skull = new Mesh(new BoxGeometry(0.27, 0.29, 0.33), this.suitMat);
+    skull.position.y = 0.145;
     skull.castShadow = !ghost;
     this.head.add(skull);
 
-    const visor = new Mesh(new BoxGeometry(0.29, 0.11, 0.2), this.emissiveMat);
-    visor.position.set(0, 0.16, 0.09);
+    // Wrap-around glowing electric-blue chevron visor
+    const visor = new Mesh(new BoxGeometry(0.295, 0.095, 0.21), this.emissiveMat);
+    visor.position.set(0, 0.165, 0.09);
     this.head.add(visor);
 
-    const crest = new Mesh(new BoxGeometry(0.06, 0.14, 0.34), this.darkMat);
-    crest.position.set(0, 0.29, -0.02);
+    // Cobalt aerodynamic crown ridge + glowing rear helmet fin
+    const crest = new Mesh(new BoxGeometry(0.075, 0.09, 0.36), this.plateMat);
+    crest.position.set(0, 0.295, -0.02);
     this.head.add(crest);
 
-    // Arms (upper + forearm)
-    this.leftArm = this._createLimb(0.13, 0.34, 0.11, 0.32, true);
-    this.leftArm.pivot.position.set(-0.31, 0.5, 0);
+    const crownGlow = new Mesh(new BoxGeometry(0.032, 0.04, 0.32), this.emissiveMat);
+    crownGlow.position.set(0, 0.335, -0.03);
+    this.head.add(crownGlow);
+
+    // Iconic swept electric-blue lightning ear-wings on both sides of helmet
+    const wingGeo = new ConeGeometry(0.038, 0.24, 4);
+    const wingL = new Mesh(wingGeo, this.emissiveMat);
+    wingL.position.set(-0.165, 0.18, -0.06);
+    wingL.rotation.x = -1.25;
+    wingL.rotation.z = 0.42;
+    this.head.add(wingL);
+
+    const wingR = new Mesh(wingGeo, this.emissiveMat);
+    wingR.position.set(0.165, 0.18, -0.06);
+    wingR.rotation.x = -1.25;
+    wingR.rotation.z = -0.42;
+    this.head.add(wingR);
+
+    // Arms (obsidian upper + cobalt-armored forearm gauntlets with electric conduit cuffs)
+    this.leftArm = this._createLimb(0.125, 0.33, 0.115, 0.32, true);
+    this.leftArm.pivot.position.set(-0.31, 0.48, 0);
     this.torso.add(this.leftArm.pivot);
 
-    this.rightArm = this._createLimb(0.13, 0.34, 0.11, 0.32, true);
-    this.rightArm.pivot.position.set(0.31, 0.5, 0);
+    this.rightArm = this._createLimb(0.125, 0.33, 0.115, 0.32, true);
+    this.rightArm.pivot.position.set(0.31, 0.48, 0);
     this.torso.add(this.rightArm.pivot);
 
-    // Legs (thigh + shin + kinetic boot)
-    this.leftLeg = this._createLimb(0.16, 0.45, 0.13, 0.47, false);
-    this.leftLeg.pivot.position.set(-0.14, -0.02, 0);
+    // Legs (obsidian thigh + armored knee cap + cobalt shin guard + kinetic thruster boots)
+    this.leftLeg = this._createLimb(0.155, 0.44, 0.135, 0.47, false);
+    this.leftLeg.pivot.position.set(-0.135, -0.02, 0);
     this.pelvis.add(this.leftLeg.pivot);
     this.leftFootRibbonAnchor = new Object3D();
-    this.leftFootRibbonAnchor.position.set(0, -0.43, -0.08);
+    this.leftFootRibbonAnchor.position.set(0, -0.43, -0.1);
     this.leftLeg.knee.add(this.leftFootRibbonAnchor);
 
-    this.rightLeg = this._createLimb(0.16, 0.45, 0.13, 0.47, false);
-    this.rightLeg.pivot.position.set(0.14, -0.02, 0);
+    this.rightLeg = this._createLimb(0.155, 0.44, 0.135, 0.47, false);
+    this.rightLeg.pivot.position.set(0.135, -0.02, 0);
     this.pelvis.add(this.rightLeg.pivot);
     this.rightFootRibbonAnchor = new Object3D();
-    this.rightFootRibbonAnchor.position.set(0, -0.43, -0.08);
+    this.rightFootRibbonAnchor.position.set(0, -0.43, -0.1);
     this.rightLeg.knee.add(this.rightFootRibbonAnchor);
 
-    // Subtle ground-contact ring right under feet for razor-sharp edge legibility
+    // Crisp electric-blue ground-contact kinetic ring right under boots (edge-precision legibility)
     if (!ghost) {
-      const ringGeo = new RingGeometry(0.26, 0.36, 20);
+      const ringGeo = new RingGeometry(0.27, 0.38, 24);
       ringGeo.rotateX(-Math.PI / 2);
       this.contactRingMat = new MeshBasicMaterial({
-        color: TIER_COLORS.CRUISE,
+        color: finalAccent,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.72,
         depthWrite: false,
       });
       this.contactRing = new Mesh(ringGeo, this.contactRingMat);
@@ -178,6 +277,7 @@ export class AvatarRig {
     }
 
     this._tmpColor = new Color();
+    this._pulsePhase = 0;
   }
 
   _createLimb(upperW, upperL, lowerW, lowerL, isArm) {
@@ -190,9 +290,26 @@ export class AvatarRig {
     upper.castShadow = !this.isGhost;
     pivot.add(upper);
 
+    // Cobalt-blue lateral armor strip along thigh/bicep
+    const upperStrip = new Mesh(
+      new BoxGeometry(upperW * 1.12, upperL * 0.58, upperW * 0.45),
+      this.plateMat
+    );
+    upperStrip.position.set(0, -upperL * 0.52, isArm ? 0 : 0.03);
+    pivot.add(upperStrip);
+
     const knee = new Group();
     knee.position.y = -upperL;
     pivot.add(knee);
+
+    // Sculpted knee / elbow armor cap
+    const jointCap = new Mesh(
+      new CylinderGeometry(lowerW * 0.58, lowerW * 0.58, lowerW * 0.9, 6),
+      this.plateMat
+    );
+    jointCap.rotation.z = Math.PI * 0.5;
+    jointCap.position.set(0, -0.02, 0.04);
+    knee.add(jointCap);
 
     const lower = new Mesh(
       new BoxGeometry(lowerW, lowerL, lowerW),
@@ -202,30 +319,60 @@ export class AvatarRig {
     lower.castShadow = !this.isGhost;
     knee.add(lower);
 
-    // Glowing cuff / boot sole
+    // Metallic cobalt shin guard / forearm gauntlet plate
+    const guard = new Mesh(
+      new BoxGeometry(lowerW * 1.14, lowerL * 0.55, lowerW * 0.55),
+      this.plateMat
+    );
+    guard.position.set(0, -lowerL * 0.44, isArm ? -0.02 : 0.045);
+    knee.add(guard);
+
+    // Glowing electric-blue gauntlet ring / kinetic thruster boot sole + heel jet
     const accent = new Mesh(
-      new BoxGeometry(lowerW * 1.15, 0.1, lowerW * (isArm ? 1.15 : 1.75)),
+      new BoxGeometry(lowerW * 1.2, 0.095, lowerW * (isArm ? 1.2 : 1.85)),
       this.emissiveMat
     );
-    accent.position.set(0, -lowerL + 0.05, isArm ? 0 : 0.04);
+    accent.position.set(0, -lowerL + 0.05, isArm ? 0 : 0.045);
     knee.add(accent);
+
+    if (!isArm) {
+      const heelJet = new Mesh(new BoxGeometry(lowerW * 0.72, 0.08, 0.09), this.emissiveMat);
+      heelJet.position.set(0, -lowerL + 0.12, -lowerW * 0.62);
+      knee.add(heelJet);
+    }
 
     return { pivot, knee };
   }
 
-  setTierColor(tier) {
-    const hex = TIER_COLORS[tier] ?? TIER_COLORS.CRUISE;
+  setTierColor(tier, activeSpd = 0, isBoosting = false, phaseActive = false) {
+    const hex = this.customAccent ?? (TIER_COLORS[tier] ?? TIER_COLORS.CRUISE);
     this._tmpColor.setHex(hex);
     this.emissiveMat.color.copy(this._tmpColor);
     this.emissiveMat.emissive.copy(this._tmpColor);
+    const boostAdd = isBoosting ? 0.55 : 0;
+    const phaseAdd = phaseActive ? 1.25 : 0;
     this.emissiveMat.emissiveIntensity =
-      tier === VELOCITY_TIERS.HYPER
-        ? 3.1
+      (tier === VELOCITY_TIERS.HYPER
+        ? 3.6
         : tier === VELOCITY_TIERS.SUPERSONIC
-        ? 2.6
+        ? 3.0
         : tier === VELOCITY_TIERS.OVERDRIVE
-        ? 2.1
-        : 1.7;
+        ? 2.6
+        : 2.2) +
+      boostAdd +
+      phaseAdd;
+    if (!this.isGhost && !this.customAccent) {
+      // Shift cobalt armor plates subtly brighter electric blue at high tiers
+      this.plateMat.emissiveIntensity = 0.28 + Math.min(0.65, activeSpd * 0.007) + (isBoosting ? 0.2 : 0);
+    }
+    if (this.heroLight) {
+      this._pulsePhase += 0.18;
+      const crackle = activeSpd > 18 ? 0.92 + 0.14 * Math.sin(this._pulsePhase * 2.7) : 1.0;
+      this.heroLight.color.copy(this._tmpColor);
+      this.heroLight.intensity =
+        (1.65 + Math.min(2.1, activeSpd * 0.028) + (isBoosting ? 0.75 : 0) + (phaseActive ? 1.4 : 0)) * crackle;
+      this.heroLight.distance = 20 + Math.min(12, activeSpd * 0.14) + (phaseActive ? 8 : 0);
+    }
     if (this.contactRingMat) {
       this.contactRingMat.color.copy(this._tmpColor);
     }
@@ -235,7 +382,8 @@ export class AvatarRig {
     this.root.position.set(ctrl.pos.x, ctrl.pos.y, ctrl.pos.z);
     this.root.rotation.y = ctrl.yaw;
 
-    this.setTierColor(ctrl.tier);
+    const spd = ctrl.isWallClimbing ? ctrl.speed : ctrl.horizontalSpeed;
+    this.setTierColor(ctrl.tier, spd, ctrl.isBoosting, (ctrl.phaseTimer || 0) > 0);
 
     // Foot-anchored squash-and-stretch (scales from y = 0 so feet never detach from surface)
     const sq = ctrl.landingSquash;
@@ -261,7 +409,6 @@ export class AvatarRig {
     }
     this.bodyPivot.rotation.z = roll;
 
-    const spd = ctrl.isWallClimbing ? ctrl.speed : ctrl.horizontalSpeed;
     const phase = ctrl.stridePhase;
 
     if (ctrl.isSinking) {
@@ -474,6 +621,7 @@ export class AvatarRig {
     });
     this.suitMat.dispose();
     this.darkMat.dispose();
+    this.plateMat.dispose();
     this.emissiveMat.dispose();
     if (this.contactRingMat) this.contactRingMat.dispose();
   }

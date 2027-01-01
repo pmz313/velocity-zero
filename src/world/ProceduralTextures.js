@@ -312,20 +312,37 @@ function createFoliageSet() {
   const ctx = c.getContext('2d');
   const bctx = b.getContext('2d');
 
-  ctx.fillStyle = '#15803d';
+  // Rich botanical emerald base
+  ctx.fillStyle = '#14532d';
   ctx.fillRect(0, 0, 128, 128);
-  bctx.fillStyle = '#707070';
+  bctx.fillStyle = '#484848';
   bctx.fillRect(0, 0, 128, 128);
 
-  const cell = 16;
-  for (let x = 0; x < 8; x++) {
-    for (let y = 0; y < 8; y++) {
-      const v = hash2(x, y, 121);
-      ctx.fillStyle = v > 0.7 ? '#4ade80' : v > 0.35 ? '#22c55e' : '#14532d';
-      ctx.fillRect(x * cell + 1, y * cell + 1, cell - 2, cell - 2);
-      const bv = Math.floor(80 + v * 150);
-      bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
-      bctx.fillRect(x * cell + 1, y * cell + 1, cell - 2, cell - 2);
+  const leafPalette = ['#15803d', '#16a34a', '#22c55e', '#4ade80', '#059669', '#166534'];
+  // Layered overlapping rounded leaf tufts (seamless wrap across edges)
+  for (let i = 0; i < 190; i++) {
+    const cx = hash2(i, 1, 121) * 128;
+    const cy = hash2(i, 2, 121) * 128;
+    const r = 4.5 + hash2(i, 3, 121) * 7.5;
+    const toneIdx = Math.floor(hash2(i, 4, 121) * leafPalette.length);
+    const col = leafPalette[toneIdx];
+    const bv = Math.floor(95 + (toneIdx / leafPalette.length) * 140);
+
+    for (const ox of [-128, 0, 128]) {
+      for (const oy of [-128, 0, 128]) {
+        const px = cx + ox;
+        const py = cy + oy;
+        if (px + r < 0 || px - r > 128 || py + r < 0 || py - r > 128) continue;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.ellipse(px, py, r, r * 0.72, hash2(i, 5, 121) * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+
+        bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+        bctx.beginPath();
+        bctx.ellipse(px, py, r * 0.9, r * 0.65, hash2(i, 5, 121) * Math.PI, 0, Math.PI * 2);
+        bctx.fill();
+      }
     }
   }
 
@@ -478,40 +495,54 @@ function createRampChevronSet() {
   const ctx = c.getContext('2d');
   const bctx = b.getContext('2d');
 
-  ctx.fillStyle = '#111827';
+  // Clean dark obsidian traction deck (no dense fine grid -> zero moire shimmer at distance!)
+  ctx.fillStyle = '#0d1526';
   ctx.fillRect(0, 0, 256, 256);
-  bctx.fillStyle = '#707070';
+  bctx.fillStyle = '#787878';
   bctx.fillRect(0, 0, 256, 256);
 
-  // Grip grid
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 256; i += 16) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i, 256);
-    ctx.moveTo(0, i);
-    ctx.lineTo(256, i);
-    ctx.stroke();
-  }
+  // Bold electric-blue lateral guide rails
+  ctx.fillStyle = '#0284c7';
+  ctx.fillRect(8, 0, 12, 256);
+  ctx.fillRect(236, 0, 12, 256);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(11, 0, 6, 256);
+  ctx.fillRect(239, 0, 6, 256);
 
-  // Glowing gold/cyan directional chevrons
-  ctx.fillStyle = '#ffb703';
-  for (let y = 32; y < 256; y += 64) {
+  // Crisp high-visibility gold/amber launch chevrons with clean shadow outline
+  for (let y = 44; y < 256; y += 84) {
+    ctx.fillStyle = '#090f1c';
     ctx.beginPath();
-    ctx.moveTo(128, y - 18);
+    ctx.moveTo(128, y - 24);
+    ctx.lineTo(216, y + 14);
+    ctx.lineTo(216, y + 38);
+    ctx.lineTo(128, y);
+    ctx.lineTo(40, y + 38);
+    ctx.lineTo(40, y + 14);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.moveTo(128, y - 20);
     ctx.lineTo(210, y + 14);
     ctx.lineTo(210, y + 32);
-    ctx.lineTo(128, y);
+    ctx.lineTo(128, y - 2);
     ctx.lineTo(46, y + 32);
     ctx.lineTo(46, y + 14);
     ctx.closePath();
     ctx.fill();
-  }
 
-  bctx.fillStyle = '#c8c8c8';
-  for (let y = 0; y < 256; y += 16) {
-    bctx.fillRect(0, y, 256, 3);
+    bctx.fillStyle = '#d4d4d4';
+    bctx.beginPath();
+    bctx.moveTo(128, y - 20);
+    bctx.lineTo(210, y + 14);
+    bctx.lineTo(210, y + 32);
+    bctx.lineTo(128, y - 2);
+    bctx.lineTo(46, y + 32);
+    bctx.lineTo(46, y + 14);
+    bctx.closePath();
+    bctx.fill();
   }
 
   return {
@@ -527,29 +558,34 @@ function createTechArmorSet() {
   const ctx = c.getContext('2d');
   const bctx = b.getContext('2d');
 
-  ctx.fillStyle = '#eef2f7';
+  // Neutral-bright high-contrast carbon-fiber weave (multiplies cleanly with suitMat obsidian color!)
+  ctx.fillStyle = '#b8c4d8';
   ctx.fillRect(0, 0, 128, 128);
-  bctx.fillStyle = '#909090';
+  bctx.fillStyle = '#707070';
   bctx.fillRect(0, 0, 128, 128);
 
-  // Subtle carbon-weave diamond micro-pattern
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.12)';
-  ctx.lineWidth = 2;
-  bctx.strokeStyle = '#505050';
-  bctx.lineWidth = 2;
-  for (let i = -128; i < 256; i += 16) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i + 128, 128);
-    ctx.moveTo(i + 128, 0);
-    ctx.lineTo(i, 128);
-    ctx.stroke();
+  // Twill carbon-fiber woven cells
+  const step = 16;
+  for (let y = 0; y < 128; y += step) {
+    for (let x = 0; x < 128; x += step) {
+      const even = ((x / step) + (y / step)) % 2 === 0;
+      ctx.fillStyle = even ? '#dde6f5' : '#64748b';
+      ctx.fillRect(x + 1, y + 1, step - 2, step - 2);
+      ctx.fillStyle = even ? '#f8fafc' : '#475569';
+      ctx.fillRect(x + 2, y + 2, step - 4, 3);
 
-    bctx.beginPath();
-    bctx.moveTo(i, 0);
-    bctx.lineTo(i + 128, 128);
-    bctx.stroke();
+      bctx.fillStyle = even ? '#d8d8d8' : '#484848';
+      bctx.fillRect(x + 1, y + 1, step - 2, step - 2);
+    }
   }
+
+  // Subtle armored seam lines
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(2, 2, 124, 124);
+  bctx.strokeStyle = '#242424';
+  bctx.lineWidth = 2;
+  bctx.strokeRect(2, 2, 124, 124);
 
   return {
     map: finalizeTexture(c, { repeatX: 2, repeatY: 2, srgb: true }),

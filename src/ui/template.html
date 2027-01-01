@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
-  <meta name="description" content="VELOCITY // ZERO v6.1 — Local-first Three.js Infinite Voxel Metropolis with NYC/SF/Tokyo architecture, Grand Solar Lake & Suspension Bridge, water-running, rail grinding, Precision Landing, Rogue Speedsters, and strict zero-coyote-time physics." />
+  <meta name="description" content="VELOCITY // ZERO v8.0 — Local-first Three.js Infinite Voxel Metropolis with obsidian black & electric-blue lit speedster hero, NYC/SF/Tokyo architecture, Grand Solar Lake & Suspension Bridge, water-running, rail grinding, Rogue Speedsters, and strict zero-coyote-time physics." />
   <title>VELOCITY // ZERO — Infinite Voxel Metropolis</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0f1c'/%3E%3Cpath d='M5 7h6l5 13 5-13h6L18.5 26h-5L5 7z' fill='%2300e5ff'/%3E%3C/svg%3E" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23060a16'/%3E%3Cpath d='M5 7h6l5 13 5-13h6L18.5 26h-5L5 7z' fill='%2300c8ff'/%3E%3C/svg%3E" />
   <style>{{CSS}}</style>
 </head>
 <body>
@@ -102,7 +102,7 @@
               <span>DASH</span>
             </button>
             <button id="touch-pad-act" type="button" class="touch-pad pad-act" aria-label="Action">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
               <span>ACT</span>
             </button>
             <button id="touch-pad-boost" type="button" class="touch-pad pad-boost" aria-label="Boost">
@@ -115,7 +115,7 @@
             </button>
             <button id="touch-pad-jump" type="button" class="touch-pad pad-jump" aria-label="Jump">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
-              <span>JMP</span>
+              <span>JUMP</span>
             </button>
           </div>
         </div>
@@ -172,7 +172,7 @@
       <div class="title-card title-card-minimal">
         <div class="brand-header">
           <div class="brand-top-row">
-            <span class="brand-eyebrow">Voxel Metropolis · v7.0</span>
+            <span class="brand-eyebrow">Voxel Metropolis · v8.0</span>
             <span id="title-pb-text" class="pb-pill">PB --:--.---</span>
           </div>
           <h1 class="brand-title">VELOCITY <span class="brand-slash">//</span> ZERO</h1>
@@ -186,7 +186,10 @@
             <option value="ranked">Ranked Time Trial</option>
             <option value="sandbox">Sandbox</option>
           </select>
-          <button id="btn-launch-play" type="button" class="primary-btn play-cta">Play</button>
+          <button id="btn-launch-play" type="button" class="primary-btn play-cta">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            <span>Play</span>
+          </button>
         </div>
 
         <details class="menu-disclosure">
@@ -204,7 +207,7 @@
               <select id="title-weather-select">
                 <option value="golden-noon">Noon</option>
                 <option value="solar-dawn">Dawn</option>
-                <option value="cyber-dusk">Dusk</option>
+                <option value="amber-dusk">Dusk</option>
                 <option value="neon-overcast">Overcast</option>
               </select>
             </label>
@@ -267,7 +270,10 @@
           </div>
 
           <div class="drawer-section">
-            <button id="pause-resume" type="button" class="primary-btn">Resume</button>
+            <button id="pause-resume" type="button" class="primary-btn">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              <span>Resume</span>
+            </button>
             <div class="spawner-grid">
               <button id="pause-restart" type="button" class="mini-btn">Restart</button>
               <button id="pause-to-title" type="button" class="mini-btn">Title</button>
@@ -291,7 +297,7 @@
                 <select id="pause-mode-select">
                   <option value="freeroam">Free Roam</option>
                   <option value="race">Race (Rivals)</option>
-                  <option value="ranked">Ranked</option>
+                  <option value="ranked">Ranked Time Trial</option>
                   <option value="sandbox">Sandbox</option>
                 </select>
               </label>
@@ -330,7 +336,7 @@
                 <span>Layout</span>
                 <select id="pause-profile-select">
                   <option value="default">Default</option>
-                  <option value="left-handed">Left</option>
+                  <option value="left-handed">Left-Handed</option>
                   <option value="time-trial">Clean</option>
                 </select>
               </label>

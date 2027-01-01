@@ -190,8 +190,9 @@ export class StorageManager {
         if (typeof s.reducedMotion === 'boolean') {
           base.settings.reducedMotion = s.reducedMotion;
         }
-        if (['golden-noon', 'solar-dawn', 'cyber-dusk', 'neon-overcast'].includes(s.weather)) {
-          base.settings.weather = s.weather;
+        const normWeather = s.weather === 'cyber-dusk' ? 'amber-dusk' : s.weather;
+        if (['golden-noon', 'solar-dawn', 'amber-dusk', 'neon-overcast'].includes(normWeather)) {
+          base.settings.weather = normWeather;
         }
         if (typeof s.citySeed === 'string' && s.citySeed.trim().length > 0) {
           base.settings.citySeed = s.citySeed.trim().toUpperCase().slice(0, 32);

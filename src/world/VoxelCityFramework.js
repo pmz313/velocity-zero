@@ -94,6 +94,17 @@ export class VoxelCityWorld {
     this._jumpPadGeo = new CylinderGeometry(1.85, 2.15, 0.34, 14);
     this._jumpHaloGeo = new RingGeometry(2.15, 2.5, 20);
     this._jumpHaloGeo.rotateX(-Math.PI / 2);
+    this._updraftRingGeo = new TorusGeometry(1.85, 0.14, 8, 22);
+    this._updraftRingGeo.rotateX(Math.PI / 2);
+    this._updraftVortexGeo = new CylinderGeometry(1.55, 2.15, 16, 16, 1, true);
+    this._updraftVortexMat = new MeshBasicMaterial({
+      color: 0x00d4ff,
+      transparent: true,
+      opacity: 0.22,
+      side: DoubleSide,
+      depthWrite: false,
+      blending: AdditiveBlending,
+    });
     this._dummy = new Object3D();
 
     this.seedString = DEFAULT_CITY_SEED;
@@ -389,6 +400,17 @@ export class VoxelCityWorld {
       batcher.addBounds('treeBark', tx - 0.8, tx + 0.8, ty, ty + trunkH, tz - 0.8, tz + 0.8);
       registerSolid(`tree_${suffix}`, tx - 0.8, tx + 0.8, ty, ty + trunkH, tz - 0.8, tz + 0.8, 'tree', false);
       batcher.addBounds('treeLeaves', tx - 2.6, tx + 2.6, ty + trunkH - 0.6, ty + trunkH + 2.0, tz - 2.6, tz + 2.6);
+      registerSolid(
+        `tree_canopy_${suffix}`,
+        tx - 2.6,
+        tx + 2.6,
+        ty + trunkH - 0.6,
+        ty + trunkH + 2.0,
+        tz - 2.6,
+        tz + 2.6,
+        'tree',
+        false
+      );
       batcher.addBounds('treeLeaves', tx - 1.6, tx + 1.6, ty + trunkH + 2.0, ty + trunkH + 3.6, tz - 1.6, tz + 1.6);
     };
 
@@ -946,24 +968,31 @@ export class VoxelCityWorld {
         addSpeedRingToChunk({ x: aveX, y: STREET_Y + 5.5, z: aveZ + 12 });
       }
       if (chunkRng.chance(0.38) || (cx === 0 && cz === 0)) {
-        // Glowing Cyan Wind-Tunnel Updraft Vent (launches runner ~45m into skyscraper canopy!)
+        // Glowing Cyan Wind-Tunnel Updraft Vent (tall rising vortex + twin rings — unmistakable from 100m away!)
         const ux = cx === 0 && cz === 0 ? -9.5 : aveX - 6.8;
         const uz = cx === 0 && cz === 0 ? -24 : aveZ - 26;
         batcher.add('cableSteel', ux, STREET_Y + 0.16, uz, 3.6, 0.24, 3.6);
         batcher.add('trimCyan', ux, STREET_Y + 0.34, uz, 2.7, 0.14, 2.7);
-        const ventRing = new Mesh(this._jumpHaloGeo, this.palette.trimCyan);
-        ventRing.rotation.x = Math.PI / 2;
-        ventRing.position.set(ux, STREET_Y + 1.15, uz);
+        const vortexCol = new Mesh(this._updraftVortexGeo, this._updraftVortexMat);
+        vortexCol.position.set(ux, STREET_Y + 8.5, uz);
+        chunkGroup.add(vortexCol);
+        const ventRing = new Mesh(this._updraftRingGeo, this.palette.trimCyan);
+        ventRing.position.set(ux, STREET_Y + 1.2, uz);
         chunkGroup.add(ventRing);
-        this.animatedRings.push({ mesh: ventRing, chunkKey: key, dynamic: false });
+        const ventRingHigh = new Mesh(this._updraftRingGeo, this.palette.trimCyan);
+        ventRingHigh.position.set(ux, STREET_Y + 5.2, uz);
+        ventRingHigh.scale.setScalar(0.84);
+        chunkGroup.add(ventRingHigh);
+        this.animatedRings.push({ mesh: ventRing, chunkKey: key, dynamic: false, updraftBaseY: STREET_Y + 0.9, phase: 0 });
+        this.animatedRings.push({ mesh: ventRingHigh, chunkKey: key, dynamic: false, updraftBaseY: STREET_Y + 0.9, phase: 0.5 });
         this.physics.addTrigger({
           type: 'updraft',
           x: ux,
-          y: STREET_Y + 2.6,
+          y: STREET_Y + 2.8,
           z: uz,
-          rx: 2.3,
-          ry: 2.8,
-          rz: 2.3,
+          rx: 2.4,
+          ry: 3.2,
+          rz: 2.4,
           data: { upSpeed: 36, fwdSpeed: 14 },
           chunkKey: key,
         });
@@ -1909,7 +1938,16 @@ export class VoxelCityWorld {
 
   update(timeSec, playerPos = null, playerSpeed = 0) {
     for (let i = 0; i < this.animatedRings.length; i++) {
-      this.animatedRings[i].mesh.rotation.z = timeSec * 2.2 + i;
+      const entry = this.animatedRings[i];
+      if (entry.updraftBaseY !== undefined) {
+        const cycle = (timeSec * 0.85 + (entry.phase || 0)) % 1;
+        entry.mesh.position.y = entry.updraftBaseY + cycle * 11.5;
+        entry.mesh.rotation.y = timeSec * 3.4 + i;
+        const sc = 1.05 - cycle * 0.32;
+        entry.mesh.scale.setScalar(sc);
+      } else {
+        entry.mesh.rotation.z = timeSec * 2.2 + i;
+      }
     }
     if (this.waterMaterial) {
       this.waterMaterial.uniforms.uTime.value = timeSec;
@@ -1978,6 +2016,9 @@ export class VoxelCityWorld {
     this._ringGeo.dispose();
     this._jumpPadGeo.dispose();
     this._jumpHaloGeo.dispose();
+    this._updraftRingGeo.dispose();
+    this._updraftVortexGeo.dispose();
+    this._updraftVortexMat.dispose();
     this.waterMaterial.dispose();
     this.trimMaterial.dispose();
     this.skylineImpostors.dispose();

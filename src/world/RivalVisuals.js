@@ -31,7 +31,9 @@ export class RivalVisuals {
       ghost: false,
       suitColor: rival.suitColor,
       darkColor: rival.darkColor,
+      plateColor: rival.accentColor,
       accentColor: rival.accentColor,
+      enableLight: false,
     });
     this.group.add(rig.root);
 

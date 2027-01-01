@@ -100,8 +100,8 @@ class PooledRibbon {
     this.material.uniforms.uColor.value.setHex(tierColor);
     this.material.uniforms.uTime.value = timeSec;
     this.material.uniforms.uSpeedNorm.value = speedNorm;
-    this.material.uniforms.uOpacity.value = Math.min(0.72, Math.max(0.0, (speed - 5) / 22)) * this.opacityScale;
-    const baseHalfW = Math.min(0.42, 0.1 + speed * 0.0046) * this.widthScale;
+    this.material.uniforms.uOpacity.value = Math.min(0.62, Math.max(0.0, (speed - 6) / 24)) * this.opacityScale;
+    const baseHalfW = Math.min(0.22, 0.06 + speed * 0.0022) * this.widthScale;
     this._rebuildGeometry(baseHalfW, camPos);
   }
 
@@ -114,14 +114,19 @@ class PooledRibbon {
     for (let i = 0; i < RIBBON_SEGMENTS; i++) {
       const p = this.points[i];
       const taper = 1 - i / (RIBBON_SEGMENTS - 1);
-      const hw = baseHalfWidth * (0.28 + 0.72 * taper);
+      let hw = baseHalfWidth * (0.24 + 0.76 * taper);
 
       if (camPos && baseHalfWidth > 0.001) {
+        view.subVectors(camPos, p);
+        const distToCam = view.length();
+        // Smoothly taper width to 0 before any trailing segment approaches the camera near plane!
+        const nearFade = Math.max(0, Math.min(1, (distToCam - 2.1) / 2.4));
+        hw *= nearFade;
+
         const prev = i > 0 ? this.points[i - 1] : p;
         const next = i < RIBBON_SEGMENTS - 1 ? this.points[i + 1] : p;
         tan.subVectors(prev, next);
-        if (tan.lengthSq() > 1e-6) {
-          view.subVectors(camPos, p);
+        if (tan.lengthSq() > 1e-6 && distToCam > 1e-4) {
           side.crossVectors(tan, view);
           if (side.lengthSq() > 1e-6) {
             side.normalize();
@@ -316,13 +321,13 @@ export class VfxPool {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Subtle cool rim light (reduced intensity for balanced contrast)
-    this.rimLight = new DirectionalLight(0x38bdf8, 0.34);
-    this.rimLight.position.set(-70, 55, 85);
+    // Balanced architectural cool rim light so obsidian hero & glass towers pop in shadow
+    this.rimLight = new DirectionalLight(0x38bdf8, 0.54);
+    this.rimLight.position.set(-70, 58, 85);
     this.scene.add(this.rimLight);
 
-    // Subtle dynamic Speedster Aura Light (toned down to avoid blown-out ground highlights)
-    this.runnerLight = new PointLight(TIER_COLORS.CRUISE, 0.55, 18, 1.8);
+    // Dynamic under-boot electric-blue bounce light (illuminates streets, walls & water beneath the hero)
+    this.runnerLight = new PointLight(TIER_COLORS.CRUISE, 0.95, 18, 1.65);
     this.scene.add(this.runnerLight);
 
     this._skyGeo = new SphereGeometry(960, 28, 18);
@@ -330,11 +335,11 @@ export class VfxPool {
     this._skyMesh = new Mesh(this._skyGeo, this._skyMat);
     this.scene.add(this._skyMesh);
 
-    // 2. Quad GLSL flowing electric trails (twin shoulder streams + twin sleek boot/heel streams)
-    this.ribbonL = new PooledRibbon(this.scene, { phaseOffset: 0.0, freqScale: 1.0, widthScale: 1.05, opacityScale: 1.0 });
-    this.ribbonR = new PooledRibbon(this.scene, { phaseOffset: 2.35, freqScale: 1.08, widthScale: 1.05, opacityScale: 1.0 });
-    this.ribbonFootL = new PooledRibbon(this.scene, { phaseOffset: 1.15, freqScale: 1.32, widthScale: 0.62, opacityScale: 0.85 });
-    this.ribbonFootR = new PooledRibbon(this.scene, { phaseOffset: 3.9, freqScale: 1.38, widthScale: 0.62, opacityScale: 0.85 });
+    // 2. Quad GLSL flowing electric trails (sleek twin shoulder streams + whip-thin boot streams)
+    this.ribbonL = new PooledRibbon(this.scene, { phaseOffset: 0.0, freqScale: 1.0, widthScale: 0.78, opacityScale: 0.92 });
+    this.ribbonR = new PooledRibbon(this.scene, { phaseOffset: 2.35, freqScale: 1.08, widthScale: 0.78, opacityScale: 0.92 });
+    this.ribbonFootL = new PooledRibbon(this.scene, { phaseOffset: 1.15, freqScale: 1.32, widthScale: 0.45, opacityScale: 0.75 });
+    this.ribbonFootR = new PooledRibbon(this.scene, { phaseOffset: 3.9, freqScale: 1.38, widthScale: 0.45, opacityScale: 0.75 });
     this._anchorL = new Vector3();
     this._anchorR = new Vector3();
     this._anchorFootL = new Vector3();
@@ -408,15 +413,16 @@ export class VfxPool {
     this._slideSparkTimer = 0;
     this._waterWakeTimer = 0;
     this._screenFlash = 0;
-    this._screenFlashColor = 'rgba(0, 229, 255, ';
+    this._screenFlashColor = 'rgba(0, 200, 255, ';
 
     this.currentWeather = 'golden-noon';
     this.applyWeather('golden-noon');
   }
 
   applyWeather(presetId) {
-    const p = WEATHER_PRESETS[presetId] || WEATHER_PRESETS['golden-noon'];
-    this.currentWeather = presetId in WEATHER_PRESETS ? presetId : 'golden-noon';
+    const resolvedId = presetId === 'cyber-dusk' ? 'amber-dusk' : presetId;
+    const p = WEATHER_PRESETS[resolvedId] || WEATHER_PRESETS['golden-noon'];
+    this.currentWeather = resolvedId in WEATHER_PRESETS ? resolvedId : 'golden-noon';
     this.scene.background = new Color(p.skyHorizon);
     this.scene.fog = new Fog(p.fog, p.fogNear, p.fogFar);
 
@@ -431,6 +437,7 @@ export class VfxPool {
     this.hemiLight.groundColor.setHex(p.hemiGround);
     this.hemiLight.intensity = p.hemiIntensity;
     this.rimLight.color.setHex(p.rimColor);
+    this.rimLight.intensity = p.rimIntensity ?? 0.54;
     return p;
   }
 
@@ -460,7 +467,7 @@ export class VfxPool {
     }
   }
 
-  triggerScreenFlash(hex = 0x00e5ff, strength = 0.24) {
+  triggerScreenFlash(hex = 0x00c8ff, strength = 0.24) {
     const r = (hex >> 16) & 255;
     const g = (hex >> 8) & 255;
     const b = hex & 255;
@@ -538,11 +545,12 @@ export class VfxPool {
     const tierColor = TIER_COLORS[controller.tier] ?? TIER_COLORS.CRUISE;
     const activeSpd = controller.isWallClimbing ? controller.speed : controller.horizontalSpeed;
 
-    // Subtle dynamic electric speedster aura light (calm, non-glaring)
-    this.runnerLight.position.set(controller.pos.x, controller.pos.y + 1.4, controller.pos.z);
-    this.runnerLight.color.setHex(controller.isOnWater ? 0x38bdf8 : tierColor);
-    const flicker = activeSpd > 20 ? 0.88 + Math.random() * 0.24 : 1.0;
-    this.runnerLight.intensity = (0.32 + Math.min(1.35, activeSpd * 0.017) + (controller.isBoosting ? 0.45 : 0)) * flicker;
+    // Electric-blue under-boot ground/wall bounce light paired with AvatarRig.heroLight
+    this.runnerLight.position.set(controller.pos.x, controller.pos.y + 0.42, controller.pos.z);
+    this.runnerLight.color.setHex(controller.isOnWater ? 0x38bdf8 : 0x00b4ff);
+    const flicker = activeSpd > 16 ? 0.9 + Math.sin(this._elapsedSec * 34) * 0.1 : 1.0;
+    this.runnerLight.intensity =
+      (0.75 + Math.min(1.65, activeSpd * 0.022) + (controller.isBoosting ? 0.65 : 0)) * flicker;
 
     // 1. Quad GLSL camera-facing electric trails (shoulders + boots)
     const camPos = camera ? camera.position : null;
@@ -553,15 +561,17 @@ export class VfxPool {
     this.ribbonFootL.push(this._anchorFootL, activeSpd, trailColor, this._elapsedSec, camPos);
     this.ribbonFootR.push(this._anchorFootR, activeSpd, trailColor, this._elapsedSec, camPos);
 
-    // 2. Subtle occasional electric micro-arc accent at Overdrive+ speeds (replaces heavy lightning storms)
-    if (activeSpd > 38 && !controller.isSinking) {
+    // 2. Crisp hero electric-blue lightning micro-arcs along boots/shoulders at Cruise+ speeds
+    if ((activeSpd > 22 || controller.isBoosting) && !controller.isSinking) {
       this._boltSpawnTimer -= dt;
       const tierRate =
         controller.tier === VELOCITY_TIERS.HYPER
-          ? 0.16
+          ? 0.13
           : controller.tier === VELOCITY_TIERS.SUPERSONIC
+          ? 0.17
+          : controller.tier === VELOCITY_TIERS.OVERDRIVE
           ? 0.22
-          : 0.3;
+          : 0.28;
       if (this._boltSpawnTimer <= 0) {
         this._boltSpawnTimer = tierRate;
         const fwdX = Math.sin(controller.yaw);
@@ -569,8 +579,8 @@ export class VfxPool {
         const rightX = Math.cos(controller.yaw);
         const rightZ = -Math.sin(controller.yaw);
         const side = Math.random() < 0.5 ? -1 : 1;
-        const trailLen = Math.min(5.2, 2.2 + activeSpd * 0.045);
-        const boltWidth = controller.tier === VELOCITY_TIERS.HYPER ? 0.085 : 0.068;
+        const trailLen = Math.min(5.0, 1.8 + activeSpd * 0.044);
+        const boltWidth = controller.tier === VELOCITY_TIERS.HYPER ? 0.088 : 0.068;
 
         if (controller.isWallClimbing && controller.wallNormal) {
           this._tmpStart.set(
@@ -585,17 +595,17 @@ export class VfxPool {
           );
           this.spawnLightningStreak(this._tmpStart, this._tmpEnd, trailColor, 0.09, 0.22, boltWidth, camPos);
         } else {
-          const hOff = 0.45 + Math.random() * 0.75;
-          const wOff = side * (0.24 + Math.random() * 0.2);
+          const hOff = 0.28 + Math.random() * 0.92;
+          const wOff = side * (0.22 + Math.random() * 0.2);
           this._tmpStart.set(
             controller.pos.x + rightX * wOff,
             controller.pos.y + hOff,
             controller.pos.z + rightZ * wOff
           );
           this._tmpEnd.set(
-            this._tmpStart.x - fwdX * trailLen + rightX * (Math.random() - 0.5) * 0.7,
-            Math.max(controller.pos.y + 0.18, this._tmpStart.y + (Math.random() - 0.5) * 0.45),
-            this._tmpStart.z - fwdZ * trailLen + rightZ * (Math.random() - 0.5) * 0.7
+            this._tmpStart.x - fwdX * trailLen + rightX * (Math.random() - 0.5) * 0.65,
+            Math.max(controller.pos.y + 0.16, this._tmpStart.y + (Math.random() - 0.5) * 0.42),
+            this._tmpStart.z - fwdZ * trailLen + rightZ * (Math.random() - 0.5) * 0.65
           );
           this.spawnLightningStreak(this._tmpStart, this._tmpEnd, trailColor, 0.095, 0.2, boltWidth, camPos);
         }
@@ -636,7 +646,7 @@ export class VfxPool {
     // 4. Custom GLSL Swirling Supersonic / Hyper Mach Vapor Cone
     if (controller.tier === VELOCITY_TIERS.SUPERSONIC || controller.tier === VELOCITY_TIERS.HYPER) {
       this._sonicCone.visible = true;
-      this._sonicConeMat.uniforms.uColor.value.setHex(controller.tier === VELOCITY_TIERS.HYPER ? 0x38bdf8 : 0xff2e97);
+      this._sonicConeMat.uniforms.uColor.value.setHex(controller.tier === VELOCITY_TIERS.HYPER ? 0xbae6fd : 0x38bdf8);
       this._sonicConeMat.uniforms.uTime.value = this._elapsedSec;
       this._sonicCone.position.set(
         controller.pos.x + Math.sin(controller.yaw) * 0.85,
@@ -645,7 +655,7 @@ export class VfxPool {
       );
       this._sonicCone.rotation.y = controller.yaw;
       this._sonicCone.rotation.x = controller.isWallClimbing ? -Math.PI * 0.5 : 0;
-      const baseOp = controller.tier === VELOCITY_TIERS.HYPER ? 0.25 : 0.17;
+      const baseOp = controller.tier === VELOCITY_TIERS.HYPER ? 0.24 : 0.16;
       this._sonicConeMat.uniforms.uOpacity.value = baseOp + Math.sin(this._elapsedSec * 26) * 0.04;
     } else {
       this._sonicCone.visible = false;
@@ -666,11 +676,11 @@ export class VfxPool {
         const sparkColor = controller.isGrinding
           ? Math.random() < 0.55
             ? 0xffb703
-            : 0x00e5ff
+            : 0x00c8ff
           : controller.isWallClimbing
-          ? 0x00e5ff
+          ? 0x00c8ff
           : controller.isWallRunning || controller.isWallSliding
-          ? 0xff2e97
+          ? 0x38bdf8
           : tierColor;
         this.spawnSparkBurst(
           {
@@ -703,7 +713,7 @@ export class VfxPool {
         const a = this.afterimages[this._afterimageCursor];
         this._afterimageCursor = (this._afterimageCursor + 1) % MAX_AFTERIMAGES;
         a.life = a.maxLife;
-        a.mat.color.setHex(isPhasing ? 0x00e5ff : tierColor);
+        a.mat.color.setHex(isPhasing ? 0x00c8ff : tierColor);
         a.mesh.position.set(controller.pos.x, controller.pos.y + 0.95, controller.pos.z);
         a.mesh.rotation.y = controller.yaw;
         a.mesh.rotation.x = controller.isWallClimbing ? -Math.PI * 0.5 : 0;
@@ -788,9 +798,9 @@ export class VfxPool {
       }
       return;
     }
-    const norm = Math.min(1, Math.max(0, (speed - 18) / 72));
-    const boostAdd = isBoosting && speed > 16 ? 2.4 : 0;
-    const blurPx = norm > 0.01 || boostAdd > 0 ? Number((Math.pow(norm, 1.35) * 14.2 + boostAdd).toFixed(1)) : 0;
+    const norm = Math.min(1, Math.max(0, (speed - 20) / 72));
+    const boostAdd = isBoosting && speed > 16 ? 2.1 : 0;
+    const blurPx = norm > 0.01 || boostAdd > 0 ? Number((Math.pow(norm, 1.38) * 12.8 + boostAdd).toFixed(1)) : 0;
     if (blurPx !== this._lastBlurPx) {
       this._lastBlurPx = blurPx;
       if (blurPx <= 0.15) {
@@ -798,8 +808,8 @@ export class VfxPool {
         this.speedBlurOverlay.style.backdropFilter = 'none';
         this.speedBlurOverlay.style.webkitBackdropFilter = 'none';
       } else {
-        this.speedBlurOverlay.style.opacity = String(Math.min(1, 0.45 + norm * 0.55).toFixed(2));
-        const val = `blur(${blurPx}px) saturate(${(1 + norm * 0.25).toFixed(2)})`;
+        this.speedBlurOverlay.style.opacity = String(Math.min(0.92, 0.42 + norm * 0.5).toFixed(2));
+        const val = `blur(${blurPx}px) saturate(${(1 + norm * 0.22).toFixed(2)})`;
         this.speedBlurOverlay.style.backdropFilter = val;
         this.speedBlurOverlay.style.webkitBackdropFilter = val;
       }
@@ -827,15 +837,23 @@ export class VfxPool {
       ctx.fillRect(0, 0, w, h);
     }
 
-    // Kinetic Focus (Slow-Mo) cool cyan-indigo perimeter aura
+    // Kinetic Focus (Slow-Mo) unmistakable electric-blue time-dilation frame even at 0 KM/H!
     if (focusFactor > 0.02) {
-      const fAlpha = this.reducedMotion ? 0.55 : 1.0;
-      const fGrad = ctx.createRadialGradient(cx, cy, maxR * 0.34, cx, cy, maxR * 1.02);
-      fGrad.addColorStop(0, 'rgba(0, 229, 255, 0)');
-      fGrad.addColorStop(0.68, `rgba(14, 165, 233, ${(focusFactor * 0.16 * fAlpha).toFixed(3)})`);
-      fGrad.addColorStop(1, `rgba(56, 189, 248, ${(focusFactor * 0.42 * fAlpha).toFixed(3)})`);
+      const fAlpha = this.reducedMotion ? 0.6 : 1.0;
+      const fGrad = ctx.createRadialGradient(cx, cy, maxR * 0.3, cx, cy, maxR * 1.02);
+      fGrad.addColorStop(0, 'rgba(0, 200, 255, 0)');
+      fGrad.addColorStop(0.58, `rgba(14, 165, 233, ${(focusFactor * 0.14 * fAlpha).toFixed(3)})`);
+      fGrad.addColorStop(0.86, `rgba(37, 99, 235, ${(focusFactor * 0.32 * fAlpha).toFixed(3)})`);
+      fGrad.addColorStop(1, `rgba(0, 212, 255, ${(focusFactor * 0.56 * fAlpha).toFixed(3)})`);
       ctx.fillStyle = fGrad;
       ctx.fillRect(0, 0, w, h);
+
+      // Subtle inner focus perimeter hairline
+      ctx.save();
+      ctx.strokeStyle = `rgba(56, 189, 248, ${(focusFactor * 0.45 * fAlpha).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(5, 5, w - 10, h - 10);
+      ctx.restore();
     }
 
     // Slipstream Drafting aerodynamic cyan-gold tunnel arcs!
@@ -845,15 +863,15 @@ export class VfxPool {
       const dAlpha = this.reducedMotion ? 0.45 : 1.0;
       ctx.strokeStyle =
         draftCharge >= 0.75
-          ? `rgba(255, 183, 3, ${((0.22 + draftCharge * 0.36) * dAlpha).toFixed(2)})`
-          : `rgba(0, 229, 255, ${((0.18 + draftCharge * 0.32) * dAlpha).toFixed(2)})`;
-      ctx.lineWidth = 1.6 + draftCharge * 1.4;
+          ? `rgba(255, 183, 3, ${((0.22 + draftCharge * 0.34) * dAlpha).toFixed(2)})`
+          : `rgba(0, 200, 255, ${((0.18 + draftCharge * 0.3) * dAlpha).toFixed(2)})`;
+      ctx.lineWidth = 1.4 + draftCharge * 1.2;
       ctx.beginPath();
-      const draftLines = 18;
+      const draftLines = 16;
       for (let i = 0; i < draftLines; i++) {
         const ang = (i / draftLines) * Math.PI * 2 + Math.sin(dtTime + i) * 0.04;
-        const inner = maxR * (0.28 + ((i * 19 + Math.floor(dtTime * 18)) % 14) * 0.018);
-        const outer = inner + maxR * (0.2 + draftCharge * 0.16);
+        const inner = maxR * (0.42 + ((i * 19 + Math.floor(dtTime * 18)) % 14) * 0.018);
+        const outer = inner + maxR * (0.18 + draftCharge * 0.14);
         ctx.moveTo(cx + Math.cos(ang) * inner, cy + Math.sin(ang) * inner);
         ctx.lineTo(cx + Math.cos(ang) * outer, cy + Math.sin(ang) * outer);
       }
@@ -863,30 +881,30 @@ export class VfxPool {
 
     if (this.reducedMotion) return;
 
-    // Subtle cinematic peripheral motion-focus vignette darkening above 20 m/s
-    const focusNorm = Math.min(1, Math.max(0, (speed - 20) / 70));
+    // Subtle cinematic peripheral motion-focus vignette darkening above 22 m/s
+    const focusNorm = Math.min(1, Math.max(0, (speed - 22) / 70));
     if (focusNorm > 0.03) {
-      const vig = ctx.createRadialGradient(cx, cy, maxR * 0.36, cx, cy, maxR * 1.02);
+      const vig = ctx.createRadialGradient(cx, cy, maxR * 0.44, cx, cy, maxR * 1.02);
       vig.addColorStop(0, 'rgba(6, 12, 24, 0)');
-      vig.addColorStop(0.7, `rgba(6, 12, 24, ${(focusNorm * 0.16).toFixed(3)})`);
-      vig.addColorStop(1, `rgba(4, 9, 20, ${(focusNorm * 0.38).toFixed(3)})`);
+      vig.addColorStop(0.76, `rgba(6, 12, 24, ${(focusNorm * 0.14).toFixed(3)})`);
+      vig.addColorStop(1, `rgba(4, 9, 20, ${(focusNorm * 0.32).toFixed(3)})`);
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, w, h);
     }
 
-    // Tapered aerodynamic radial speed needles + chromatic warp streaks (> 32 m/s ~ 115 km/h)
-    const intensity = Math.min(1, Math.max(0, (speed - 32) / 58));
+    // Sleek outer-edge radial speed needles (> 36 m/s ~ 130 km/h) — keeps central sightline crystal clear!
+    const intensity = Math.min(1, Math.max(0, (speed - 36) / 56));
     if (intensity <= 0.02) return;
 
     const t = performance.now() * 0.016;
-    const count = Math.floor(28 + intensity * 56);
+    const count = Math.floor(24 + intensity * 38);
     const drawNeedlePass = (color, offsetAngle, widthScale) => {
       ctx.strokeStyle = color;
-      ctx.lineWidth = (1.4 + intensity * 2.4) * widthScale;
+      ctx.lineWidth = (1.0 + intensity * 1.55) * widthScale;
       ctx.beginPath();
       for (let i = 0; i < count; i++) {
-        const angle = (i / count) * Math.PI * 2 + offsetAngle + Math.sin(t + i * 1.7) * 0.025;
-        const inner = maxR * (0.44 - intensity * 0.14 + ((i * 37 + Math.floor(t * 14)) % 19) * 0.013);
+        const angle = (i / count) * Math.PI * 2 + offsetAngle + Math.sin(t + i * 1.7) * 0.02;
+        const inner = maxR * (0.58 - intensity * 0.12 + ((i * 37 + Math.floor(t * 14)) % 17) * 0.013);
         const outer = maxR * 1.08;
         ctx.moveTo(cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner);
         ctx.lineTo(cx + Math.cos(angle) * outer, cy + Math.sin(angle) * outer);
@@ -894,20 +912,20 @@ export class VfxPool {
       ctx.stroke();
     };
 
-    if (intensity > 0.38) {
-      const caAlpha = ((intensity - 0.38) * 0.42).toFixed(2);
-      drawNeedlePass(`rgba(0, 229, 255, ${caAlpha})`, -0.008, 0.9);
-      drawNeedlePass(`rgba(255, 46, 151, ${caAlpha})`, 0.008, 0.9);
+    if (intensity > 0.44) {
+      const caAlpha = ((intensity - 0.44) * 0.28).toFixed(2);
+      drawNeedlePass(`rgba(0, 200, 255, ${caAlpha})`, -0.006, 0.85);
+      drawNeedlePass(`rgba(96, 165, 250, ${caAlpha})`, 0.006, 0.85);
     }
 
     const primaryColor =
       tier === VELOCITY_TIERS.HYPER
-        ? `rgba(255, 255, 255, ${(0.28 + intensity * 0.46).toFixed(2)})`
+        ? `rgba(224, 244, 255, ${(0.22 + intensity * 0.36).toFixed(2)})`
         : tier === VELOCITY_TIERS.SUPERSONIC
-        ? `rgba(255, 46, 151, ${(0.24 + intensity * 0.4).toFixed(2)})`
+        ? `rgba(96, 184, 255, ${(0.18 + intensity * 0.32).toFixed(2)})`
         : tier === VELOCITY_TIERS.OVERDRIVE
-        ? `rgba(255, 183, 3, ${(0.2 + intensity * 0.34).toFixed(2)})`
-        : `rgba(0, 229, 255, ${(0.18 + intensity * 0.28).toFixed(2)})`;
+        ? `rgba(34, 224, 255, ${(0.16 + intensity * 0.28).toFixed(2)})`
+        : `rgba(0, 200, 255, ${(0.14 + intensity * 0.22).toFixed(2)})`;
 
     drawNeedlePass(primaryColor, 0, 1.0);
   }

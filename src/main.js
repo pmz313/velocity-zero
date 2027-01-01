@@ -55,14 +55,14 @@ class GameApp {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.renderer.toneMapping = ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.94;
+    this.renderer.toneMappingExposure = 1.02;
     this.renderer.outputColorSpace = SRGBColorSpace;
 
     this.scene = new Scene();
     const envMap = createProceduralEnvMap(this.renderer);
     if (envMap) {
       this.scene.environment = envMap;
-      this.scene.environmentIntensity = 0.44;
+      this.scene.environmentIntensity = 0.62;
     }
     this.camera = new PerspectiveCamera(68, window.innerWidth / Math.max(1, window.innerHeight), 0.15, 1300);
 
@@ -103,7 +103,14 @@ class GameApp {
     this.avatar = new AvatarRig({ ghost: false });
     this.ghostRig = new AvatarRig({ ghost: true });
     this.ghostRig.root.visible = false;
-    this.rogueRig = new AvatarRig({ ghost: false });
+    this.rogueRig = new AvatarRig({
+      ghost: false,
+      suitColor: 0x260914,
+      darkColor: 0x12040a,
+      plateColor: 0xdc2626,
+      accentColor: 0xff2e55,
+      enableLight: false,
+    });
     this.rogueRig.root.visible = false;
     this.scene.add(this.avatar.root);
     this.scene.add(this.ghostRig.root);
@@ -271,7 +278,7 @@ class GameApp {
       if (this.hud.isAnyDrawerOpen()) {
         this.hud.closeAllDrawers();
       } else if (this.mode === 'PLAYING') {
-        this.hud.openDrawer('pause');
+        this.hud.openDrawer('pause', { viaEscape: true });
       }
     });
     this.eventBus.on('ui:togglePause', () => {
@@ -1186,14 +1193,20 @@ class GameApp {
       });
 
       this._fovKick *= Math.max(0, 1 - 7.5 * frameDt);
-      const targetFov = Math.min(
-        108,
-        68 + Math.min(34, activeSpd * 0.44) + (this.controller.isBoosting ? 5 : 0) + this._fovKick
+      const focusFovTighten = (this.controller.focusFactor || 0) * 4.5;
+      const targetFov = Math.max(
+        60,
+        Math.min(
+          108,
+          68 + Math.min(34, activeSpd * 0.44) + (this.controller.isBoosting ? 5 : 0) + this._fovKick - focusFovTighten
+        )
       );
       this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, 11 * frameDt);
       this.camera.updateProjectionMatrix();
 
-      const ox = this.controller.pos.x;
+      const wallOff =
+        (this.controller.isWallSliding || this.controller.isWallRunning) && this.controller.wallNormal ? 0.28 : 0;
+      const ox = this.controller.pos.x + (wallOff ? this.controller.wallNormal.x * wallOff : 0);
       const rawOy = this.controller.pos.y + (this.controller.isSliding ? 1.08 : 1.65) - this.controller.cameraDip;
       // Smooth small vertical curb/terrace step-ups (< 0.85m) so crossing sidewalks at 300 km/h never jolts the camera!
       if (this._smoothCamY === null || Math.abs(rawOy - this._smoothCamY) > 0.85) {
@@ -1202,7 +1215,7 @@ class GameApp {
         this._smoothCamY += (rawOy - this._smoothCamY) * Math.min(1, 18 * frameDt);
       }
       const oy = this._smoothCamY;
-      const oz = this.controller.pos.z;
+      const oz = this.controller.pos.z + (wallOff ? this.controller.wallNormal.z * wallOff : 0);
 
       // Speed- & turn-responsive camera distance with smooth easing (no abrupt close-snap on sudden stop!)
       const bankPull = Math.abs(this.controller.bankAngle) * 1.5;
@@ -1248,7 +1261,7 @@ class GameApp {
         lookZ = normalLookZ + (oz - n.z * 2.5 - normalLookZ) * b;
       }
 
-      const rawFrac = this.physics.castCameraRay(ox, oy, oz, desiredX, desiredY, desiredZ, 0.45);
+      const rawFrac = this.physics.castCameraRay(ox, oy, oz, desiredX, desiredY, desiredZ, 0.36);
       if (this._smoothCamFrac === undefined || rawFrac < this._smoothCamFrac) {
         // Instant pull-in to avoid ever clipping through walls, smooth pull-out when unobstructed
         this._smoothCamFrac = rawFrac;

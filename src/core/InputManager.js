@@ -120,9 +120,10 @@ export class InputManager {
         target.type !== 'range';
       const isSelect = isVisibleTarget && target.tagName === 'SELECT';
 
-      if (code === 'Escape' || e.key === 'Escape') {
+      if (code === 'Escape' || key === 'escape') {
         if (!e.repeat && (this.isInSession || this.isGameplayActive)) {
           e.preventDefault();
+          e.stopPropagation();
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
           this.eventBus.emit('ui:escapePressed');
         }
@@ -132,14 +133,16 @@ export class InputManager {
       if (!isTextField && !isSelect && (code === 'KeyP' || key === 'p')) {
         if (!e.repeat && (this.isInSession || this.isGameplayActive)) {
           e.preventDefault();
+          e.stopPropagation();
           this.eventBus.emit('ui:togglePause');
         }
         return;
       }
 
-      if (code === 'Backquote' || code === 'F3' || e.key === 'F3' || (!isTextField && key === '`')) {
+      if (code === 'Backquote' || code === 'F3' || key === 'f3' || (!isTextField && key === '`')) {
         if (!e.repeat) {
           e.preventDefault();
+          e.stopPropagation();
           this.eventBus.emit('ui:toggleDebug');
         }
         return;
@@ -152,6 +155,7 @@ export class InputManager {
       if (code === 'KeyB' || key === 'b') {
         if (!e.repeat && (this.isInSession || this.isGameplayActive)) {
           e.preventDefault();
+          e.stopPropagation();
           this.eventBus.emit('ui:toggleSandbox');
         }
         return;

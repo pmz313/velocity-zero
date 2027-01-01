@@ -743,7 +743,7 @@ export class PhysicsWorld {
     return { wallNormal, wallBox, blockedNormal };
   }
 
-  castCameraRay(ox, oy, oz, tx, ty, tz, padding = 0.45) {
+  castCameraRay(ox, oy, oz, tx, ty, tz, padding = 0.36) {
     const dx = tx - ox;
     const dy = ty - oy;
     const dz = tz - oz;
@@ -757,16 +757,25 @@ export class PhysicsWorld {
 
     for (let i = 0; i < candidates.length; i++) {
       const b = candidates[i];
+      // Only ignore a solid if the camera origin is strictly embedded inside the unpadded solid itself.
+      // Standing or wall-sliding flush against a wall (0.42m > 0.36m pad) must still collide cleanly!
+      if (
+        ox > b.minX + 0.04 &&
+        ox < b.maxX - 0.04 &&
+        oy > b.minY + 0.04 &&
+        oy < b.maxY - 0.04 &&
+        oz > b.minZ + 0.04 &&
+        oz < b.maxZ - 0.04
+      ) {
+        continue;
+      }
+
       const minX = b.minX - padding;
       const maxX = b.maxX + padding;
       const minY = b.minY - padding;
       const maxY = b.maxY + padding;
       const minZ = b.minZ - padding;
       const maxZ = b.maxZ + padding;
-
-      if (ox >= minX && ox <= maxX && oy >= minY && oy <= maxY && oz >= minZ && oz <= maxZ) {
-        continue;
-      }
 
       let tmin = 0;
       let tmax = minT;
