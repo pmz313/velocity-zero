@@ -1,19 +1,19 @@
 import {
   BoxGeometry,
   Color,
-  CylinderGeometry,
   Group,
   InstancedMesh,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
 } from 'three';
-import { getProceduralTextures } from './ProceduralTextures.js';
+import { buildKuboModelGeometries } from './KuboVoxelMesher.js';
 
 const MAX_DEBRIS = 160;
 
 /**
- * Multi-tier destructible props & bounded 1-draw-call instanced debris pool.
+ * Multi-tier destructible props (sculpted with KUBO Voxel Studio!) & bounded 1-draw-call instanced debris pool.
  * Registers solid colliders in PhysicsWorld for every intact prop so players NEVER
  * walk through slow-impact assets (and can even jump on top of crates/vans!),
  * then disables the collider the instant a high-speed impact shatters the prop.
@@ -40,60 +40,47 @@ export class DestructionSystem {
       collateralScore: 0,
     };
 
+    // Studio-sculpted KUBO Voxel models scaled accurately to match each tier's physical collider bounds
+    this._kuboModels = {
+      crate: buildKuboModelGeometries('kinetic-crate', { targetW: 1.2, targetH: 1.2, targetD: 1.2, centerY: true }),
+      barrier: buildKuboModelGeometries('cyber-barrier', { targetW: 2.6, targetH: 0.96, targetD: 0.56, centerY: true }),
+      van: buildKuboModelGeometries('metro-van', { targetW: 2.2, targetH: 1.7, targetD: 4.2, centerY: true }),
+      glass: buildKuboModelGeometries('holo-kiosk', {
+        targetW: 3.6,
+        targetH: 3.2,
+        targetD: 0.44,
+        centerY: true,
+        splitGlass: true,
+      }),
+      pylon: buildKuboModelGeometries('plasma-pylon', { targetW: 1.56, targetH: 6.2, targetD: 1.56, centerY: true }),
+    };
+
     this._geos = {
-      t1Crate: new BoxGeometry(1.2, 1.2, 1.2),
-      t1Barrier: new BoxGeometry(2.6, 0.96, 0.56),
-      t2Glass: new BoxGeometry(3.6, 3.2, 0.36),
-      t2Van: new BoxGeometry(2.2, 1.7, 4.2),
-      t3Pylon: new CylinderGeometry(0.55, 0.78, 6.2, 6),
       debrisCube: new BoxGeometry(0.42, 0.42, 0.42),
     };
 
-    const tex = getProceduralTextures();
     this._mats = {
-      t1Crate: new MeshStandardMaterial({
-        color: 0xf97316,
-        map: tex.crate.map,
-        bumpMap: tex.crate.bumpMap,
-        bumpScale: 0.06,
-        roughness: 0.44,
-        metalness: 0.14,
+      kuboOpaque: new MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.36,
+        metalness: 0.32,
+        flatShading: true,
       }),
-      t1Barrier: new MeshStandardMaterial({
-        color: 0xfacc15,
-        map: tex.crate.map,
-        bumpMap: tex.crate.bumpMap,
-        bumpScale: 0.05,
-        roughness: 0.42,
-        metalness: 0.18,
+      kuboEmissive: new MeshBasicMaterial({
+        color: 0xffffff,
+        vertexColors: true,
       }),
-      t2Glass: new MeshStandardMaterial({
-        color: 0x38bdf8,
-        map: tex.glassCyan.map,
+      kuboGlass: new MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
         emissive: 0x0284c7,
-        emissiveIntensity: 0.55,
+        emissiveIntensity: 0.45,
         roughness: 0.08,
-        metalness: 0.55,
+        metalness: 0.48,
         transparent: true,
-        opacity: 0.78,
-      }),
-      t2Van: new MeshStandardMaterial({
-        color: 0xe2e8f0,
-        map: tex.runnerArmor.map,
-        bumpMap: tex.runnerArmor.bumpMap,
-        bumpScale: 0.03,
-        roughness: 0.28,
-        metalness: 0.45,
-      }),
-      t3Pylon: new MeshStandardMaterial({
-        color: 0xff2e97,
-        map: tex.industrialOrange.map,
-        bumpMap: tex.industrialOrange.bumpMap,
-        bumpScale: 0.06,
-        emissive: 0x9d174d,
-        emissiveIntensity: 0.65,
-        roughness: 0.24,
-        metalness: 0.52,
+        opacity: 0.74,
+        flatShading: true,
       }),
       debris: new MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, flatShading: true }),
     };
@@ -191,8 +178,7 @@ export class DestructionSystem {
   }
 
   _createPropInstance(def, dynamic, chunkKey = null) {
-    let geo = this._geos.t1Crate;
-    let mat = this._mats.t1Crate;
+    let model = this._kuboModels.crate;
     let halfW = 0.6;
     let halfH = 0.6;
     let halfD = 0.6;
@@ -200,32 +186,28 @@ export class DestructionSystem {
     let minSpeed = 12;
 
     if (def.tier === 1 && def.kind === 'barrier') {
-      geo = this._geos.t1Barrier;
-      mat = this._mats.t1Barrier;
+      model = this._kuboModels.barrier;
       halfW = 1.3;
       halfH = 0.48;
       halfD = 0.28;
       colorHex = 0xfacc15;
       minSpeed = 11;
     } else if (def.tier === 2 && def.kind === 'van') {
-      geo = this._geos.t2Van;
-      mat = this._mats.t2Van;
+      model = this._kuboModels.van;
       halfW = 1.1;
       halfH = 0.85;
       halfD = 2.1;
       colorHex = 0xe2e8f0;
       minSpeed = 24;
     } else if (def.tier === 2) {
-      geo = this._geos.t2Glass;
-      mat = this._mats.t2Glass;
+      model = this._kuboModels.glass;
       halfW = 1.8;
       halfH = 1.6;
       halfD = 0.22;
       colorHex = 0x38bdf8;
       minSpeed = 20;
     } else if (def.tier === 3) {
-      geo = this._geos.t3Pylon;
-      mat = this._mats.t3Pylon;
+      model = this._kuboModels.pylon;
       halfW = 0.78;
       halfH = 3.1;
       halfD = 0.78;
@@ -234,11 +216,23 @@ export class DestructionSystem {
     }
 
     const yaw = def.yaw ?? 0;
-    const mesh = new Mesh(geo, mat);
+    const mesh = new Group();
+    if (model.opaque) {
+      const mOpaque = new Mesh(model.opaque, this._mats.kuboOpaque);
+      mOpaque.castShadow = def.tier >= 3; // Tier 1-2 grounded cleanly via 1-draw-call ContactShadows
+      mOpaque.receiveShadow = true;
+      mesh.add(mOpaque);
+    }
+    if (model.glass) {
+      const mGlass = new Mesh(model.glass, this._mats.kuboGlass);
+      mesh.add(mGlass);
+    }
+    if (model.emissive) {
+      const mEmissive = new Mesh(model.emissive, this._mats.kuboEmissive);
+      mesh.add(mEmissive);
+    }
     mesh.position.set(def.x, def.y + halfH, def.z);
     mesh.rotation.y = yaw;
-    mesh.castShadow = def.tier >= 3; // Tier 1-2 props grounded cleanly via 1-draw-call ContactShadows!
-    mesh.receiveShadow = true;
     this.propGroup.add(mesh);
 
     // Axis-aligned bounding extent accounting for rotation so solid collider encloses the prop cleanly

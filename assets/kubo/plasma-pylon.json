@@ -1,0 +1,32 @@
+{
+  "name": "Plasma Energy Pylon",
+  "size": 24,
+  "palette": "cyber",
+  "sky": "golden",
+  "ops": [
+    { "op": "mirror", "x": true, "y": false, "z": true },
+
+    { "op": "box", "from": [7, 0, 8], "to": [11, 2, 11], "color": 7 },
+    { "op": "box", "from": [8, 0, 7], "to": [11, 2, 11], "color": 7 },
+    { "op": "box", "from": [8, 2, 8], "to": [11, 4, 11], "color": 52 },
+    { "op": "box", "from": [8, 3, 8], "to": [9, 3, 9], "color": 53 },
+
+    { "op": "box", "from": [9, 4, 9], "to": [11, 20, 11], "color": 60 },
+    { "op": "box", "from": [10, 4, 10], "to": [11, 21, 11], "color": 61 },
+
+    { "op": "box", "from": [8, 4, 8], "to": [9, 18, 9], "color": 52 },
+    { "op": "box", "from": [8, 6, 8], "to": [8, 16, 8], "color": 50 },
+
+    { "op": "box", "from": [8, 8, 9], "to": [11, 8, 9], "color": 54 },
+    { "op": "box", "from": [9, 8, 8], "to": [9, 8, 11], "color": 54 },
+    { "op": "box", "from": [8, 13, 9], "to": [11, 13, 9], "color": 54 },
+    { "op": "box", "from": [9, 13, 8], "to": [9, 13, 11], "color": 54 },
+
+    { "op": "box", "from": [8, 18, 8], "to": [11, 19, 11], "color": 52 },
+    { "op": "box", "from": [9, 20, 9], "to": [11, 21, 11], "color": 60 },
+    { "op": "box", "from": [10, 22, 10], "to": [11, 23, 11], "color": 64 },
+
+    { "op": "mirror", "x": false, "y": false, "z": false },
+    { "op": "hollow" }
+  ]
+}

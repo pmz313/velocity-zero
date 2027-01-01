@@ -1,0 +1,27 @@
+{
+  "name": "Cyber Holo Kiosk",
+  "size": 24,
+  "palette": "cyber",
+  "sky": "golden",
+  "ops": [
+    { "op": "mirror", "x": true, "y": false, "z": true },
+
+    { "op": "box", "from": [2, 0, 10], "to": [11, 2, 11], "color": 6 },
+    { "op": "box", "from": [3, 2, 10], "to": [11, 2, 11], "color": 52 },
+
+    { "op": "box", "from": [2, 2, 10], "to": [4, 18, 11], "color": 52 },
+    { "op": "box", "from": [3, 3, 10], "to": [3, 17, 10], "color": 50 },
+
+    { "op": "box", "from": [2, 18, 9], "to": [11, 19, 11], "color": 52 },
+    { "op": "box", "from": [4, 18, 9], "to": [11, 18, 9], "color": 61 },
+
+    { "op": "box", "from": [5, 3, 11], "to": [11, 17, 11], "color": 55 },
+
+    { "op": "box", "from": [6, 14, 11], "to": [11, 14, 11], "color": 61 },
+    { "op": "box", "from": [7, 10, 11], "to": [11, 11, 11], "color": 61 },
+    { "op": "box", "from": [6, 6, 11], "to": [10, 6, 11], "color": 61 },
+
+    { "op": "mirror", "x": false, "y": false, "z": false },
+    { "op": "hollow" }
+  ]
+}

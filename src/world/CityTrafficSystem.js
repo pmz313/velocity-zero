@@ -1,5 +1,4 @@
 import {
-  BoxGeometry,
   Color,
   InstancedMesh,
   MeshBasicMaterial,
@@ -7,20 +6,21 @@ import {
   Object3D,
 } from 'three';
 import { CELL_PITCH, STREET_Y, isInsideLakeBasin } from './CitySeedMath.js';
+import { buildKuboModelGeometries } from './KuboVoxelMesher.js';
 
 const MAX_CARS = 28;
 const CAR_COLORS = [
   0xe2e8f0, // pearl silver
-  0x1e293b, // midnight obsidian
+  0x2c3748, // midnight obsidian
   0x0284c7, // metro cobalt
   0xf59e0b, // central city taxi amber
   0xdc2626, // crimson coupe
-  0x334155, // gunmetal slate
-  0x0f766e, // cyber teal
+  0x475569, // gunmetal slate
+  0x0d9488, // cyber teal
 ];
 
 /**
- * Living City Avenue Traffic (3 InstancedMesh draw calls total, zero-GC pooled!).
+ * Living City Avenue Traffic — KUBO Voxel Studio sculpted Cyber Cruisers (3 InstancedMesh draw calls total!).
  * Patrols the deterministic N-S and E-W avenues around the runner, freezes to 0.12x
  * during Flash-Time (V), grants Speed Force Near-Miss boosts + lightning snaps when
  * skimming past at high speed, and supports clean roof-vault bounces!
@@ -30,24 +30,35 @@ export class CityTrafficSystem {
     this.scene = scene;
     this.eventBus = eventBus;
 
-    this._bodyGeo = new BoxGeometry(1.92, 0.78, 4.3);
-    this._cabinGeo = new BoxGeometry(1.62, 0.56, 2.25);
-    this._lightGeo = new BoxGeometry(1.68, 0.18, 4.38);
+    // Grounded KUBO Cyber Cruiser voxel model split cleanly into paintable body, trim/wheels/glass, and emissive lights
+    const kuboCar = buildKuboModelGeometries('cyber-cruiser', {
+      targetW: 2.02,
+      targetH: 1.44,
+      targetD: 4.32,
+      centerY: false,
+      paintOrigIndices: [1, 2],
+    });
+    this._bodyGeo = kuboCar.paint;
+    this._cabinGeo = kuboCar.opaque;
+    this._lightGeo = kuboCar.emissive;
 
     this._bodyMat = new MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.28,
-      metalness: 0.62,
+      vertexColors: true,
+      roughness: 0.26,
+      metalness: 0.58,
       flatShading: true,
     });
     this._cabinMat = new MeshStandardMaterial({
-      color: 0x091122,
-      roughness: 0.14,
-      metalness: 0.85,
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.34,
+      metalness: 0.42,
       flatShading: true,
     });
     this._lightMat = new MeshBasicMaterial({
-      color: 0xe0f2fe,
+      color: 0xffffff,
+      vertexColors: true,
     });
 
     this._bodyInst = new InstancedMesh(this._bodyGeo, this._bodyMat, MAX_CARS);
@@ -58,6 +69,7 @@ export class CityTrafficSystem {
     this._lightInst.frustumCulled = false;
     this._bodyInst.castShadow = false;
     this._bodyInst.receiveShadow = true;
+    this._cabinInst.receiveShadow = true;
 
     this.scene.add(this._bodyInst);
     this.scene.add(this._cabinInst);
@@ -220,21 +232,13 @@ export class CityTrafficSystem {
       if (!c.active) continue;
       const yaw = c.axis === 'z' ? (c.dir > 0 ? 0 : Math.PI) : c.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
 
-      // Chassis
-      this._dummy.position.set(c.x, c.y + 0.52, c.z);
+      // All 3 KUBO cruiser parts share the exact same grounded local origin (y = 0 at tire base)
+      this._dummy.position.set(c.x, c.y, c.z);
       this._dummy.rotation.set(0, yaw, 0);
       this._dummy.scale.set(1, 1, 1);
       this._dummy.updateMatrix();
       this._bodyInst.setMatrixAt(drawn, this._dummy.matrix);
-
-      // Glass cabin
-      this._dummy.position.set(c.x, c.y + 1.12, c.z);
-      this._dummy.updateMatrix();
       this._cabinInst.setMatrixAt(drawn, this._dummy.matrix);
-
-      // Glowing headlight/taillight strip
-      this._dummy.position.set(c.x, c.y + 0.56, c.z);
-      this._dummy.updateMatrix();
       this._lightInst.setMatrixAt(drawn, this._dummy.matrix);
 
       drawn++;
@@ -251,9 +255,6 @@ export class CityTrafficSystem {
     this.scene.remove(this._bodyInst);
     this.scene.remove(this._cabinInst);
     this.scene.remove(this._lightInst);
-    this._bodyGeo.dispose();
-    this._cabinGeo.dispose();
-    this._lightGeo.dispose();
     this._bodyMat.dispose();
     this._cabinMat.dispose();
     this._lightMat.dispose();

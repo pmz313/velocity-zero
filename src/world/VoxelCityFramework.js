@@ -7,6 +7,7 @@ import {
   DoubleSide,
   ExtrudeGeometry,
   Group,
+  InstancedMesh,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -39,6 +40,7 @@ import {
   sampleDistrictNoise,
 } from './CitySeedMath.js';
 import { createLakeWaterMaterial, createVoxelPalette, createTrimSheetMaterial, VoxelBatcher } from './CityPalette.js';
+import { buildKuboModelGeometries } from './KuboVoxelMesher.js';
 import { SkylineImpostors } from './SkylineImpostors.js';
 import { VisibilityCuller } from './VisibilityCuller.js';
 
@@ -89,6 +91,23 @@ export class VoxelCityWorld {
     this.waterMaterial = createLakeWaterMaterial();
     this.skylineImpostors = new SkylineImpostors({ scene: this.scene });
     this.culler = new VisibilityCuller();
+    this._kuboTree = buildKuboModelGeometries('cyber-tree', {
+      targetW: 5.5,
+      targetH: 8.6,
+      targetD: 5.5,
+      centerY: false,
+    });
+    this._kuboTreeMat = new MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.72,
+      metalness: 0.04,
+      flatShading: true,
+    });
+    this._kuboTreeEmissiveMat = new MeshBasicMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+    });
     this._unitBoxGeo = new BoxGeometry(1, 1, 1);
     this._ringGeo = new TorusGeometry(2.8, 0.24, 8, 22);
     this._jumpPadGeo = new CylinderGeometry(1.85, 2.15, 0.34, 14);
@@ -395,11 +414,10 @@ export class VoxelCityWorld {
       });
     };
 
+    const chunkTrees = [];
     const addVoxelTree = (tx, ty, tz, rng, suffix) => {
       const trunkH = rng.int(4, 6);
-      batcher.addBounds('treeBark', tx - 0.8, tx + 0.8, ty, ty + trunkH, tz - 0.8, tz + 0.8);
       registerSolid(`tree_${suffix}`, tx - 0.8, tx + 0.8, ty, ty + trunkH, tz - 0.8, tz + 0.8, 'tree', false);
-      batcher.addBounds('treeLeaves', tx - 2.6, tx + 2.6, ty + trunkH - 0.6, ty + trunkH + 2.0, tz - 2.6, tz + 2.6);
       registerSolid(
         `tree_canopy_${suffix}`,
         tx - 2.6,
@@ -411,7 +429,10 @@ export class VoxelCityWorld {
         'tree',
         false
       );
-      batcher.addBounds('treeLeaves', tx - 1.6, tx + 1.6, ty + trunkH + 2.0, ty + trunkH + 3.6, tz - 1.6, tz + 1.6);
+      const yaw = ((Math.abs(Math.round(tx * 7 + tz * 13)) % 4) * Math.PI) * 0.5;
+      const scaleY = (trunkH + 3.4) / 8.6;
+      const scaleXZ = 0.94 + ((Math.abs(Math.round(tx * 3 - tz * 5)) % 5) * 0.03);
+      chunkTrees.push({ x: tx, y: ty, z: tz, yaw, scaleXZ, scaleY });
     };
 
     // 1. Per-block Street Asphalt Foundation Slabs (skipping Grand Solar Lake basin blocks!)
@@ -1033,6 +1054,36 @@ export class VoxelCityWorld {
     const centerZ = (minWorldZ + maxWorldZ) * 0.5;
     const flushed = batcher.flushQuantized(chunkGroup, this.trimMaterial, centerX, 0, centerZ);
     for (const g of flushed.disposables) disposables.push(g);
+
+    // Flush studio-sculpted KUBO Voxel Trees in 1 InstancedMesh draw call per chunk!
+    let treeMesh = null;
+    let treeBudMesh = null;
+    if (chunkTrees.length > 0 && this._kuboTree.opaque) {
+      treeMesh = new InstancedMesh(this._kuboTree.opaque, this._kuboTreeMat, chunkTrees.length);
+      treeMesh.castShadow = false;
+      treeMesh.receiveShadow = true;
+      treeMesh.frustumCulled = false;
+      treeBudMesh = this._kuboTree.emissive
+        ? new InstancedMesh(this._kuboTree.emissive, this._kuboTreeEmissiveMat, chunkTrees.length)
+        : null;
+      if (treeBudMesh) treeBudMesh.frustumCulled = false;
+      for (let i = 0; i < chunkTrees.length; i++) {
+        const t = chunkTrees[i];
+        this._dummy.position.set(t.x, t.y, t.z);
+        this._dummy.rotation.set(0, t.yaw, 0);
+        this._dummy.scale.set(t.scaleXZ, t.scaleY, t.scaleXZ);
+        this._dummy.updateMatrix();
+        treeMesh.setMatrixAt(i, this._dummy.matrix);
+        if (treeBudMesh) treeBudMesh.setMatrixAt(i, this._dummy.matrix);
+      }
+      treeMesh.instanceMatrix.needsUpdate = true;
+      chunkGroup.add(treeMesh);
+      if (treeBudMesh) {
+        treeBudMesh.instanceMatrix.needsUpdate = true;
+        chunkGroup.add(treeBudMesh);
+      }
+    }
+
     this.worldGroup.add(chunkGroup);
 
     // Compute exact chunk AABB + tall skyscraper occluder footprints for Frustum & 2.5D Occlusion Culling
@@ -1070,6 +1121,8 @@ export class VoxelCityWorld {
       occluderTowers,
       macroMesh: flushed.macroMesh,
       detailMesh: flushed.detailMesh,
+      treeMesh,
+      treeBudMesh,
       quantizedBytes: flushed.quantizedBytes,
       unquantizedBytes: flushed.unquantizedBytes,
       group: chunkGroup,
@@ -2019,6 +2072,8 @@ export class VoxelCityWorld {
     this._updraftRingGeo.dispose();
     this._updraftVortexGeo.dispose();
     this._updraftVortexMat.dispose();
+    this._kuboTreeMat.dispose();
+    this._kuboTreeEmissiveMat.dispose();
     this.waterMaterial.dispose();
     this.trimMaterial.dispose();
     this.skylineImpostors.dispose();

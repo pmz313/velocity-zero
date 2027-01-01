@@ -11,6 +11,7 @@ import { VoxelCityWorld, GRAND_LAKE_BOUNDS, WATER_Y } from '../src/world/VoxelCi
 import { DestructionSystem } from '../src/world/DestructionSystem.js';
 import { CrowdAndDispatchSystem } from '../src/world/CrowdAndDispatchSystem.js';
 import { ContactShadows } from '../src/world/ContactShadows.js';
+import { buildKuboModelGeometries } from '../src/world/KuboVoxelMesher.js';
 import { SoundEngine } from '../src/audio/SoundEngine.js';
 
 const DT = 1 / 60;
@@ -1133,6 +1134,33 @@ let totalPropsTested = 0;
       ctrlE.pos.z = rg2.pos.z + 12.0;
       rogueSys2.step(DT, ctrlE, physE, { enabled: true, actJustPressed: false });
       assert.equal(rg2.lockOn, true, 'Being within 14.5m of Rogue Speedster MUST engage LOCK-ON');
+    }
+
+    // K. KUBO VOXEL STUDIO GREEDY-MESHED ASSETS AUDIT
+    {
+      const kuboKeys = [
+        'cyber-cruiser',
+        'kinetic-crate',
+        'cyber-barrier',
+        'metro-van',
+        'holo-kiosk',
+        'plasma-pylon',
+        'cyber-tree',
+      ];
+      for (const k of kuboKeys) {
+        const parts = buildKuboModelGeometries(k, {
+          splitGlass: k === 'holo-kiosk',
+          paintOrigIndices: k === 'cyber-cruiser' ? [1, 2] : null,
+        });
+        let tris = 0;
+        for (const geo of Object.values(parts)) {
+          if (geo) tris += geo.index.count / 3;
+        }
+        assert.ok(tris > 100 && tris <= 1200, `KUBO asset "${k}" greedy-meshed tris must stay crisp & bounded (100..1200), got ${tris}`);
+        assert.ok(parts.emissive !== null, `KUBO asset "${k}" must include glowing emissive accent geometry`);
+      }
+      const cruiser = buildKuboModelGeometries('cyber-cruiser', { paintOrigIndices: [1, 2] });
+      assert.ok(cruiser.paint && cruiser.opaque && cruiser.emissive, 'cyber-cruiser must split paint, trim/glass, and emissive parts');
     }
 
     disposeRig(rigE);

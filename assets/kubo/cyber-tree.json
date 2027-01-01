@@ -1,0 +1,30 @@
+{
+  "name": "Sunlit Metropolis Tree",
+  "size": 16,
+  "palette": "ghibli",
+  "sky": "golden",
+  "ops": [
+    { "op": "mirror", "x": true, "y": false, "z": true },
+    { "op": "box", "from": [6, 0, 7], "to": [7, 1, 7], "color": 15 },
+    { "op": "box", "from": [7, 0, 6], "to": [7, 1, 7], "color": 15 },
+    { "op": "box", "from": [7, 1, 7], "to": [7, 7, 7], "color": 14 },
+    { "op": "box", "from": [6, 6, 7], "to": [7, 7, 7], "color": 13 },
+    { "op": "mirror", "x": false, "y": false, "z": false },
+
+    { "op": "box", "from": [3, 7, 4], "to": [12, 10, 11], "color": 30 },
+    { "op": "box", "from": [4, 7, 3], "to": [11, 10, 12], "color": 29 },
+    { "op": "box", "from": [2, 8, 5], "to": [13, 10, 10], "color": 29 },
+    { "op": "box", "from": [5, 8, 2], "to": [10, 10, 13], "color": 28 },
+
+    { "op": "box", "from": [4, 11, 4], "to": [11, 12, 11], "color": 28 },
+    { "op": "box", "from": [5, 11, 3], "to": [10, 12, 12], "color": 27 },
+    { "op": "box", "from": [3, 11, 5], "to": [12, 12, 10], "color": 27 },
+
+    { "op": "box", "from": [5, 13, 5], "to": [10, 14, 10], "color": 27 },
+    { "op": "box", "from": [6, 14, 6], "to": [9, 15, 9], "color": 26 },
+    { "op": "box", "from": [5, 13, 6], "to": [7, 14, 8], "color": 26 },
+
+    { "op": "voxels", "points": [[4, 7, 7], [11, 7, 8], [7, 7, 11], [8, 7, 4]], "color": 58 },
+    { "op": "hollow" }
+  ]
+}

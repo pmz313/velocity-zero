@@ -1,0 +1,51 @@
+{
+  "name": "Cyber Cruiser",
+  "size": 24,
+  "palette": "cyber",
+  "sky": "golden",
+  "ops": [
+    { "op": "mirror", "x": true, "y": false, "z": false },
+
+    { "op": "box", "from": [7, 1, 2], "to": [11, 2, 21], "color": 7 },
+    { "op": "box", "from": [6, 1, 20], "to": [11, 1, 22], "color": 52 },
+    { "op": "box", "from": [6, 1, 1], "to": [11, 2, 2], "color": 52 },
+
+    { "op": "box", "from": [6, 2, 3], "to": [11, 4, 21], "color": 1 },
+    { "op": "box", "from": [7, 4, 15], "to": [11, 4, 21], "color": 2 },
+    { "op": "box", "from": [8, 4, 17], "to": [11, 4, 20], "color": 1 },
+    { "op": "box", "from": [7, 5, 7], "to": [11, 5, 14], "color": 1 },
+    { "op": "box", "from": [8, 6, 7], "to": [11, 7, 14], "color": 1 },
+    { "op": "box", "from": [9, 7, 8], "to": [11, 7, 13], "color": 2 },
+
+    { "op": "eraseBox", "from": [6, 0, 15], "to": [7, 3, 18] },
+    { "op": "eraseBox", "from": [6, 0, 4], "to": [7, 3, 7] },
+    { "op": "box", "from": [6, 0, 15], "to": [7, 2, 18], "color": 8 },
+    { "op": "box", "from": [6, 1, 16], "to": [6, 1, 17], "color": 49 },
+    { "op": "box", "from": [6, 0, 4], "to": [7, 2, 7], "color": 8 },
+    { "op": "box", "from": [6, 1, 5], "to": [6, 1, 6], "color": 49 },
+
+    { "op": "box", "from": [6, 2, 9], "to": [6, 3, 13], "color": 6 },
+    { "op": "box", "from": [6, 3, 10], "to": [6, 3, 12], "color": 52 },
+
+    { "op": "eraseBox", "from": [8, 5, 13], "to": [11, 6, 15] },
+    { "op": "box", "from": [8, 5, 13], "to": [11, 6, 14], "color": 55 },
+    { "op": "box", "from": [8, 5, 15], "to": [11, 5, 15], "color": 55 },
+    { "op": "eraseBox", "from": [7, 5, 8], "to": [7, 6, 13] },
+    { "op": "box", "from": [8, 5, 8], "to": [8, 6, 13], "color": 55 },
+    { "op": "box", "from": [8, 5, 6], "to": [11, 6, 7], "color": 55 },
+    { "op": "box", "from": [9, 5, 3], "to": [11, 5, 5], "color": 6 },
+    { "op": "voxel", "at": [6, 5, 13], "color": 52 },
+
+    { "op": "box", "from": [7, 5, 2], "to": [7, 6, 3], "color": 52 },
+    { "op": "box", "from": [6, 7, 1], "to": [11, 7, 3], "color": 1 },
+    { "op": "box", "from": [6, 6, 1], "to": [6, 7, 3], "color": 52 },
+
+    { "op": "box", "from": [7, 3, 21], "to": [9, 3, 22], "color": 61 },
+    { "op": "box", "from": [7, 3, 1], "to": [11, 3, 2], "color": 59 },
+    { "op": "box", "from": [7, 2, 1], "to": [8, 2, 1], "color": 51 },
+    { "op": "box", "from": [10, 2, 21], "to": [11, 2, 22], "color": 7 },
+
+    { "op": "mirror", "x": false, "y": false, "z": false },
+    { "op": "hollow" }
+  ]
+}
