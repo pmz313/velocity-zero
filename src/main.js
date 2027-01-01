@@ -27,6 +27,7 @@ import { RivalVisuals } from './world/RivalVisuals.js';
 import { ContactShadows } from './world/ContactShadows.js';
 import { DestructionSystem } from './world/DestructionSystem.js';
 import { CrowdAndDispatchSystem } from './world/CrowdAndDispatchSystem.js';
+import { CityTrafficSystem } from './world/CityTrafficSystem.js';
 import { VfxPool, WEATHER_PRESETS } from './vfx/VfxPool.js';
 import { SoundEngine } from './audio/SoundEngine.js';
 import { HudController, formatTimeMs } from './ui/HudController.js';
@@ -92,6 +93,10 @@ class GameApp {
       eventBus: this.eventBus,
       simConfig: this.simConfig,
       destruction: this.destruction,
+    });
+    this.traffic = new CityTrafficSystem({
+      scene: this.scene,
+      eventBus: this.eventBus,
     });
     this.world = new VoxelCityWorld({
       scene: this.scene,
@@ -244,6 +249,7 @@ class GameApp {
     this.runElapsedMs = 0;
     this.runSplits = [];
     this.totalTimeSec = 0;
+    this.worldTimeSec = 0;
     this._accumulator = 0;
     this._lastRafTime = performance.now();
     this._rafId = null;
@@ -315,6 +321,34 @@ class GameApp {
     this.eventBus.on('player:focusEmpty', () => {
       this.hud.pulseEmptyBoost();
       this.sound.playJumpMissed();
+    });
+    this.eventBus.on('player:flashTimeChange', ({ active, pos }) => {
+      this.sound.playFlashTimeToggle(active);
+      if (active && pos) {
+        this.vfx.spawnShockwave(pos, 0x00c8ff, 7.5, 0.34);
+        this.vfx.triggerScreenFlash(0x00c8ff, 0.2);
+      }
+    });
+    this.eventBus.on('traffic:nearMiss', ({ carPos, playerPos, speed, pan, inFlashTime }) => {
+      this.sound.playRivalWhoosh(speed, pan);
+      this.sound.playLightningSnap();
+      this.vfx.spawnLightningStreak(
+        new Vector3(playerPos.x, playerPos.y + 0.9, playerPos.z),
+        new Vector3(carPos.x, carPos.y, carPos.z),
+        0x00d4ff,
+        inFlashTime ? 0.32 : 0.14,
+        0.24,
+        0.085,
+        this.camera.position
+      );
+      this.vfx.spawnSparkBurst(carPos, 0x38bdf8, 8, 9, 4.5);
+      this._fovKick = Math.max(this._fovKick, 4);
+    });
+    this.eventBus.on('traffic:carVault', ({ pos }) => {
+      this.sound.playVault();
+      this.vfx.spawnShockwave(pos, 0x00c8ff, 4.8, 0.3);
+      this.vfx.spawnSparkBurst(pos, 0x7dd3fc, 12, 9, 5);
+      this._fovKick = Math.max(this._fovKick, 5);
     });
     this.eventBus.on('player:perfectLanding', ({ pos }) => {
       this.sound.playBoostSurge();
@@ -422,9 +456,10 @@ class GameApp {
     });
     this.eventBus.on('player:phaseDash', ({ pos }) => {
       this.sound.playPhaseDash();
-      this.vfx.spawnShockwave(pos, 0x00e5ff, 8.2, 0.38);
-      this.vfx.spawnSparkBurst(pos, 0x00e5ff, 18, 13, 4.5);
-      this.vfx.triggerScreenFlash(0x00e5ff, 0.24);
+      this.vfx.spawnSonicBoom(pos, this.controller.yaw, 0x00d4ff, 9.0, 0.36);
+      this.vfx.spawnShockwave(pos, 0x00c8ff, 7.6, 0.36);
+      this.vfx.spawnSparkBurst(pos, 0x00c8ff, 18, 13, 4.5);
+      this.vfx.triggerScreenFlash(0x00c8ff, 0.24);
       this._fovKick = Math.max(this._fovKick, 9);
       this._camShake = Math.max(this._camShake, 0.18);
     });
@@ -459,7 +494,7 @@ class GameApp {
     });
     this.eventBus.on('player:jump', ({ pos, wallJump, slideJump }) => {
       this.sound.playJump(wallJump);
-      const col = wallJump ? 0xff2e97 : slideJump ? 0xffb703 : TIER_COLORS[this.controller.tier];
+      const col = wallJump ? 0x38bdf8 : slideJump ? 0xffb703 : TIER_COLORS[this.controller.tier];
       this.vfx.spawnShockwave(pos, col, wallJump ? 4.4 : 3.4, 0.28);
       this.vfx.spawnSparkBurst(pos, col, wallJump || slideJump ? 10 : 6, 7.5, 4.5);
       if (slideJump) this._fovKick = Math.max(this._fovKick, 6);
@@ -473,7 +508,7 @@ class GameApp {
     this.eventBus.on('player:land', ({ pos, impactVel, diveConverted }) => {
       this.sound.playLand(impactVel);
       if (impactVel > 11 || diveConverted) {
-        const col = diveConverted ? 0xffb703 : 0x00e5ff;
+        const col = diveConverted ? 0xffb703 : 0x00c8ff;
         this.vfx.spawnShockwave(pos, col, diveConverted ? 6.8 : 4.8, 0.36);
         this.vfx.spawnSparkBurst(pos, col, diveConverted ? 16 : 9, 9.5, 4.5);
         this._camShake = Math.max(this._camShake, diveConverted ? 0.28 : 0.16);
@@ -487,19 +522,21 @@ class GameApp {
       if (to === VELOCITY_TIERS.OVERDRIVE) {
         this.sound.playBoostSurge();
         this._fovKick = Math.max(this._fovKick, 5);
-        this.vfx.triggerScreenFlash(0xffb703, 0.14);
+        this.vfx.triggerScreenFlash(0x00c8ff, 0.14);
       } else if (to === VELOCITY_TIERS.SUPERSONIC) {
-        this.sound.playBoostSurge();
-        this.vfx.spawnShockwave(this.controller.pos, 0xff2e97, 9.5, 0.5);
-        this.vfx.spawnSparkBurst(this.controller.pos, 0xff2e97, 18, 12, 5.5);
-        this.vfx.triggerScreenFlash(0xff2e97, 0.26);
+        this.sound.playSonicBoom(false);
+        this.vfx.spawnSonicBoom(this.controller.pos, this.controller.yaw, 0x38bdf8, 12.0, 0.46);
+        this.vfx.spawnShockwave(this.controller.pos, 0x00c8ff, 9.5, 0.48);
+        this.vfx.spawnSparkBurst(this.controller.pos, 0x7dd3fc, 20, 13, 5.5);
+        this.vfx.triggerScreenFlash(0x38bdf8, 0.24);
         this._camShake = Math.max(this._camShake, 0.24);
         this._fovKick = Math.max(this._fovKick, 10);
       } else if (to === VELOCITY_TIERS.HYPER) {
-        this.sound.playBoostSurge();
-        this.vfx.spawnShockwave(this.controller.pos, 0xffffff, 12.5, 0.58);
-        this.vfx.spawnSparkBurst(this.controller.pos, 0xffffff, 22, 14, 6);
-        this.vfx.triggerScreenFlash(0xffffff, 0.3);
+        this.sound.playSonicBoom(true);
+        this.vfx.spawnSonicBoom(this.controller.pos, this.controller.yaw, 0xe0f2fe, 15.5, 0.54);
+        this.vfx.spawnShockwave(this.controller.pos, 0xbae6fd, 12.5, 0.56);
+        this.vfx.spawnSparkBurst(this.controller.pos, 0xe0f2fe, 26, 15, 6);
+        this.vfx.triggerScreenFlash(0xbae6fd, 0.28);
         this._camShake = Math.max(this._camShake, 0.3);
         this._fovKick = Math.max(this._fovKick, 13);
       }
@@ -817,6 +854,7 @@ class GameApp {
       this.world.updateStreaming(this.world.spawn.x, this.world.spawn.z, Infinity);
       this.destruction.resetAllIntact();
       this.crowds.resetLiveEntities();
+      this.traffic.resetAround(this.world.spawn.x, this.world.spawn.z);
       this.controller.resetToSpawn(this.world.spawn);
       this.avatar.updateFromController(this.controller);
       this.vfx.resetTrails(this.avatar);
@@ -1092,7 +1130,7 @@ class GameApp {
     };
   }
 
-  _stepSimulationTick(dt) {
+  _stepSimulationTick(dt, worldDt = dt) {
     const input = this.input.sampleForTick(dt);
     if (!this.runClockStarted) {
       const hasAction =
@@ -1111,22 +1149,23 @@ class GameApp {
     if (this.runClockStarted) {
       this.raceSystem.step(dt, this.controller, this.runElapsedMs, ghostSample);
     }
-    this.rogueSystem.step(dt, this.controller, this.physics, {
+    this.rogueSystem.step(worldDt, this.controller, this.physics, {
       enabled: this.simConfig.mode === 'freeroam',
       actJustPressed: input.actJustPressed,
     });
-    this.world.tickRingChain(dt);
-    this.destruction.update(dt, this.controller);
-    this.crowds.update(dt, this.controller, input.actJustPressed, this.totalTimeSec);
+    this.traffic.update(worldDt, dt, this.controller);
+    this.world.tickRingChain(worldDt);
+    this.destruction.update(worldDt, this.controller);
+    this.crowds.update(worldDt, this.controller, input.actJustPressed, this.worldTimeSec);
     if (this.runClockStarted) {
       this.runElapsedMs += dt * 1000;
       this.replay.captureTick(this.controller, this.runElapsedMs, dt * 1000);
     }
   }
 
-  _updateCameraAndRender(frameDt) {
+  _updateCameraAndRender(frameDt, worldFrameDt = frameDt) {
     const activeSpd = this.controller.isWallClimbing ? this.controller.speed : this.controller.horizontalSpeed;
-    this.world.update(this.totalTimeSec, this.controller.pos, activeSpd);
+    this.world.update(this.worldTimeSec, this.controller.pos, activeSpd);
 
     if (this.mode === 'TITLE') {
       const a = this.totalTimeSec * 0.14;
@@ -1298,7 +1337,7 @@ class GameApp {
       this._camActual.set(finalX, finalY, finalZ);
 
       this.vfx.setDraftCharge(this.raceSystem.draftCharge);
-      this.vfx.update(frameDt, this.controller, this.avatar, this.camera);
+      this.vfx.update(frameDt, this.controller, this.avatar, this.camera, worldFrameDt);
       this.sound.updateWind(activeSpd, this.controller.isBoosting, {
         focusFactor: this.controller.focusFactor,
         draftCharge: this.raceSystem.draftCharge,
@@ -1470,22 +1509,30 @@ class GameApp {
 
       const clampedDt = Math.min(MAX_FRAME_DT, rawDt);
       this.totalTimeSec += clampedDt;
+      let worldFrameDt = clampedDt;
 
       if (this.mode === 'PLAYING' && !this.drawerPaused && !this.debugFrozen) {
         const focusEdge = Boolean(this.input.actionState.focusJustPressed);
         this.input.actionState.focusJustPressed = false;
-        const effScale = this.controller.updateFocusRealtime(clampedDt, this.input.isFocusHeld(), focusEdge);
-        this._accumulator += clampedDt * effScale;
+        const worldScale = this.controller.updateFocusRealtime(clampedDt, this.input.isFocusHeld(), focusEdge);
+        const playerScale = this.controller.getPlayerTimeScale();
+        const worldRatio = playerScale > 1e-4 ? worldScale / playerScale : 1.0;
+        worldFrameDt = clampedDt * worldScale;
+        this.worldTimeSec += worldFrameDt;
+
+        this._accumulator += clampedDt * playerScale;
         let steps = 0;
         while (this._accumulator >= FIXED_DT && steps < MAX_SUBSTEPS) {
-          this._stepSimulationTick(FIXED_DT);
+          this._stepSimulationTick(FIXED_DT, FIXED_DT * worldRatio);
           this._accumulator -= FIXED_DT;
           steps++;
         }
         if (steps === MAX_SUBSTEPS) this._accumulator = 0;
+      } else {
+        this.worldTimeSec += clampedDt;
       }
 
-      this._updateCameraAndRender(clampedDt);
+      this._updateCameraAndRender(clampedDt, worldFrameDt);
 
       this._debugUiTimer += clampedDt;
       if (this._debugUiTimer >= 0.12) {

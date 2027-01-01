@@ -3,15 +3,17 @@ import {
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
-  CapsuleGeometry,
   Color,
   ConeGeometry,
   DirectionalLight,
+  DoubleSide,
   Fog,
   Group,
   HemisphereLight,
+  InstancedMesh,
   Mesh,
   MeshBasicMaterial,
+  Object3D,
   PlaneGeometry,
   PointLight,
   SphereGeometry,
@@ -31,11 +33,12 @@ import {
 export { WEATHER_PRESETS };
 
 const RIBBON_SEGMENTS = 44;
-const MAX_AFTERIMAGES = 10;
-const MAX_SHOCKWAVES = 20;
+const MAX_AFTERIMAGES = 12;
+const MAX_SHOCKWAVES = 22;
 const MAX_SPARKS = 180;
-const MAX_LIGHTNING_BOLTS = 6;
+const MAX_LIGHTNING_BOLTS = 14;
 const BOLT_SEGMENTS = 10;
+const MAX_SLIPSTREAM_ITEMS = 72;
 
 class PooledRibbon {
   constructor(scene, { phaseOffset = 0, freqScale = 1.0, widthScale = 1.0, opacityScale = 1.0 } = {}) {
@@ -162,12 +165,11 @@ class PooledRibbon {
 }
 
 /**
- * Pooled Volumetric 3D Glowing Lightning Bolt Ribbon (replaces 1px WebGL Line!).
- * Uses a 2-strip crossed ribbon quad with custom additive white-core plasma shader.
+ * Pooled Volumetric 3D Glowing Speed Force Lightning Bolt Ribbon.
+ * Uses camera near-plane distance fade so crackling arcs never flash-blind the lens!
  */
 class PooledLightningBolt {
   constructor(group) {
-    // 2 vertices per segment -> BOLT_SEGMENTS * 2 vertices
     this.positions = new Float32Array(BOLT_SEGMENTS * 2 * 3);
     const uvs = new Float32Array(BOLT_SEGMENTS * 2 * 2);
     for (let i = 0; i < BOLT_SEGMENTS; i++) {
@@ -199,18 +201,18 @@ class PooledLightningBolt {
 
     this.active = false;
     this.life = 0;
-    this.maxLife = 0.13;
+    this.maxLife = 0.14;
     this.start = new Vector3();
     this.end = new Vector3();
     this.jitter = 0.45;
-    this.halfWidth = 0.14;
+    this.halfWidth = 0.11;
     this._spine = Array.from({ length: BOLT_SEGMENTS }, () => new Vector3());
     this._tmpDir = new Vector3();
     this._tmpToCam = new Vector3();
     this._tmpSide = new Vector3();
   }
 
-  spawn(startVec, endVec, colorHex, duration = 0.13, jitter = 0.48, halfWidth = 0.15, camPos = null) {
+  spawn(startVec, endVec, colorHex, duration = 0.14, jitter = 0.35, halfWidth = 0.09, camPos = null) {
     this.active = true;
     this.life = duration;
     this.maxLife = duration;
@@ -245,8 +247,12 @@ class PooledLightningBolt {
       if (this._tmpDir.lengthSq() < 1e-6) this._tmpDir.set(0, 1, 0);
       else this._tmpDir.normalize();
 
+      let nearFade = 1.0;
       if (camPos) {
-        this._tmpToCam.subVectors(camPos, p).normalize();
+        this._tmpToCam.subVectors(camPos, p);
+        const dCam = this._tmpToCam.length();
+        nearFade = Math.max(0, Math.min(1, (dCam - 1.9) / 1.8));
+        if (dCam > 1e-4) this._tmpToCam.multiplyScalar(1 / dCam);
       } else {
         this._tmpToCam.set(0, 0.5, 1).normalize();
       }
@@ -255,7 +261,7 @@ class PooledLightningBolt {
       else this._tmpSide.normalize();
 
       const t = i / (BOLT_SEGMENTS - 1);
-      const hw = this.halfWidth * (0.45 + 0.55 * Math.sin(t * Math.PI));
+      const hw = this.halfWidth * (0.45 + 0.55 * Math.sin(t * Math.PI)) * nearFade;
       const idx = i * 6;
       pos[idx] = p.x + this._tmpSide.x * hw;
       pos[idx + 1] = p.y + this._tmpSide.y * hw;
@@ -275,7 +281,7 @@ class PooledLightningBolt {
       this.mesh.visible = false;
       return;
     }
-    if (Math.random() < 0.48) {
+    if (Math.random() < 0.42) {
       this._rebuildJaggedRibbon(camPos);
     }
     this.material.uniforms.uOpacity.value = Math.pow(this.life / this.maxLife, 0.72);
@@ -301,10 +307,10 @@ export class VfxPool {
     this.scene.add(this.vfxGroup);
 
     // 1. Balanced Multi-Light Rig & Custom GLSL Atmospheric Sky Dome
-    this.hemiLight = new HemisphereLight(0x9fd4f5, 0xd6c396, 0.68);
+    this.hemiLight = new HemisphereLight(0x93c5fd, 0x64748b, 0.94);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new DirectionalLight(0xfff5e0, 1.52);
+    this.sunLight = new DirectionalLight(0xf8fbff, 1.36);
     this.sunLight.position.set(60, 108, -75);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.width = 2048;
@@ -345,12 +351,14 @@ export class VfxPool {
     this._anchorFootL = new Vector3();
     this._anchorFootR = new Vector3();
 
-    // 3. Pooled Volumetric 3D glowing speedster lightning ribbons!
+    // 3. Pooled Volumetric 3D glowing Speed Force lightning bolts (body arcs + forked ground/trail arcs)
     this.lightningBolts = Array.from({ length: MAX_LIGHTNING_BOLTS }, () => new PooledLightningBolt(this.vfxGroup));
     this._boltCursor = 0;
     this._boltSpawnTimer = 0;
+    this._bodyArcTimer = 0;
     this._tmpStart = new Vector3();
     this._tmpEnd = new Vector3();
+    this._tmpMid = new Vector3();
 
     // 4. Custom GLSL Swirling Supersonic / Hyper Mach Vapor Cone
     this._sonicConeGeo = new ConeGeometry(1.65, 3.4, 22, 1, true);
@@ -360,26 +368,47 @@ export class VfxPool {
     this._sonicCone.visible = false;
     this.vfxGroup.add(this._sonicCone);
 
-    // 5. Overdrive / Supersonic afterimage ghost pool
-    this._afterimageGeo = new CapsuleGeometry(0.32, 1.05, 4, 8);
+    // 5. Articulated Speedster "Speed Mirage" Afterimage Pool (posed humanoids, not plain capsules!)
+    this._mirageTorsoGeo = new BoxGeometry(0.46, 0.58, 0.24);
+    this._mirageHeadGeo = new BoxGeometry(0.28, 0.28, 0.28);
+    this._mirageLimbGeo = new BoxGeometry(0.14, 0.62, 0.14);
     this.afterimages = [];
     for (let i = 0; i < MAX_AFTERIMAGES; i++) {
       const mat = new MeshBasicMaterial({
-        color: TIER_COLORS.OVERDRIVE,
+        color: TIER_COLORS.CRUISE,
         transparent: true,
         opacity: 0,
         depthWrite: false,
         blending: AdditiveBlending,
       });
-      const mesh = new Mesh(this._afterimageGeo, mat);
-      mesh.visible = false;
-      this.vfxGroup.add(mesh);
-      this.afterimages.push({ mesh, mat, life: 0, maxLife: 0.3 });
+      const group = new Group();
+      const torso = new Mesh(this._mirageTorsoGeo, mat);
+      torso.position.set(0, 1.18, 0);
+      torso.rotation.x = 0.28;
+      group.add(torso);
+      const head = new Mesh(this._mirageHeadGeo, mat);
+      head.position.set(0, 1.62, 0.08);
+      group.add(head);
+      const legL = new Mesh(this._mirageLimbGeo, mat);
+      legL.position.set(-0.14, 0.52, 0);
+      group.add(legL);
+      const legR = new Mesh(this._mirageLimbGeo, mat);
+      legR.position.set(0.14, 0.52, 0);
+      group.add(legR);
+      const armL = new Mesh(this._mirageLimbGeo, mat);
+      armL.position.set(-0.32, 1.14, -0.05);
+      group.add(armL);
+      const armR = new Mesh(this._mirageLimbGeo, mat);
+      armR.position.set(0.32, 1.14, -0.05);
+      group.add(armR);
+      group.visible = false;
+      this.vfxGroup.add(group);
+      this.afterimages.push({ mesh: group, mat, legL, legR, armL, armR, torso, life: 0, maxLife: 0.34 });
     }
     this._afterimageCursor = 0;
     this._afterimageTimer = 0;
 
-    // 6. Pooled GLSL feathered shockwave & water-ripple rings
+    // 6. Pooled GLSL feathered horizontal shockwaves & vertical 3D Sonic Boom rings
     this._ringGeo = new PlaneGeometry(2.0, 2.0);
     this._ringGeo.rotateX(-Math.PI / 2);
     this.shockwaves = [];
@@ -410,6 +439,47 @@ export class VfxPool {
     }
     this._sparkCursor = 0;
     this._sparkLookTarget = new Vector3();
+
+    // 8. Zero-GC Pooled City Slipstream Vortex (swirling street papers, park leaves & cyan wind wisps in 1 draw call!)
+    this._slipGeo = new PlaneGeometry(0.32, 0.22);
+    this._slipMat = new MeshBasicMaterial({
+      color: 0xffffff,
+      side: DoubleSide,
+      transparent: true,
+      opacity: 0.86,
+    });
+    this._slipInst = new InstancedMesh(this._slipGeo, this._slipMat, MAX_SLIPSTREAM_ITEMS);
+    this._slipInst.count = 0;
+    this._slipInst.frustumCulled = false;
+    this.vfxGroup.add(this._slipInst);
+    this._slipDummy = new Object3D();
+    this._slipItems = [];
+    const slipPalette = [0xf8fafc, 0xe2e8f0, 0x38bdf8, 0x4ade80, 0xbae6fd];
+    const tmpCol = new Color();
+    for (let i = 0; i < MAX_SLIPSTREAM_ITEMS; i++) {
+      tmpCol.setHex(slipPalette[i % slipPalette.length]);
+      this._slipInst.setColorAt(i, tmpCol);
+      this._slipItems.push({
+        active: false,
+        life: 0,
+        maxLife: 1.0,
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        rx: 0,
+        ry: 0,
+        rz: 0,
+        vrx: 0,
+        vry: 0,
+      });
+    }
+    if (this._slipInst.instanceColor) this._slipInst.instanceColor.needsUpdate = true;
+    this._slipCursor = 0;
+    this._slipSpawnTimer = 0;
+
     this._slideSparkTimer = 0;
     this._waterWakeTimer = 0;
     this._screenFlash = 0;
@@ -465,6 +535,10 @@ export class VfxPool {
       sp.active = false;
       sp.mesh.visible = false;
     }
+    for (const sl of this._slipItems) {
+      sl.active = false;
+    }
+    this._slipInst.count = 0;
   }
 
   triggerScreenFlash(hex = 0x00c8ff, strength = 0.24) {
@@ -485,7 +559,26 @@ export class VfxPool {
     sw.mat.uniforms.uColor.value.setHex(colorHex);
     sw.mat.uniforms.uOpacity.value = 0.92;
     sw.mesh.position.set(pos.x, pos.y + 0.16, pos.z);
+    sw.mesh.rotation.set(0, 0, 0);
     sw.mesh.scale.setScalar(0.5);
+    sw.mesh.visible = true;
+  }
+
+  /**
+   * 3D Vertical Sonic Boom Halo Ring expanding perpendicular to the speedster's run heading!
+   */
+  spawnSonicBoom(pos, yaw, colorHex = 0x7dd3fc, maxScale = 11.5, duration = 0.46) {
+    const sw = this.shockwaves[this._ringCursor];
+    this._ringCursor = (this._ringCursor + 1) % MAX_SHOCKWAVES;
+    sw.active = true;
+    sw.life = duration;
+    sw.maxLife = duration;
+    sw.maxScale = maxScale;
+    sw.mat.uniforms.uColor.value.setHex(colorHex);
+    sw.mat.uniforms.uOpacity.value = 0.96;
+    sw.mesh.position.set(pos.x, pos.y + 1.05, pos.z);
+    sw.mesh.rotation.set(Math.PI * 0.5, yaw, 0, 'YXZ');
+    sw.mesh.scale.setScalar(0.6);
     sw.mesh.visible = true;
   }
 
@@ -529,7 +622,7 @@ export class VfxPool {
     bolt.spawn(startVec, endVec, colorHex, duration, jitter, halfWidth, camPos);
   }
 
-  update(dt, controller, avatarRig, camera) {
+  update(dt, controller, avatarRig, camera, worldDt = dt) {
     this._elapsedSec += dt;
     this._skyMat.uniforms.uTime.value = this._elapsedSec;
     this._skyMesh.position.set(controller.pos.x, controller.pos.y, controller.pos.z);
@@ -544,13 +637,14 @@ export class VfxPool {
 
     const tierColor = TIER_COLORS[controller.tier] ?? TIER_COLORS.CRUISE;
     const activeSpd = controller.isWallClimbing ? controller.speed : controller.horizontalSpeed;
+    const inFlashTime = (controller.focusFactor || 0) > 0.25;
 
     // Electric-blue under-boot ground/wall bounce light paired with AvatarRig.heroLight
     this.runnerLight.position.set(controller.pos.x, controller.pos.y + 0.42, controller.pos.z);
     this.runnerLight.color.setHex(controller.isOnWater ? 0x38bdf8 : 0x00b4ff);
-    const flicker = activeSpd > 16 ? 0.9 + Math.sin(this._elapsedSec * 34) * 0.1 : 1.0;
+    const flicker = activeSpd > 16 || inFlashTime ? 0.88 + Math.sin(this._elapsedSec * 38) * 0.14 : 1.0;
     this.runnerLight.intensity =
-      (0.75 + Math.min(1.65, activeSpd * 0.022) + (controller.isBoosting ? 0.65 : 0)) * flicker;
+      (0.78 + Math.min(1.85, activeSpd * 0.024) + (controller.isBoosting ? 0.72 : 0) + (inFlashTime ? 0.65 : 0)) * flicker;
 
     // 1. Quad GLSL camera-facing electric trails (shoulders + boots)
     const camPos = camera ? camera.position : null;
@@ -561,26 +655,59 @@ export class VfxPool {
     this.ribbonFootL.push(this._anchorFootL, activeSpd, trailColor, this._elapsedSec, camPos);
     this.ribbonFootR.push(this._anchorFootR, activeSpd, trailColor, this._elapsedSec, camPos);
 
-    // 2. Crisp hero electric-blue lightning micro-arcs along boots/shoulders at Cruise+ speeds
-    if ((activeSpd > 22 || controller.isBoosting) && !controller.isSinking) {
+    // 2a. Suit-hugging Speed Force plasma arcs crackling across armor plates (Flash Snyder/CW signature!)
+    const fwdX = Math.sin(controller.yaw);
+    const fwdZ = Math.cos(controller.yaw);
+    const rightX = Math.cos(controller.yaw);
+    const rightZ = -Math.sin(controller.yaw);
+    if ((activeSpd > 16 || controller.isBoosting || inFlashTime) && !controller.isSinking) {
+      this._bodyArcTimer -= dt;
+      const bodyRate = inFlashTime ? 0.08 : controller.isBoosting ? 0.09 : 0.15;
+      if (this._bodyArcTimer <= 0) {
+        this._bodyArcTimer = bodyRate;
+        const s1 = Math.random() < 0.5 ? -1 : 1;
+        const h1 = 0.25 + Math.random() * 1.25;
+        const h2 = 0.2 + Math.random() * 1.3;
+        this._tmpStart.set(
+          controller.pos.x + rightX * s1 * 0.34 + fwdX * (Math.random() - 0.5) * 0.24,
+          controller.pos.y + h1,
+          controller.pos.z + rightZ * s1 * 0.34 + fwdZ * (Math.random() - 0.5) * 0.24
+        );
+        // Arc either across the suit or jump down to the pavement/wall
+        if (Math.random() < 0.45 && controller.isGrounded) {
+          this._tmpEnd.set(
+            controller.pos.x + rightX * s1 * (0.65 + Math.random() * 0.7) - fwdX * (0.5 + Math.random() * 1.2),
+            controller.pos.y + 0.06,
+            controller.pos.z + rightZ * s1 * (0.65 + Math.random() * 0.7) - fwdZ * (0.5 + Math.random() * 1.2)
+          );
+        } else {
+          this._tmpEnd.set(
+            controller.pos.x - rightX * s1 * 0.32 - fwdX * (0.15 + Math.random() * 0.35),
+            controller.pos.y + h2,
+            controller.pos.z - rightZ * s1 * 0.32 - fwdZ * (0.15 + Math.random() * 0.35)
+          );
+        }
+        this.spawnLightningStreak(this._tmpStart, this._tmpEnd, 0x00d4ff, inFlashTime ? 0.22 : 0.09, 0.16, 0.048, camPos);
+      }
+    }
+
+    // 2b. Forked trailing Speed Force lightning bolts streaking behind the hero!
+    if ((activeSpd > 20 || controller.isBoosting) && !controller.isSinking) {
       this._boltSpawnTimer -= dt;
       const tierRate =
         controller.tier === VELOCITY_TIERS.HYPER
-          ? 0.13
+          ? 0.075
           : controller.tier === VELOCITY_TIERS.SUPERSONIC
-          ? 0.17
+          ? 0.11
           : controller.tier === VELOCITY_TIERS.OVERDRIVE
-          ? 0.22
-          : 0.28;
+          ? 0.15
+          : 0.21;
       if (this._boltSpawnTimer <= 0) {
         this._boltSpawnTimer = tierRate;
-        const fwdX = Math.sin(controller.yaw);
-        const fwdZ = Math.cos(controller.yaw);
-        const rightX = Math.cos(controller.yaw);
-        const rightZ = -Math.sin(controller.yaw);
         const side = Math.random() < 0.5 ? -1 : 1;
-        const trailLen = Math.min(5.0, 1.8 + activeSpd * 0.044);
-        const boltWidth = controller.tier === VELOCITY_TIERS.HYPER ? 0.088 : 0.068;
+        const trailLen = Math.min(6.4, 2.0 + activeSpd * 0.056);
+        const boltWidth = controller.tier === VELOCITY_TIERS.HYPER ? 0.08 : 0.062;
+        const boltLife = inFlashTime ? 0.28 : 0.125;
 
         if (controller.isWallClimbing && controller.wallNormal) {
           this._tmpStart.set(
@@ -589,30 +716,41 @@ export class VfxPool {
             controller.pos.z + rightZ * side * 0.28
           );
           this._tmpEnd.set(
-            this._tmpStart.x + (Math.random() - 0.5) * 0.65,
+            this._tmpStart.x + (Math.random() - 0.5) * 0.75,
             this._tmpStart.y - trailLen * 0.85,
-            this._tmpStart.z + (Math.random() - 0.5) * 0.65
+            this._tmpStart.z + (Math.random() - 0.5) * 0.75
           );
-          this.spawnLightningStreak(this._tmpStart, this._tmpEnd, trailColor, 0.09, 0.22, boltWidth, camPos);
+          this.spawnLightningStreak(this._tmpStart, this._tmpEnd, trailColor, boltLife, 0.24, boltWidth, camPos);
         } else {
-          const hOff = 0.28 + Math.random() * 0.92;
-          const wOff = side * (0.22 + Math.random() * 0.2);
+          const hOff = 0.25 + Math.random() * 1.05;
+          const wOff = side * (0.24 + Math.random() * 0.22);
           this._tmpStart.set(
             controller.pos.x + rightX * wOff,
             controller.pos.y + hOff,
             controller.pos.z + rightZ * wOff
           );
           this._tmpEnd.set(
-            this._tmpStart.x - fwdX * trailLen + rightX * (Math.random() - 0.5) * 0.65,
-            Math.max(controller.pos.y + 0.16, this._tmpStart.y + (Math.random() - 0.5) * 0.42),
-            this._tmpStart.z - fwdZ * trailLen + rightZ * (Math.random() - 0.5) * 0.65
+            this._tmpStart.x - fwdX * trailLen + rightX * (Math.random() - 0.5) * 1.1,
+            Math.max(controller.pos.y + 0.12, this._tmpStart.y + (Math.random() - 0.5) * 0.55),
+            this._tmpStart.z - fwdZ * trailLen + rightZ * (Math.random() - 0.5) * 1.1
           );
-          this.spawnLightningStreak(this._tmpStart, this._tmpEnd, trailColor, 0.095, 0.2, boltWidth, camPos);
+          this.spawnLightningStreak(this._tmpStart, this._tmpEnd, trailColor, boltLife, 0.24, boltWidth, camPos);
+
+          // Secondary forked side-branch at Overdrive+ for iconic multi-tendril Speed Force lightning!
+          if (activeSpd > 34 && Math.random() < 0.65) {
+            this._tmpMid.lerpVectors(this._tmpStart, this._tmpEnd, 0.45);
+            this._tmpEnd.set(
+              this._tmpMid.x - fwdX * (trailLen * 0.55) + rightX * side * (0.7 + Math.random() * 0.85),
+              Math.max(controller.pos.y + 0.08, this._tmpMid.y + (Math.random() - 0.6) * 0.7),
+              this._tmpMid.z - fwdZ * (trailLen * 0.55) + rightZ * side * (0.7 + Math.random() * 0.85)
+            );
+            this.spawnLightningStreak(this._tmpMid, this._tmpEnd, 0x7dd3fc, boltLife * 0.82, 0.2, boltWidth * 0.7, camPos);
+          }
         }
       }
     }
     for (let i = 0; i < this.lightningBolts.length; i++) {
-      this.lightningBolts[i].update(dt, camPos);
+      this.lightningBolts[i].update(inFlashTime ? dt * 0.45 : dt, camPos);
     }
 
     // 3. Water-running continuous hydro-spray rooster tail & expanding wake rings!
@@ -620,10 +758,6 @@ export class VfxPool {
       this._waterWakeTimer -= dt;
       if (this._waterWakeTimer <= 0) {
         this._waterWakeTimer = 0.036;
-        const fwdX = Math.sin(controller.yaw);
-        const fwdZ = Math.cos(controller.yaw);
-        const rightX = Math.cos(controller.yaw);
-        const rightZ = -Math.sin(controller.yaw);
         for (const side of [-1, 1]) {
           this.spawnSparkBurst(
             {
@@ -649,9 +783,9 @@ export class VfxPool {
       this._sonicConeMat.uniforms.uColor.value.setHex(controller.tier === VELOCITY_TIERS.HYPER ? 0xbae6fd : 0x38bdf8);
       this._sonicConeMat.uniforms.uTime.value = this._elapsedSec;
       this._sonicCone.position.set(
-        controller.pos.x + Math.sin(controller.yaw) * 0.85,
+        controller.pos.x + fwdX * 0.85,
         controller.pos.y + 1.0,
-        controller.pos.z + Math.cos(controller.yaw) * 0.85
+        controller.pos.z + fwdZ * 0.85
       );
       this._sonicCone.rotation.y = controller.yaw;
       this._sonicCone.rotation.x = controller.isWallClimbing ? -Math.PI * 0.5 : 0;
@@ -698,25 +832,38 @@ export class VfxPool {
       }
     }
 
-    // 6. Afterimages (boosted during Phase Dash & high velocity tiers)
+    // 6. Articulated "Speed Mirage" Afterimages (posed sprint silhouettes in Overdrive+, Phase Dash & Flash-Time!)
     const isPhasing = (controller.phaseTimer || 0) > 0;
-    if (isPhasing || (controller.tier !== VELOCITY_TIERS.CRUISE && activeSpd > 34)) {
+    if (isPhasing || (inFlashTime && activeSpd > 8) || (controller.tier !== VELOCITY_TIERS.CRUISE && activeSpd > 30)) {
       this._afterimageTimer -= dt;
       if (this._afterimageTimer <= 0) {
         this._afterimageTimer = isPhasing
-          ? 0.018
+          ? 0.02
+          : inFlashTime
+          ? 0.045
           : controller.tier === VELOCITY_TIERS.HYPER
-          ? 0.022
+          ? 0.024
           : controller.tier === VELOCITY_TIERS.SUPERSONIC
           ? 0.036
-          : 0.064;
+          : 0.062;
         const a = this.afterimages[this._afterimageCursor];
         this._afterimageCursor = (this._afterimageCursor + 1) % MAX_AFTERIMAGES;
+        a.maxLife = inFlashTime ? 0.48 : 0.3;
         a.life = a.maxLife;
-        a.mat.color.setHex(isPhasing ? 0x00c8ff : tierColor);
-        a.mesh.position.set(controller.pos.x, controller.pos.y + 0.95, controller.pos.z);
-        a.mesh.rotation.y = controller.yaw;
-        a.mesh.rotation.x = controller.isWallClimbing ? -Math.PI * 0.5 : 0;
+        a.mat.color.setHex(isPhasing || inFlashTime ? 0x00c8ff : tierColor);
+        a.mesh.position.set(controller.pos.x, controller.pos.y, controller.pos.z);
+        a.mesh.rotation.set(
+          controller.isWallClimbing ? -Math.PI * 0.5 : 0,
+          controller.yaw,
+          controller.bankAngle * 0.8,
+          'YXZ'
+        );
+        const s = Math.sin(controller.stridePhase || 0) * 0.95;
+        a.legL.rotation.x = s;
+        a.legR.rotation.x = -s;
+        a.armL.rotation.x = -s * 0.85;
+        a.armR.rotation.x = s * 0.85;
+        a.torso.rotation.x = controller.isSliding ? -0.45 : Math.min(0.45, 0.14 + activeSpd * 0.005);
         a.mesh.visible = true;
       }
     }
@@ -726,14 +873,14 @@ export class VfxPool {
       if (a.life <= 0) continue;
       a.life -= dt;
       if (a.life <= 0) a.mesh.visible = false;
-      else a.mat.opacity = (a.life / a.maxLife) * 0.44;
+      else a.mat.opacity = (a.life / a.maxLife) * 0.42;
     }
 
-    // 7. GLSL Feathered Shockwave & Ripple Rings
+    // 7. GLSL Feathered Shockwave & 3D Vertical Sonic Boom Rings
     for (let i = 0; i < this.shockwaves.length; i++) {
       const s = this.shockwaves[i];
       if (!s.active) continue;
-      s.life -= dt;
+      s.life -= worldDt;
       if (s.life <= 0) {
         s.active = false;
         s.mesh.visible = false;
@@ -748,20 +895,79 @@ export class VfxPool {
     for (let i = 0; i < this.sparks.length; i++) {
       const sp = this.sparks[i];
       if (!sp.active) continue;
-      sp.life -= dt;
+      sp.life -= worldDt;
       if (sp.life <= 0) {
         sp.active = false;
         sp.mesh.visible = false;
       } else {
-        sp.vy -= 18 * dt;
-        sp.mesh.position.x += sp.vx * dt;
-        sp.mesh.position.y += sp.vy * dt;
-        sp.mesh.position.z += sp.vz * dt;
+        sp.vy -= 18 * worldDt;
+        sp.mesh.position.x += sp.vx * worldDt;
+        sp.mesh.position.y += sp.vy * worldDt;
+        sp.mesh.position.z += sp.vz * worldDt;
         this._sparkLookTarget.set(sp.mesh.position.x + sp.vx, sp.mesh.position.y + sp.vy, sp.mesh.position.z + sp.vz);
         sp.mesh.lookAt(this._sparkLookTarget);
         sp.mat.opacity = (sp.life / sp.maxLife) * 0.95;
       }
     }
+
+    // 8b. City Slipstream Vortex: street papers, leaves & air wisps pulled inward into the Flash's wake (slows to 0.12x in Flash-Time!)
+    if (activeSpd > 22 && !controller.isOnWater && !controller.isSinking && (controller.isGrounded || controller.pos.y < 8)) {
+      this._slipSpawnTimer -= dt;
+      if (this._slipSpawnTimer <= 0) {
+        this._slipSpawnTimer = Math.max(0.025, 0.08 - activeSpd * 0.0006);
+        for (let k = 0; k < 2; k++) {
+          const sl = this._slipItems[this._slipCursor];
+          this._slipCursor = (this._slipCursor + 1) % MAX_SLIPSTREAM_ITEMS;
+          const side = k === 0 ? -1 : 1;
+          const lat = side * (1.6 + Math.random() * 3.8);
+          sl.active = true;
+          sl.maxLife = 0.75 + Math.random() * 0.65;
+          sl.life = sl.maxLife;
+          sl.x = controller.pos.x + rightX * lat + fwdX * (Math.random() * 2.0);
+          sl.y = controller.pos.y + 0.15 + Math.random() * 0.55;
+          sl.z = controller.pos.z + rightZ * lat + fwdZ * (Math.random() * 2.0);
+          // Pulled inward toward the runner's center slipstream and swept forward-upward!
+          const pull = 5.5 + Math.random() * 4.5;
+          const draftFwd = Math.min(26, activeSpd * 0.36);
+          sl.vx = fwdX * draftFwd - rightX * side * pull;
+          sl.vy = 3.2 + Math.random() * 4.8;
+          sl.vz = fwdZ * draftFwd - rightZ * side * pull;
+          sl.rx = Math.random() * Math.PI;
+          sl.ry = Math.random() * Math.PI;
+          sl.rz = Math.random() * Math.PI;
+          sl.vrx = (Math.random() - 0.5) * 14;
+          sl.vry = (Math.random() - 0.5) * 14;
+        }
+      }
+    }
+
+    let slipCount = 0;
+    for (let i = 0; i < MAX_SLIPSTREAM_ITEMS; i++) {
+      const sl = this._slipItems[i];
+      if (!sl.active) continue;
+      sl.life -= worldDt;
+      if (sl.life <= 0) {
+        sl.active = false;
+        continue;
+      }
+      sl.vy -= 5.8 * worldDt;
+      sl.vx *= Math.max(0, 1 - 1.4 * worldDt);
+      sl.vz *= Math.max(0, 1 - 1.4 * worldDt);
+      sl.x += sl.vx * worldDt;
+      sl.y = Math.max(0.08, sl.y + sl.vy * worldDt);
+      sl.z += sl.vz * worldDt;
+      sl.rx += sl.vrx * worldDt;
+      sl.ry += sl.vry * worldDt;
+
+      const fade = Math.min(1, (sl.life / sl.maxLife) * 2.0);
+      this._slipDummy.position.set(sl.x, sl.y, sl.z);
+      this._slipDummy.rotation.set(sl.rx, sl.ry, sl.rz);
+      this._slipDummy.scale.setScalar(fade);
+      this._slipDummy.updateMatrix();
+      this._slipInst.setMatrixAt(slipCount++, this._slipDummy.matrix);
+    }
+    this._slipInst.count = slipCount;
+    if (slipCount > 0) this._slipInst.instanceMatrix.needsUpdate = true;
 
     // 9. Stronger peripheral optical motion blur ramping from 18 m/s (~65 km/h) up to 16.5px at Hyper!
     this._updatePeripheralMotionBlur(activeSpd, controller.isBoosting);
@@ -961,7 +1167,11 @@ export class VfxPool {
     for (const b of this.lightningBolts) b.dispose(this.vfxGroup);
     this._sonicConeGeo.dispose();
     this._sonicConeMat.dispose();
-    this._afterimageGeo.dispose();
+    this._mirageTorsoGeo.dispose();
+    this._mirageHeadGeo.dispose();
+    this._mirageLimbGeo.dispose();
+    this._slipGeo.dispose();
+    this._slipMat.dispose();
     this._ringGeo.dispose();
     this._sparkGeo.dispose();
     this._skyGeo.dispose();

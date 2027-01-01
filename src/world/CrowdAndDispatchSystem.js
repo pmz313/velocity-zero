@@ -367,22 +367,25 @@ export class CrowdAndDispatchSystem {
         const dist = Math.sqrt(distSq);
         if (dist < 14) p.rotY = Math.atan2(dx, dz);
 
+        const gustRadius = spd >= 34 ? 6.2 : 3.8;
         if (dist < 1.15 && mode !== 'phase' && mode !== 'cheer' && spd > 12) {
           if (p.state !== PED_STATES.STAGGER) {
             p.state = PED_STATES.STAGGER;
             p.stateTimer = 2.0;
             this.stats.staggers++;
           }
-        } else if (dist < 3.8 && spd >= 22 && p.nearMissCooldown <= 0) {
-          p.nearMissCooldown = 3.5;
+        } else if (dist < gustRadius && spd >= 22 && p.nearMissCooldown <= 0) {
+          p.nearMissCooldown = 3.2;
           p.state = PED_STATES.REACT;
-          p.stateTimer = 2.2;
+          p.stateTimer = 2.4;
+          p.rotY += Math.PI * 1.4; // spun around by the Speed Force slipstream gust!
           this.stats.nearMisses++;
           controller.addOverdrive(14);
-          controller.bumpCombo('PED SKIM', 150);
+          controller.bumpCombo(spd >= 42 ? 'WIND-SHOCK SKIM' : 'PED SKIM', spd >= 42 ? 175 : 150);
           this.eventBus.emit('crowd:nearMiss', {
             pos: { x: p.x, y: p.y + 1.2, z: p.z },
             role: p.role,
+            windShock: spd >= 34,
           });
         } else if (dist < 12 && p.state === PED_STATES.STROLL) {
           p.state = mode === 'cheer' ? PED_STATES.REACT : PED_STATES.NOTICE;

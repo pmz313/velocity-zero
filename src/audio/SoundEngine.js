@@ -519,6 +519,30 @@ export class SoundEngine {
     this._playTone({ freqStart: 165, freqEnd: 115, duration: 0.14, type: 'square', gain: 0.08, delay: 0.09 });
   }
 
+  playSonicBoom(heavy = false) {
+    // Deep Mach barrier sub-bass punch + broadband thunderclap crack!
+    this._playTone({ freqStart: heavy ? 115 : 95, freqEnd: 26, duration: heavy ? 0.42 : 0.32, type: 'sine', gain: heavy ? 0.24 : 0.18 });
+    this._playNoiseBurst({ freq: heavy ? 1900 : 1450, duration: heavy ? 0.28 : 0.2, gain: heavy ? 0.22 : 0.16 });
+    this._playTone({ freqStart: 620, freqEnd: 180, duration: 0.18, type: 'sawtooth', gain: 0.08, delay: 0.02 });
+  }
+
+  playFlashTimeToggle(entering = true) {
+    if (entering) {
+      // Iconic Flash-Time temporal pitch-drop swell
+      this._playTone({ freqStart: 320, freqEnd: 58, duration: 0.34, type: 'sine', gain: 0.18 });
+      this._playNoiseBurst({ freq: 950, duration: 0.2, gain: 0.11 });
+    } else {
+      // Crisp snap-back into normal time
+      this._playTone({ freqStart: 90, freqEnd: 520, duration: 0.18, type: 'triangle', gain: 0.13 });
+      this._playNoiseBurst({ freq: 2400, duration: 0.1, gain: 0.09 });
+    }
+  }
+
+  playLightningSnap() {
+    this._playNoiseBurst({ freq: 3800, duration: 0.075, gain: 0.12 });
+    this._playTone({ freqStart: 1480, freqEnd: 520, duration: 0.07, type: 'sawtooth', gain: 0.065 });
+  }
+
   getActiveVoiceCount() {
     return this._activeVoices;
   }

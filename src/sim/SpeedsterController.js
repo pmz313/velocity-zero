@@ -296,8 +296,14 @@ export class SpeedsterController {
   }
 
   getEffectiveTimeScale(baseTimeScale = this.config.timeScale) {
-    const focusMul = 1 - this.focusFactor * 0.68; // smoothly slows world down to 0.32x during Kinetic Focus
-    return Math.max(0.15, (baseTimeScale || 1.0) * focusMul);
+    // True Flash-Time: city world slows to 0.12x near-frozen time while runner keeps 0.78x speed!
+    const worldMul = 1 - this.focusFactor * 0.88;
+    return Math.max(0.08, (baseTimeScale || 1.0) * worldMul);
+  }
+
+  getPlayerTimeScale(baseTimeScale = this.config.timeScale) {
+    const playerMul = 1 - this.focusFactor * 0.22;
+    return Math.max(0.2, (baseTimeScale || 1.0) * playerMul);
   }
 
   updateFocusRealtime(realDt, focusHeld, focusJustPressed = false) {
@@ -312,17 +318,22 @@ export class SpeedsterController {
     if (this._focusPulseTimer > 0) {
       this._focusPulseTimer = Math.max(0, this._focusPulseTimer - realDt);
     }
+    const prevFocusing = this.isFocusing;
     const wantsFocus = (Boolean(focusHeld) || this._focusPulseTimer > 0) && !this.isSinking && hasEnergy;
     this.isFocusing = wantsFocus;
+    if (this.isFocusing !== prevFocusing) {
+      this.eventBus.emit('player:flashTimeChange', { active: this.isFocusing, pos: { ...this.pos } });
+    }
     const target = wantsFocus ? 1 : 0;
     this.focusFactor += (target - this.focusFactor) * Math.min(1, 14 * realDt);
     if (this.focusFactor < 0.005) this.focusFactor = 0;
     if (wantsFocus && !this.config.infiniteOverdrive) {
       const perks = this.getFlowPerks();
-      this.overdrive = Math.max(0, this.overdrive - 22 * perks.drainMul * realDt);
+      this.overdrive = Math.max(0, this.overdrive - 20 * perks.drainMul * realDt);
       if (this.overdrive <= 1.0) {
         this.isFocusing = false;
         this._focusPulseTimer = 0;
+        this.eventBus.emit('player:flashTimeChange', { active: false, pos: { ...this.pos } });
       }
     }
     return this.getEffectiveTimeScale();

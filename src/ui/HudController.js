@@ -998,13 +998,13 @@ export class HudController {
         : 'AIRBORNE';
     }
 
-    const dashState = t.isFocusing ? 'FOCUS' : t.dashReady ? 'DASH' : 'CD';
+    const dashState = t.isFocusing ? 'FLASH-TIME' : t.dashReady ? 'DASH' : 'CD';
     if (prev.dashState !== dashState && this.el.dashBadge) {
       prev.dashState = dashState;
       this.el.dashBadge.textContent = dashState;
       this.el.dashBadge.style.color =
-        dashState === 'FOCUS' ? 'var(--cyan)' : dashState === 'DASH' ? 'var(--gold)' : 'var(--text-muted)';
-      this.el.telemetryCard?.classList.toggle('is-focusing', dashState === 'FOCUS');
+        dashState === 'FLASH-TIME' ? 'var(--cyan)' : dashState === 'DASH' ? 'var(--gold)' : 'var(--text-muted)';
+      this.el.telemetryCard?.classList.toggle('is-focusing', dashState === 'FLASH-TIME');
     }
 
     const totalFlow = (t.flowScore || 0) + (t.pendingFlowScore || 0);
