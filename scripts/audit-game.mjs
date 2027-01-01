@@ -325,7 +325,7 @@ let totalPropsTested = 0;
     );
   }
 
-  // Test B2: Razor-Sharp Turbo 90° Turning & Auto-Follow Camera Chase (Turbo sharper than non-turbo!)
+  // Test B2: Controlled Progressive Ground Steering, Active S Braking, Fall-to-Forward Carry & Magnetic Wall-Running!
   const runCornerTest = (boostHeld) => {
     ctrl.teleportTo({ x: 23, y: 0.01, z: 10, yaw: Math.PI }, true);
     ctrl.cameraYaw = 0;
@@ -334,15 +334,21 @@ let totalPropsTested = 0;
     const startCamYaw = ctrl.cameraYaw;
     let ticksTo90 = 999;
     let peakVelX = 0;
-    for (let i = 1; i <= 18; i++) {
+    let degAtTick6 = 0;
+    let camDeltaAt16 = 0;
+    for (let i = 1; i <= 32; i++) {
       ctrl.step(DT, { ...IDLE, moveX: 0.707, moveY: 0.707, boostHeld });
       if (ctrl.vel.x > peakVelX) peakVelX = ctrl.vel.x;
       const headingDeg = (Math.atan2(ctrl.vel.x, -ctrl.vel.z) * 180) / Math.PI;
+      if (i === 6) degAtTick6 = headingDeg;
+      if (i === 16) camDeltaAt16 = Math.abs(ctrl.cameraYaw - startCamYaw);
       if (ticksTo90 === 999 && headingDeg >= 85) ticksTo90 = i;
     }
     return {
       ticksTo90,
       peakVelX,
+      degAtTick6,
+      camDeltaAt16,
       heading: Math.atan2(ctrl.vel.x, ctrl.vel.z),
       camDelta: Math.abs(ctrl.cameraYaw - startCamYaw),
     };
@@ -351,16 +357,84 @@ let totalPropsTested = 0;
   const turboCorner = runCornerTest(true);
   const headingAfterTurn = turboCorner.heading;
   assert.ok(
-    turboCorner.ticksTo90 <= 10 && turboCorner.ticksTo90 < normalCorner.ticksTo90,
-    `Turbo 90° carve MUST complete faster than normal (turbo=${turboCorner.ticksTo90} ticks vs normal=${normalCorner.ticksTo90} ticks)`
+    turboCorner.degAtTick6 >= 18 && turboCorner.degAtTick6 <= 68,
+    `Short 100ms lane weave must stay controllable without spin-out (degAtTick6=${turboCorner.degAtTick6.toFixed(1)}°)`
+  );
+  assert.ok(
+    turboCorner.ticksTo90 <= 24 && turboCorner.ticksTo90 < normalCorner.ticksTo90,
+    `Sustained Turbo 90° carve MUST complete crisply and faster than normal (turbo=${turboCorner.ticksTo90} vs normal=${normalCorner.ticksTo90} ticks)`
   );
   assert.ok(
     turboCorner.peakVelX >= 70,
     `Sharp 90° turbo right carve at 288 km/h must carry full velocity eastward (peakVelX=${turboCorner.peakVelX.toFixed(1)})`
   );
   assert.ok(
-    turboCorner.camDelta > normalCorner.camDelta + 0.25 && turboCorner.camDelta > 1.2,
-    `Turbo cornering camera chase MUST be significantly sharper than normal (turbo=${turboCorner.camDelta.toFixed(2)} rad vs normal=${normalCorner.camDelta.toFixed(2)} rad)`
+    turboCorner.camDeltaAt16 > normalCorner.camDeltaAt16 + 0.1 && turboCorner.camDelta > 1.2,
+    `Turbo cornering camera chase MUST track faster mid-turn and settle cleanly (mid turbo=${turboCorner.camDeltaAt16.toFixed(2)} vs normal=${normalCorner.camDeltaAt16.toFixed(2)}, end=${turboCorner.camDelta.toFixed(2)} rad)`
+  );
+
+  // Test B3: Active S Kinetic Braking (pulling backward from high sprint speed decelerates crisply instead of violent snap)
+  ctrl.teleportTo({ x: 23, y: 0.01, z: 10, yaw: Math.PI }, true);
+  ctrl.cameraYaw = 0;
+  ctrl.step(DT, IDLE);
+  ctrl.vel.z = -50;
+  for (let i = 0; i < 12; i++) {
+    ctrl.step(DT, { ...IDLE, moveY: -1 });
+  }
+  const brakedSpd = Math.hypot(ctrl.vel.x, ctrl.vel.z);
+  assert.ok(
+    brakedSpd < 40 && ctrl.vel.z < 0,
+    `Holding S at 180 km/h MUST actively brake cleanly before reversing (vel.z=${ctrl.vel.z.toFixed(1)}, spd=${brakedSpd.toFixed(1)})`
+  );
+
+  // Test B4: Falling MUST NOT stop momentum! Vertical drop onto street while holding W converts into forward sprint carry!
+  ctrl.teleportTo({ x: 23, y: 32, z: 10, yaw: Math.PI }, true);
+  ctrl.cameraYaw = 0;
+  ctrl.isGrounded = false;
+  ctrl.vel.x = 0;
+  ctrl.vel.y = -28;
+  ctrl.vel.z = -4;
+  let landedCarrySpd = 0;
+  for (let i = 0; i < 90; i++) {
+    ctrl.step(DT, { ...IDLE, moveY: 1 });
+    if (ctrl.isGrounded) {
+      landedCarrySpd = Math.hypot(ctrl.vel.x, ctrl.vel.z);
+      break;
+    }
+  }
+  assert.ok(ctrl.isGrounded, 'Runner must land on street during fall-carry test');
+  assert.ok(
+    landedCarrySpd >= 24,
+    `Landing from a fall while holding W MUST carry strong forward momentum (>= 24 m/s), got ${landedCarrySpd.toFixed(1)} m/s`
+  );
+
+  // Test B5: Magnetic Lateral Wall-Running along skyscraper facade + Wall-Run Jump + Building-End Carry!
+  physics.addBox({ minX: 700, maxX: 716, minY: 0, maxY: 45, minZ: 680, maxZ: 740, tag: 'building', wallRunnable: true });
+  ctrl.teleportTo({ x: 699.2, y: 18, z: 732, yaw: Math.PI }, true);
+  ctrl.cameraYaw = 0;
+  ctrl.isGrounded = false;
+  ctrl.vel.x = 6; // glancing toward west face (normal -1, 0)
+  ctrl.vel.y = -10; // falling!
+  ctrl.vel.z = -34; // fast parallel travel north!
+  let wallRunTicks = 0;
+  for (let i = 0; i < 30; i++) {
+    ctrl.step(DT, { ...IDLE, moveY: 1, boostHeld: true });
+    if (ctrl.isWallRunning) wallRunTicks++;
+  }
+  assert.ok(
+    wallRunTicks >= 24,
+    `Glancing onto a tall building facade MUST lock into sustained magnetic lateral wall-run (got ${wallRunTicks}/30 ticks)`
+  );
+  assert.ok(
+    ctrl.pos.y > 14 && ctrl.horizontalSpeed >= 34,
+    `Magnetic wall-run must arrest fall and accelerate along facade (y=${ctrl.pos.y.toFixed(1)}, spd=${ctrl.horizontalSpeed.toFixed(1)})`
+  );
+  // Wall-Run Jump launches cleanly outward & upward while preserving forward momentum!
+  ctrl.step(DT, { ...IDLE, moveY: 1, jumpJustPressed: true, jumpHeld: true, boostHeld: true });
+  assert.equal(ctrl.isWallRunning, false, 'Wall-Run Jump must detach from facade');
+  assert.ok(
+    ctrl.vel.y >= 17 && ctrl.vel.x <= -14 && ctrl.vel.z <= -30,
+    `Wall-Run Jump must kick outward, upward, and carry full forward momentum (vel=${ctrl.vel.x.toFixed(1)},${ctrl.vel.y.toFixed(1)},${ctrl.vel.z.toFixed(1)})`
   );
 
   // Test C: Climb the 78m Grand Solar Suspension Bridge Pylon Tower straight from the bridge deck!

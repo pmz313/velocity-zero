@@ -471,7 +471,7 @@ export class PhysicsWorld {
     return bestHit;
   }
 
-  findClimbableWall(pos, dirX, dirZ, maxDist = 1.15, radius = 0.42) {
+  findClimbableWall(pos, dirX, dirZ, maxDist = 1.15, radius = 0.42, minIntoWall = 0.72) {
     const candidates = this._tmpWallCandidates || (this._tmpWallCandidates = []);
     this._querySolidsNear(pos.x, pos.z, maxDist + radius + 1.5, candidates);
 
@@ -501,7 +501,7 @@ export class PhysicsWorld {
       }
 
       const intoWall = -(dirX * nx + dirZ * nz);
-      if (intoWall < 0.25) continue;
+      if (intoWall < minIntoWall) continue;
 
       const surfaceDist = Math.abs(nx !== 0 ? pos.x - cx : pos.z - cz);
       if (surfaceDist < bestScore) {
@@ -513,6 +513,83 @@ export class PhysicsWorld {
           contactZ: cz,
           dist: surfaceDist,
           topY: b.maxY,
+          intoWall,
+        };
+      }
+    }
+
+    return best;
+  }
+
+  /**
+   * Finds a tall wallRunnable facade beside the runner suitable for magnetic lateral wall-running.
+   * Accepts parallel or shallow-glancing approaches (never competes with head-on 90° wall-climbing).
+   */
+  findLateralWall(pos, velX, velZ, maxDist = 0.95, radius = 0.42, ignoreBoxId = -1) {
+    const candidates = this._tmpWallCandidates || (this._tmpWallCandidates = []);
+    this._querySolidsNear(pos.x, pos.z, maxDist + radius + 1.5, candidates);
+
+    const spd = Math.hypot(velX, velZ);
+    if (spd < 6.0) return null;
+    const dirX = velX / spd;
+    const dirZ = velZ / spd;
+
+    const probeY = pos.y + 0.95;
+    let best = null;
+    let bestScore = Infinity;
+
+    for (let i = 0; i < candidates.length; i++) {
+      const b = candidates[i];
+      if (!b.wallRunnable || b.id === ignoreBoxId) continue;
+      if (b.maxY - b.minY < 3.0) continue;
+      if (probeY < b.minY + 0.25 || pos.y > b.maxY - 0.55) continue;
+
+      const cx = Math.min(b.maxX, Math.max(b.minX, pos.x));
+      const cz = Math.min(b.maxZ, Math.max(b.minZ, pos.z));
+      const dx = pos.x - cx;
+      const dz = pos.z - cz;
+      const dist = Math.hypot(dx, dz);
+      if (dist > maxDist + radius || dist < 1e-5) continue;
+
+      let nx = 0;
+      let nz = 0;
+      if (Math.abs(dx) >= Math.abs(dz)) {
+        nx = Math.sign(dx) || 1;
+      } else {
+        nz = Math.sign(dz) || 1;
+      }
+
+      // Ensure runner is actually beside the facade span (not floating past its corner)
+      const faceMargin = 0.2;
+      if (Math.abs(nx) > 0.5) {
+        if (pos.z < b.minZ + faceMargin || pos.z > b.maxZ - faceMargin) continue;
+      } else {
+        if (pos.x < b.minX + faceMargin || pos.x > b.maxX - faceMargin) continue;
+      }
+
+      const intoWall = -(dirX * nx + dirZ * nz);
+      // Reject head-on approaches (>= 0.72 belongs to 90° climb) and steep retreats away from wall
+      if (intoWall >= 0.72 || intoWall < -0.35) continue;
+
+      // Tangent axis along the wall face (+1 right-hand when facing into wall -n)
+      const tangX = nz;
+      const tangZ = -nx;
+      const along = velX * tangX + velZ * tangZ;
+      if (Math.abs(along) < 8.5) continue;
+
+      const surfaceDist = Math.abs(nx !== 0 ? pos.x - cx : pos.z - cz);
+      if (surfaceDist < bestScore) {
+        bestScore = surfaceDist;
+        best = {
+          box: b,
+          normal: { x: nx, z: nz },
+          contactX: cx,
+          contactZ: cz,
+          dist: surfaceDist,
+          topY: b.maxY,
+          intoWall,
+          wallRunDir: along >= 0 ? 1 : -1,
+          alongSpeed: Math.abs(along),
         };
       }
     }

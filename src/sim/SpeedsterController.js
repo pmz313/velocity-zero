@@ -72,7 +72,13 @@ export class SpeedsterController {
     this.wallBox = null;
     this.wallClimbSpeed = 0;
     this.wallStrafeSpeed = 0;
+    this.wallRunDir = 1;
+    this.wallRunSpeed = 0;
+    this.wallRunVertVel = 0;
+    this._wallRunTimer = 0;
     this._wallCooldown = 0;
+    this._lastWallBoxId = -1;
+    this._sameWallCooldown = 0;
 
     // Electric Rail & Suspension-Cable Grinding state
     this.isGrinding = false;
@@ -96,6 +102,9 @@ export class SpeedsterController {
     this.dashCooldown = 0;
     this.airDashAvailable = true;
     this._steerHoldTime = 0;
+    this._steerSign = 0;
+    this._isBraking = false;
+    this._airCarrySpeed = 0;
     this._slideTapBuffer = 0;
     this._postLandRollWindow = 0;
     this._postLandImpactVel = 0;
@@ -202,7 +211,13 @@ export class SpeedsterController {
     this.wallBox = null;
     this.wallClimbSpeed = 0;
     this.wallStrafeSpeed = 0;
+    this.wallRunDir = 1;
+    this.wallRunSpeed = 0;
+    this.wallRunVertVel = 0;
+    this._wallRunTimer = 0;
     this._wallCooldown = 0;
+    this._lastWallBoxId = -1;
+    this._sameWallCooldown = 0;
     this.isGrinding = false;
     this.activeRail = null;
     this.railDist = 0;
@@ -218,6 +233,10 @@ export class SpeedsterController {
     this._vaultCooldown = 0;
     this._vaultAnimTimer = 0;
     this._jumpBufferTimer = 0;
+    this._steerHoldTime = 0;
+    this._steerSign = 0;
+    this._isBraking = false;
+    this._airCarrySpeed = 0;
     this.isFocusing = false;
     this.focusFactor = 0;
     this.phaseTimer = 0;
@@ -441,18 +460,21 @@ export class SpeedsterController {
 
     // Detach cleanly if player pulls backward (S) — strong outward kick + cooldown so it never snaps into 0 KM/H wall-run!
     if (input.moveY < -0.25) {
+      const kickOut = Math.max(18, Math.min(28, this.wallClimbSpeed * 0.45));
       this.isWallClimbing = false;
       this.isWallRunning = false;
       this.isWallSliding = false;
       this.pos.x += n.x * 0.16;
       this.pos.z += n.z * 0.16;
-      this.vel.x = n.x * 16;
-      this.vel.z = n.z * 16;
-      this.vel.y = Math.max(4.5, Math.min(12, this.wallClimbSpeed * 0.28));
+      this.vel.x = n.x * kickOut;
+      this.vel.z = n.z * kickOut;
+      this.vel.y = Math.max(5.5, Math.min(13, this.wallClimbSpeed * 0.3));
       this.yaw = Math.atan2(n.x, n.z);
+      this._lastWallBoxId = box.id;
+      this._sameWallCooldown = 0.48;
       this.wallNormal = null;
       this.wallBox = null;
-      this._wallCooldown = 0.48;
+      this._wallCooldown = 0.36;
       return true;
     }
 
@@ -467,16 +489,20 @@ export class SpeedsterController {
         this.wallClimbSpeed = Math.max(maxClimb, this.wallClimbSpeed * (1 - 0.6 * dt));
       }
     } else {
-      // Coast upward smoothly on momentum under wall-gravity before detaching
-      this.wallClimbSpeed -= 28 * dt;
-      if (this.wallClimbSpeed < 4) {
+      // Coast upward smoothly on momentum under wall-gravity before detaching with lively horizontal carry
+      this.wallClimbSpeed -= 24 * dt;
+      if (this.wallClimbSpeed < 5) {
+        const tangX = n.z;
+        const tangZ = -n.x;
         this.isWallClimbing = false;
-        this.vel.x = n.x * 6;
-        this.vel.z = n.z * 6;
-        this.vel.y = this.wallClimbSpeed;
+        this.vel.x = n.x * 16 + tangX * this.wallStrafeSpeed * 0.85;
+        this.vel.z = n.z * 16 + tangZ * this.wallStrafeSpeed * 0.85;
+        this.vel.y = Math.max(3.5, this.wallClimbSpeed);
+        this._lastWallBoxId = box.id;
+        this._sameWallCooldown = 0.38;
         this.wallNormal = null;
         this.wallBox = null;
-        this._wallCooldown = 0.2;
+        this._wallCooldown = 0.22;
         return true;
       }
     }
@@ -503,9 +529,11 @@ export class SpeedsterController {
       const climbVelProbe = { y: this.wallClimbSpeed };
       if (this.physics.resolveCeiling(this.pos, climbVelProbe, this.radius, this.getActiveHeight())) {
         this.isWallClimbing = false;
-        this.vel.x = n.x * 10 + tangX * this.wallStrafeSpeed * 0.4;
-        this.vel.z = n.z * 10 + tangZ * this.wallStrafeSpeed * 0.4;
+        this.vel.x = n.x * 14 + tangX * this.wallStrafeSpeed * 0.6;
+        this.vel.z = n.z * 14 + tangZ * this.wallStrafeSpeed * 0.6;
         this.vel.y = -2.0;
+        this._lastWallBoxId = box.id;
+        this._sameWallCooldown = 0.35;
         this.wallNormal = null;
         this.wallBox = null;
         this._wallCooldown = 0.24;
@@ -533,9 +561,11 @@ export class SpeedsterController {
 
     if (offHorizontalEdge) {
       // Carry full diagonal + vertical momentum smoothly off the corner edge!
+      const sideSign = Math.sign(this.wallStrafeSpeed) || 1;
+      const carrySide = Math.max(18, Math.abs(this.wallStrafeSpeed));
       this.isWallClimbing = false;
-      this.vel.x = tangX * this.wallStrafeSpeed + n.x * 4;
-      this.vel.z = tangZ * this.wallStrafeSpeed + n.z * 4;
+      this.vel.x = tangX * sideSign * carrySide + n.x * 5;
+      this.vel.z = tangZ * sideSign * carrySide + n.z * 5;
       this.vel.y = Math.max(8, this.wallClimbSpeed * 0.55);
       this.wallNormal = null;
       this.wallBox = null;
@@ -573,6 +603,7 @@ export class SpeedsterController {
     this.vel.z = tangZ * this.wallStrafeSpeed;
     this.horizontalSpeed = Math.hypot(this.wallClimbSpeed, this.wallStrafeSpeed);
     this.speed = this.horizontalSpeed;
+    this._airCarrySpeed = Math.max(this._airCarrySpeed, this.horizontalSpeed);
     if (this.speed > this.maxSpeedReached) this.maxSpeedReached = this.speed;
 
     const prevSin = Math.sin(this.stridePhase);
@@ -585,6 +616,297 @@ export class SpeedsterController {
         tier: this.tier,
         wallClimb: true,
       });
+    }
+
+    this._updateTier();
+    this._processTriggers();
+    return true;
+  }
+
+  /**
+   * Dedicated magnetic lateral wall-running solver.
+   * Locks boots smoothly onto tall skyscraper facades when approaching at parallel/glancing angles,
+   * arrests downward falls into a flat/boosted horizontal glide, recharges Overdrive,
+   * supports explosive canyon-crossing Wall-Run Jumps, seamless 90° climb transitions,
+   * and 100%-momentum building-end launches!
+   */
+  _stepWallRun(dt, input) {
+    const n = this.wallNormal;
+    const box = this.wallBox;
+    if (!n || !box) {
+      this.isWallRunning = false;
+      return false;
+    }
+
+    this._wallRunTimer += dt;
+    const flowPerks = this.getFlowPerks();
+    const maxRunSpd = (this.isBoosting ? 84 : 50) + flowPerks.speedBonus;
+
+    // Travel direction along wall face
+    const tangX = n.z * this.wallRunDir;
+    const tangZ = -n.x * this.wallRunDir;
+
+    // Compute player's camera-relative wish vector to detect intentional pull-off or climb transition
+    const camFwdX = -Math.sin(this.cameraYaw);
+    const camFwdZ = -Math.cos(this.cameraYaw);
+    const camRightX = Math.cos(this.cameraYaw);
+    const camRightZ = -Math.sin(this.cameraYaw);
+    let wishX = camFwdX * input.moveY + camRightX * input.moveX;
+    let wishZ = camFwdZ * input.moveY + camRightZ * input.moveX;
+    const wishMag = Math.hypot(wishX, wishZ);
+    if (wishMag > 0.001) {
+      wishX /= wishMag;
+      wishZ /= wishMag;
+    }
+    const wishOutOfWall = wishMag > 0.15 ? wishX * n.x + wishZ * n.z : 0;
+
+    // Smoothly align camera slightly open (~10° away from facade) so oncoming rooftops & walls are crystal clear
+    if (this.config.autoFollowCamera && this._manualOrbitCooldown <= 0) {
+      const sideSign = n.x * (-tangZ) + n.z * tangX >= 0 ? 1 : -1;
+      const travelCamYaw = Math.atan2(-tangX, -tangZ) + sideSign * 0.14;
+      let camDiff = travelCamYaw - this.cameraYaw;
+      while (camDiff > Math.PI) camDiff -= Math.PI * 2;
+      while (camDiff < -Math.PI) camDiff += Math.PI * 2;
+      this.cameraYaw += camDiff * Math.min(1, 5.2 * dt);
+    }
+
+    // 1. EXPLOSIVE WALL-RUN JUMP (Space) — chain skyscraper-to-skyscraper across streets!
+    if (input.jumpJustPressed) {
+      const kickOut = this.isBoosting ? 22.0 : 18.0;
+      const carryFwd = Math.max(26, this.wallRunSpeed * 1.06);
+      const kickUp = this.isBoosting ? 20.5 : 17.8;
+      this.pos.x += n.x * 0.16;
+      this.pos.z += n.z * 0.16;
+      this.vel.x = tangX * carryFwd + n.x * kickOut;
+      this.vel.z = tangZ * carryFwd + n.z * kickOut;
+      this.vel.y = kickUp;
+      this.yaw = Math.atan2(this.vel.x, this.vel.z);
+      this.isWallRunning = false;
+      this.isWallClimbing = false;
+      this.isWallSliding = false;
+      this.airDashAvailable = true;
+      this._lastWallBoxId = box.id;
+      this._sameWallCooldown = 0.42;
+      this._wallCooldown = 0.14; // short global cooldown lets you immediately catch the OPPOSITE skyscraper!
+      this.wallNormal = null;
+      this.wallBox = null;
+      this.landingSquash = -0.26;
+      this._airCarrySpeed = Math.max(this._airCarrySpeed, Math.hypot(this.vel.x, this.vel.z));
+      this.lastJumpAttempt = {
+        allowed: true,
+        groundedAtTick: false,
+        airTimeMs: 0,
+        practiceGraceUsed: false,
+        tick: this.tickCount,
+      };
+      this.bumpCombo('WALL-RUN JUMP', 150);
+      this.eventBus.emit('player:jump', {
+        pos: { ...this.pos },
+        speed: Math.hypot(this.vel.x, this.vel.z),
+        wallJump: true,
+        slideJump: false,
+        practiceGrace: false,
+      });
+      return true;
+    }
+
+    // 2. Clean intentional detach on S or hard steer away from facade (preserves 92% forward speed!)
+    if (input.moveY < -0.35 || (this._wallRunTimer > 0.14 && wishOutOfWall > 0.78)) {
+      const carryFwd = Math.max(16, this.wallRunSpeed * 0.92);
+      this.pos.x += n.x * 0.18;
+      this.pos.z += n.z * 0.18;
+      this.vel.x = tangX * carryFwd + n.x * 13;
+      this.vel.z = tangZ * carryFwd + n.z * 13;
+      this.vel.y = Math.max(3.2, this.wallRunVertVel);
+      this.yaw = Math.atan2(this.vel.x, this.vel.z);
+      this.isWallRunning = false;
+      this._lastWallBoxId = box.id;
+      this._sameWallCooldown = 0.45;
+      this._wallCooldown = 0.24;
+      this.wallNormal = null;
+      this.wallBox = null;
+      this._airCarrySpeed = Math.max(this._airCarrySpeed, carryFwd);
+      return true;
+    }
+
+    // 3. Seamless transition from Lateral Wall-Run -> 90° Vertical Wall-Climb if steering hard INTO the wall!
+    if (this._wallRunTimer > 0.22 && wishOutOfWall < -0.78 && input.moveY > 0.4) {
+      this.isWallRunning = false;
+      this.isWallClimbing = true;
+      this.wallClimbSpeed = Math.max(28, Math.min(84, this.wallRunSpeed * 0.95 + 6));
+      this.wallStrafeSpeed = this.wallRunDir * Math.min(18, this.wallRunSpeed * 0.25);
+      this.bumpCombo('WALL-TO-CLIMB', 150);
+      this.eventBus.emit('player:wallClimbStart', { pos: { ...this.pos }, normal: n });
+      this._stepWallClimb(dt, input);
+      return true;
+    }
+
+    // 4. Accelerate / preserve tangential wall-run momentum & recharge Overdrive
+    if (input.moveY >= -0.05) {
+      const accel = this.isBoosting ? 54 : 30;
+      if (this.wallRunSpeed < maxRunSpd) {
+        this.wallRunSpeed = Math.min(maxRunSpd, this.wallRunSpeed + accel * dt);
+      } else {
+        this.wallRunSpeed = Math.max(maxRunSpd, this.wallRunSpeed * (1 - 0.55 * dt));
+      }
+    } else {
+      this.wallRunSpeed = Math.max(10, this.wallRunSpeed - 12 * dt);
+    }
+    this.addOverdrive(18 * flowPerks.regenMul * dt);
+
+    // Smooth vertical glide: arrests drop fast, almost flat flight while boosting!
+    const targetVert = this.isBoosting ? 0.65 : -0.35;
+    if (this.wallRunVertVel < targetVert) {
+      this.wallRunVertVel += (targetVert - this.wallRunVertVel) * Math.min(1, 7.5 * dt);
+    }
+    const wallRunGrav = (this.isBoosting ? 0.85 : 3.6) * this.config.gravityScale;
+    this.wallRunVertVel = Math.max(-7.5, this.wallRunVertVel - wallRunGrav * dt);
+
+    // 5. Integrate flush along facade
+    const prevX = this.pos.x;
+    const prevZ = this.pos.z;
+    this.pos.x += tangX * this.wallRunSpeed * dt;
+    this.pos.z += tangZ * this.wallRunSpeed * dt;
+    this.pos.y += this.wallRunVertVel * dt;
+
+    // Pin cleanly at radius distance outside facade so we never drift off or clip in!
+    const offset = this.radius + 0.04;
+    if (n.x > 0.5) this.pos.x = box.maxX + offset;
+    else if (n.x < -0.5) this.pos.x = box.minX - offset;
+    else if (n.z > 0.5) this.pos.z = box.maxZ + offset;
+    else if (n.z < -0.5) this.pos.z = box.minZ - offset;
+
+    // Overhead ceiling guard
+    const ceilProbe = { y: this.wallRunVertVel };
+    if (this.physics.resolveCeiling(this.pos, ceilProbe, this.radius, this.getActiveHeight())) {
+      this.wallRunVertVel = Math.min(this.wallRunVertVel, -1.5);
+    }
+
+    // Check if we ran into another perpendicular solid ahead along the facade!
+    const horizRes = this.physics.resolveHorizontal(this.pos, this.radius, this.getActiveHeight(), false);
+    if (horizRes.blockedNormal) {
+      const bn = horizRes.blockedNormal;
+      const dotSame = bn.x * n.x + bn.z * n.z;
+      if (Math.abs(dotSame) < 0.5) {
+        // Hit a perpendicular wall ahead — check if climbable -> seamless 90° Wall-Climb!
+        const climbHit = this.physics.findClimbableWall(this.pos, tangX, tangZ, 1.25, this.radius, 0.55);
+        if (climbHit && this.pos.y < climbHit.topY - 0.8 && input.moveY > 0.2) {
+          this.isWallRunning = false;
+          this.isWallClimbing = true;
+          this.wallNormal = climbHit.normal;
+          this.wallBox = climbHit.box;
+          this.wallClimbSpeed = Math.max(28, Math.min(84, this.wallRunSpeed));
+          this.wallStrafeSpeed = 0;
+          this.bumpCombo('CORNER WALL-CLIMB', 160);
+          this.eventBus.emit('player:wallClimbStart', { pos: { ...this.pos }, normal: climbHit.normal });
+          this._stepWallClimb(dt, input);
+          return true;
+        }
+        // Otherwise bounce cleanly outward preserving speed
+        this.isWallRunning = false;
+        this.vel.x = bn.x * Math.max(18, this.wallRunSpeed * 0.72) + n.x * 8;
+        this.vel.z = bn.z * Math.max(18, this.wallRunSpeed * 0.72) + n.z * 8;
+        this.vel.y = Math.max(4.5, this.wallRunVertVel);
+        this.wallNormal = null;
+        this.wallBox = null;
+        this._wallCooldown = 0.22;
+        return true;
+      }
+    }
+
+    // 6. Rooftop lip crest if wall-run carried up near top of building
+    if (this.pos.y >= box.maxY - 0.9 && this.wallRunVertVel >= -1.8) {
+      const carrySpd = Math.max(24, this.wallRunSpeed);
+      this.pos.y = box.maxY + 0.05;
+      this.pos.x -= n.x * (this.radius + 0.75);
+      this.pos.z -= n.z * (this.radius + 0.75);
+      this.vel.x = tangX * carrySpd * 0.85 - n.x * carrySpd * 0.52;
+      this.vel.z = tangZ * carrySpd * 0.85 - n.z * carrySpd * 0.52;
+      this.vel.y = 4.5;
+      this.yaw = Math.atan2(this.vel.x, this.vel.z);
+      this.isWallRunning = false;
+      this.wallNormal = null;
+      this.wallBox = null;
+      this._wallCooldown = 0.14;
+      this._airCarrySpeed = Math.max(this._airCarrySpeed, carrySpd);
+      this.bumpCombo('WALL-RUN CREST', 150);
+      this.eventBus.emit('player:rooftopCrest', { pos: { ...this.pos }, speed: carrySpd });
+      return true;
+    }
+
+    // 7. Reached the horizontal end of the building facade -> 100% momentum corner launch!
+    const edgeMargin = 0.22;
+    const offEdge =
+      Math.abs(n.x) > 0.5
+        ? this.pos.z < box.minZ - edgeMargin || this.pos.z > box.maxZ + edgeMargin
+        : this.pos.x < box.minX - edgeMargin || this.pos.x > box.maxX + edgeMargin;
+
+    if (offEdge) {
+      const carrySpd = Math.max(20, this.wallRunSpeed);
+      this.isWallRunning = false;
+      this.vel.x = tangX * carrySpd + n.x * 3.5;
+      this.vel.z = tangZ * carrySpd + n.z * 3.5;
+      this.vel.y = Math.max(this.wallRunVertVel, 5.2);
+      this.yaw = Math.atan2(this.vel.x, this.vel.z);
+      this._lastWallBoxId = box.id;
+      this._sameWallCooldown = 0.26;
+      this.wallNormal = null;
+      this.wallBox = null;
+      this._wallCooldown = 0.08; // instant continuation onto the NEXT building face in line!
+      this._airCarrySpeed = Math.max(this._airCarrySpeed, carrySpd);
+      return true;
+    }
+
+    // 8. Smooth ground touchdown while wall-running -> keep 100% forward speed seamlessly!
+    const groundBelow = this.physics.raycastDown(this.pos.x, this.pos.y + 0.3, this.pos.z, 0.55);
+    if (groundBelow && this.pos.y <= groundBelow.y + 0.14 && this.wallRunVertVel <= 0.6) {
+      const carrySpd = Math.max(18, this.wallRunSpeed);
+      this.pos.y = groundBelow.y;
+      this.vel.x = tangX * carrySpd;
+      this.vel.z = tangZ * carrySpd;
+      this.vel.y = 0;
+      this.yaw = Math.atan2(tangX, tangZ);
+      this.isWallRunning = false;
+      this.isGrounded = true;
+      this.groundHit = groundBelow;
+      this.wallNormal = null;
+      this.wallBox = null;
+      this._lastWallBoxId = box.id;
+      this._sameWallCooldown = 0.35;
+      this._wallCooldown = 0.18;
+      this._airCarrySpeed = 0;
+      return true;
+    }
+
+    // Update kinematics, stride & footstep ticks
+    this.vel.x = tangX * this.wallRunSpeed;
+    this.vel.z = tangZ * this.wallRunSpeed;
+    this.vel.y = this.wallRunVertVel;
+    this.yaw = Math.atan2(tangX, tangZ);
+    this.horizontalSpeed = this.wallRunSpeed;
+    this.speed = Math.hypot(this.wallRunSpeed, this.wallRunVertVel);
+    this._airCarrySpeed = Math.max(this._airCarrySpeed, this.wallRunSpeed);
+    if (this.horizontalSpeed > this.maxSpeedReached) this.maxSpeedReached = this.horizontalSpeed;
+
+    const prevSin = Math.sin(this.stridePhase);
+    this.stridePhase += (6.6 + this.wallRunSpeed * 0.44) * dt;
+    const nextSin = Math.sin(this.stridePhase);
+    if ((prevSin < 0 && nextSin >= 0) || (prevSin > 0 && nextSin <= 0)) {
+      this.eventBus.emit('player:footstep', {
+        pos: { ...this.pos },
+        speed: this.wallRunSpeed,
+        tier: this.tier,
+        wallClimb: true,
+      });
+    }
+
+    // Safety guard against zero-movement hang
+    if (Math.hypot(this.pos.x - prevX, this.pos.z - prevZ) < 1e-4 && this.wallRunSpeed < 8) {
+      this.isWallRunning = false;
+      this.wallNormal = null;
+      this.wallBox = null;
+      this._wallCooldown = 0.25;
+      return true;
     }
 
     this._updateTier();
@@ -804,6 +1126,7 @@ export class SpeedsterController {
     }
 
     if (this._wallCooldown > 0) this._wallCooldown = Math.max(0, this._wallCooldown - dt);
+    if (this._sameWallCooldown > 0) this._sameWallCooldown = Math.max(0, this._sameWallCooldown - dt);
     if (this._railCooldown > 0) this._railCooldown = Math.max(0, this._railCooldown - dt);
     if (this._railTransferWindow > 0) this._railTransferWindow = Math.max(0, this._railTransferWindow - dt);
     if (this._driftCooldown > 0) this._driftCooldown = Math.max(0, this._driftCooldown - dt);
@@ -838,7 +1161,7 @@ export class SpeedsterController {
     if (this.isBoosting && !this.config.infiniteOverdrive) {
       this.overdrive = Math.max(0, this.overdrive - 15 * flowPerks.drainMul * dt);
     } else if (!this.isBoosting && !this.isFocusing) {
-      const baseRegen = this.isGrounded || this.isWallClimbing || this.isGrinding ? 15 : 8;
+      const baseRegen = this.isGrounded || this.isWallClimbing || this.isWallRunning || this.isGrinding ? 15 : 8;
       this.overdrive = Math.min(100, this.overdrive + baseRegen * flowPerks.regenMul * dt);
     }
 
@@ -852,6 +1175,13 @@ export class SpeedsterController {
     if (this.isWallClimbing) {
       this.airDashAvailable = true;
       this._stepWallClimb(dt, input);
+      return;
+    }
+
+    // 2a-bis. If currently magnetic lateral wall-running along a skyscraper facade, run dedicated wall-run solver!
+    if (this.isWallRunning && this.wallBox && this.wallNormal) {
+      this.airDashAvailable = true;
+      this._stepWallRun(dt, input);
       return;
     }
 
@@ -969,14 +1299,21 @@ export class SpeedsterController {
       wishZ /= wishMag;
     }
 
-    // Track lateral steer hold for optional high-speed progressive precision ramp
-    if (Math.abs(input.moveX) > 0.12 && this.isGrounded) {
-      this._steerHoldTime = Math.min(0.5, this._steerHoldTime + dt);
+    // Track continuous lateral steer hold (resets cleanly if reversing steer sign!)
+    const curSteerSign = Math.abs(input.moveX) > 0.12 ? Math.sign(input.moveX) : 0;
+    if (curSteerSign !== 0 && this.isGrounded) {
+      if (curSteerSign !== this._steerSign) {
+        this._steerHoldTime = dt;
+        this._steerSign = curSteerSign;
+      } else {
+        this._steerHoldTime = Math.min(0.6, this._steerHoldTime + dt);
+      }
     } else {
       this._steerHoldTime = 0;
+      this._steerSign = 0;
     }
 
-    // 5. SUPER-FAST SPEEDSTER ACCELERATION & RAZOR-SHARP ANGULAR TURNING (plus Flow Combo speed perk!)
+    // 5. CONTROLLED, RAZOR-PREDICTABLE SPEEDSTER ACCELERATION & PROGRESSIVE CARVING!
     const baseMax = (this.isBoosting ? 80 : 45) + flowPerks.speedBonus;
     const maxSpeed = this.isSliding ? baseMax * 1.12 : baseMax;
     // 5a. Phase Dash / Blink Burst trigger (BEFORE reading curHoriz so ground accel preserves the surge!)
@@ -985,57 +1322,85 @@ export class SpeedsterController {
     }
 
     const curHoriz = Math.hypot(this.vel.x, this.vel.z);
+    this._isBraking = false;
 
     if (wishMag > 0.05) {
       if (this.isGrounded && !this.isSliding) {
-        const accelRate = this.isBoosting ? 116 : 86;
-        // Snappy athletic speedster launch kick off standstill (no sluggish 0 -> 2 km/h crawl!)
-        const minLaunchSpd = this.isBoosting ? 14.0 : 9.5;
-        const nextSpd = curHoriz < minLaunchSpd * wishMag ? Math.max(curHoriz + accelRate * dt, minLaunchSpd * wishMag) : curHoriz + accelRate * dt;
+        const accelRate = this.isBoosting ? 102 : 76;
+        // Snappy athletic launch off standstill while staying easy to modulate at street speed
+        const minLaunchSpd = this.isBoosting ? 12.5 : 8.5;
+        const nextSpd =
+          curHoriz < minLaunchSpd * wishMag
+            ? Math.max(curHoriz + accelRate * dt, minLaunchSpd * wishMag)
+            : curHoriz + accelRate * dt;
         const targetSpeed = Math.max(curHoriz, Math.min(maxSpeed * wishMag, nextSpd));
+
         if (curHoriz < 1.2) {
           this.vel.x = wishX * targetSpeed;
           this.vel.z = wishZ * targetSpeed;
         } else {
-          // True angular velocity redirection: razor-sharp 90° and 180° carving even at Hyper speed!
           const curAng = Math.atan2(this.vel.x, this.vel.z);
           const wishAng = Math.atan2(wishX, wishZ);
           let angDiff = wishAng - curAng;
           while (angDiff > Math.PI) angDiff -= Math.PI * 2;
           while (angDiff < -Math.PI) angDiff += Math.PI * 2;
-
-          // Ultra-snappy ground turn authority (rad/s) with smooth 110ms micro-correction ramp at >38 m/s!
-          let turnRate = this.isOnWater
-            ? this.isBoosting
-              ? 28.0
-              : 18.0
-            : this.isBoosting
-            ? 34.0
-            : 22.0;
-          if (this.config.precisionSteering !== false && curHoriz > 38 && Math.abs(angDiff) < 0.72) {
-            const ramp = 0.42 + 0.58 * Math.min(1, this._steerHoldTime / 0.11);
-            turnRate *= ramp;
-          }
-          const maxStep = turnRate * dt;
-          const nextAng = Math.abs(angDiff) <= maxStep ? wishAng : curAng + Math.sign(angDiff) * maxStep;
-
-          // Keep 100% speed through 90° turbo cuts; quick snappy pivot on true >130° hairpins
           const align = Math.cos(angDiff);
-          const hairpinCut = this.isBoosting ? -0.68 : -0.55;
-          const hairpinBleed = this.isBoosting ? 1.5 : 2.6;
-          const turnSpeed =
-            align < hairpinCut
-              ? Math.max(this.isBoosting ? 28 : 18, targetSpeed * (1 - hairpinBleed * dt))
-              : targetSpeed;
-          this.vel.x = Math.sin(nextAng) * turnSpeed;
-          this.vel.z = Math.cos(nextAng) * turnSpeed;
+
+          // Active Kinetic Braking when pulling S opposite your sprint vector -> crisp stop-before-ledge/corner!
+          if (!this.isOnWater && input.moveY < -0.35 && align < -0.55 && curHoriz > 16) {
+            this._isBraking = true;
+            const brakeDecel = this.isBoosting ? 64 : 54;
+            const braked = Math.max(10, curHoriz - brakeDecel * dt);
+            const scale = braked / curHoriz;
+            this.vel.x *= scale;
+            this.vel.z *= scale;
+          } else {
+            // Progressive Precision Steering:
+            // - Short taps (0-180ms): ultra-predictable lane weaving at 150-350 KM/H (never slams you 90° into buildings!)
+            // - Sustained hold (>180ms): ramps smoothly into crisp, authoritative 90° street-corner carving!
+            const speedNorm = Math.min(1, curHoriz / 80);
+            const baseLo = this.isOnWater
+              ? this.isBoosting
+                ? 8.5
+                : 6.2
+              : this.isBoosting
+              ? 8.8
+              : 6.0;
+            const baseHi = this.isOnWater
+              ? this.isBoosting
+                ? 17.5
+                : 11.5
+              : this.isBoosting
+              ? 20.5
+              : 12.2;
+            const holdRamp =
+              this.config.precisionSteering !== false
+                ? Math.min(1, Math.max(0, (this._steerHoldTime - 0.04) / 0.22))
+                : 1;
+            // Slightly gentler micro-turn rate at very high speeds so narrow gaps feel effortless
+            const highSpeedDamp = 1 - 0.18 * speedNorm * (1 - holdRamp);
+            const turnRate = (baseLo + (baseHi - baseLo) * holdRamp) * highSpeedDamp;
+
+            const maxStep = turnRate * dt;
+            const nextAng = Math.abs(angDiff) <= maxStep ? wishAng : curAng + Math.sign(angDiff) * maxStep;
+
+            // Keep full kinetic speed through 90° cuts; smooth pivot on >125° reversals
+            const hairpinCut = this.isBoosting ? -0.62 : -0.5;
+            const hairpinBleed = this.isBoosting ? 2.0 : 3.2;
+            const turnSpeed =
+              align < hairpinCut
+                ? Math.max(this.isBoosting ? 22 : 14, targetSpeed * (1 - hairpinBleed * dt))
+                : targetSpeed;
+            this.vel.x = Math.sin(nextAng) * turnSpeed;
+            this.vel.z = Math.cos(nextAng) * turnSpeed;
+          }
         }
       } else if (this.isGrounded && this.isSliding) {
-        // Sharper carving during ground slides + Kinetic Corner Drift Boost accumulation!
-        const accel = this.isBoosting ? 74 : 46;
+        // Sharp arcade drift-carving during ground slides + Kinetic Corner Drift Boost!
+        const accel = this.isBoosting ? 68 : 42;
         this.vel.x += wishX * accel * wishMag * dt;
         this.vel.z += wishZ * accel * wishMag * dt;
-        const carveRate = this.isBoosting ? 26.0 : 13.0;
+        const carveRate = this.isBoosting ? 18.0 : 11.5;
         if (carveRate > 0 && curHoriz > 4) {
           const curAng = Math.atan2(this.vel.x, this.vel.z);
           const wishAng = Math.atan2(wishX, wishZ);
@@ -1047,9 +1412,9 @@ export class SpeedsterController {
           const sSpd = Math.hypot(this.vel.x, this.vel.z);
           this.vel.x = Math.sin(nextAng) * sSpd;
           this.vel.z = Math.cos(nextAng) * sSpd;
-          if (curHoriz >= 26 && Math.abs(input.moveX) > 0.35) {
+          if (curHoriz >= 24 && Math.abs(input.moveX) > 0.35) {
             this._driftTurnAccum += Math.abs(carveStep);
-            if (this._driftTurnAccum >= 0.88 && this._driftCooldown <= 0) {
+            if (this._driftTurnAccum >= 0.85 && this._driftCooldown <= 0) {
               this._triggerCornerDriftBoost();
               this._driftTurnAccum = 0;
             }
@@ -1078,7 +1443,7 @@ export class SpeedsterController {
         this.vel.x *= s;
         this.vel.z *= s;
       } else if (newHoriz > maxSpeed && this.phaseTimer <= 0) {
-        const bleed = Math.max(0, 1 - (this.isGrounded ? 1.8 : 0.12 * this.config.airDragScale) * dt);
+        const bleed = Math.max(0, 1 - (this.isGrounded ? 1.8 : 0.1 * this.config.airDragScale) * dt);
         const clamped = Math.max(maxSpeed, newHoriz * bleed);
         const s = clamped / newHoriz;
         this.vel.x *= s;
@@ -1090,8 +1455,8 @@ export class SpeedsterController {
           ? 1.8
           : this.isOnWater
           ? 22.0 // releasing throttle on water rapidly sheds speed -> triggers sinking!
-          : 10.8 // smooth kinetic coasting instead of jarring instant brake!
-        : 0.15 * this.config.airDragScale;
+          : 12.6 // crisp controlled stop so you land where you expect on rooftops!
+        : 0.08 * this.config.airDragScale; // preserve horizontal momentum while falling!
       const factor = Math.max(0, 1 - decel * dt);
       this.vel.x *= factor;
       this.vel.z *= factor;
@@ -1102,41 +1467,47 @@ export class SpeedsterController {
     }
 
     const horizSpd = Math.hypot(this.vel.x, this.vel.z);
+    if (!this.isGrounded && horizSpd > this._airCarrySpeed) {
+      this._airCarrySpeed = horizSpd;
+    }
+
     if (horizSpd > 0.8) {
       const targetYaw = Math.atan2(this.vel.x, this.vel.z);
       let diff = targetYaw - this.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.yaw += diff * Math.min(1, (this.isBoosting ? 36 : 24) * dt);
+      this.yaw += diff * Math.min(1, (this.isBoosting ? 28 : 20) * dt);
 
       // Expressive speedster banking on ground turns; level out cleanly along launch arc while airborne
       if (this.isGrounded) {
-        const rawBank = -diff * (this.isBoosting ? 3.5 : 3.1) - input.moveX * (this.isBoosting ? 0.3 : 0.24);
-        const targetBank = Math.max(-0.74, Math.min(0.74, rawBank));
-        this.bankAngle += (targetBank - this.bankAngle) * Math.min(1, 18 * dt);
+        const rawBank = -diff * (this.isBoosting ? 3.2 : 2.8) - input.moveX * (this.isBoosting ? 0.26 : 0.2);
+        const targetBank = Math.max(-0.68, Math.min(0.68, rawBank));
+        this.bankAngle += (targetBank - this.bankAngle) * Math.min(1, 16 * dt);
       } else {
         this.bankAngle *= Math.max(0, 1 - 8 * dt);
       }
 
-      // Responsive speed-scaled auto-follow camera: whips around 90° turbo corners crisply without spin-out!
-      if (this.config.autoFollowCamera && this._manualOrbitCooldown <= 0 && input.moveY >= -0.15) {
+      // Decoupled, non-runaway auto-follow camera:
+      // Gentle on short A/D lane weaves (zero camera-steering feedback spin!), crisp on sustained corners & straightaways!
+      if (this.config.autoFollowCamera && this._manualOrbitCooldown <= 0 && !this._isBraking && input.moveY >= -0.15) {
         const desiredCamYaw = Math.atan2(-this.vel.x, -this.vel.z);
         let camDiff = desiredCamYaw - this.cameraYaw;
         while (camDiff > Math.PI) camDiff -= Math.PI * 2;
         while (camDiff < -Math.PI) camDiff += Math.PI * 2;
 
         const isPureStrafe = Math.abs(input.moveX) > 0.2 && Math.abs(input.moveY) < 0.15;
+        const steerRamp = Math.min(1, Math.max(0, (this._steerHoldTime - 0.05) / 0.22));
         const maxCamRate = isPureStrafe
           ? this.isBoosting
-            ? 4.4
-            : 2.6
+            ? 2.2 + 2.4 * steerRamp
+            : 1.5 + 1.5 * steerRamp
           : Math.abs(input.moveX) > 0.12
           ? this.isBoosting
-            ? Math.min(6.8, 4.8 + horizSpd * 0.026)
-            : Math.min(4.6, 2.8 + horizSpd * 0.02)
+            ? 2.6 + 3.2 * steerRamp
+            : 1.8 + 2.0 * steerRamp
           : this.isBoosting
-          ? 9.2
-          : 6.0;
+          ? 7.8
+          : 5.4;
         const camStep = Math.sign(camDiff) * Math.min(Math.abs(camDiff), maxCamRate * dt);
         this.cameraYaw += camStep;
       }
@@ -1153,7 +1524,7 @@ export class SpeedsterController {
       if (!this.isGrounded && this.vel.y <= 9.5 && horizSpd >= 6 && input.moveY > 0.25) {
         const ledge = this.physics.findVaultOrMantleLedge(this.pos, moveDirX, moveDirZ, this.radius, 0.65, 2.05, probeDist);
         if (ledge) {
-          const carrySpd = Math.max(16, horizSpd * 0.88);
+          const carrySpd = Math.max(18, Math.max(horizSpd, this._airCarrySpeed * 0.92));
           this.pos.x = ledge.landX;
           this.pos.y = ledge.topY + 0.05;
           this.pos.z = ledge.landZ;
@@ -1193,7 +1564,10 @@ export class SpeedsterController {
       }
     }
 
-    // 6. CHECK FOR 90° VERTICAL WALL-CLIMB ENGAGEMENT BEFORE SOLID BLOCK!
+    // 6. CLEAN ANGLE-SEPARATED WALL ENGAGEMENT:
+    //    - Head-on (intoWall >= 0.72) -> 90° Vertical Wall-Climb!
+    //    - Glancing / Parallel alongside tall facade -> Dedicated Magnetic Lateral Wall-Run!
+    const ignoreSameWallId = this._sameWallCooldown > 0 ? this._lastWallBoxId : -1;
     if (
       this._wallCooldown <= 0 &&
       !this.isSliding &&
@@ -1201,8 +1575,8 @@ export class SpeedsterController {
       (horizSpd >= 16 || (this.isBoosting && horizSpd >= 10))
     ) {
       const probeDist = Math.min(2.2, Math.max(1.05, horizSpd * dt + 0.55));
-      const wallHit = this.physics.findClimbableWall(this.pos, wishX, wishZ, probeDist, this.radius);
-      if (wallHit && this.pos.y < wallHit.topY - 0.6) {
+      const wallHit = this.physics.findClimbableWall(this.pos, wishX, wishZ, probeDist, this.radius, 0.72);
+      if (wallHit && wallHit.box.id !== ignoreSameWallId && this.pos.y < wallHit.topY - 0.6) {
         this.isWallClimbing = true;
         this.isWallRunning = false;
         this.isWallSliding = false;
@@ -1221,6 +1595,49 @@ export class SpeedsterController {
         this.eventBus.emit('player:wallClimbStart', { pos: { ...this.pos }, normal: wallHit.normal });
         this._stepWallClimb(dt, input);
         return;
+      }
+    }
+
+    // 6b. Magnetic Lateral Wall-Run Entry (airborne alongside a skyscraper OR carving into a tall facade at sprint speed!)
+    if (this._wallCooldown <= 0 && !this.isSliding && !this.isWallClimbing) {
+      const canAirWallRun =
+        !this.isGrounded && horizSpd >= 10 && this.vel.y > -28 && (input.moveY >= -0.1 || Math.abs(input.moveX) > 0.12);
+      const canGroundWallRun = this.isGrounded && !this.isOnWater && horizSpd >= 18 && input.moveY > 0.25;
+      if (canAirWallRun || canGroundWallRun) {
+        const probeMax = canAirWallRun ? 0.95 : 0.62;
+        const latHit = this.physics.findLateralWall(
+          this.pos,
+          this.vel.x,
+          this.vel.z,
+          probeMax,
+          this.radius,
+          ignoreSameWallId
+        );
+        const passesGroundAngle = !canGroundWallRun || (latHit && latHit.intoWall >= 0.16);
+        if (latHit && passesGroundAngle) {
+          this.isWallRunning = true;
+          this.isWallClimbing = false;
+          this.isWallSliding = false;
+          this.isGrounded = false;
+          this.isOnWater = false;
+          this.airDashAvailable = true;
+          this.wallNormal = latHit.normal;
+          this.wallBox = latHit.box;
+          this.wallRunDir = latHit.wallRunDir;
+          this.wallRunSpeed = Math.max(22, Math.min(maxSpeed + 8, Math.max(horizSpd, this._airCarrySpeed) * 1.02));
+          if (canGroundWallRun) {
+            this.pos.y += 0.36;
+            this.wallRunVertVel = 4.4;
+          } else {
+            // Smoothly arrest downward fall velocity into an exhilarating horizontal wall-run glide!
+            this.wallRunVertVel = Math.max(-2.0, Math.min(8.5, this.vel.y * 0.45 + 2.8));
+          }
+          this._wallRunTimer = 0;
+          this.bumpCombo('WALL-RUN', 120);
+          this.eventBus.emit('player:wallRunStart', { pos: { ...this.pos }, normal: latHit.normal });
+          this._stepWallRun(dt, input);
+          return;
+        }
       }
     }
 
@@ -1287,9 +1704,11 @@ export class SpeedsterController {
         this.isWallRunning = false;
         this.isWallSliding = false;
         this.wallNormal = null;
-        this._wallCooldown = wallSlideJump ? 0.45 : 0.34;
+        this.wallBox = null;
+        this._wallCooldown = wallSlideJump ? 0.36 : 0.24;
         this.bumpCombo(wallSlideJump ? 'WALL-SLIDE KICK' : 'WALL-KICK', 140);
       }
+      this._airCarrySpeed = Math.max(this._airCarrySpeed, Math.hypot(this.vel.x, this.vel.z));
       this.isGrounded = false;
       this.isOnWater = false;
       this.groundedTicks = 0;
@@ -1353,24 +1772,10 @@ export class SpeedsterController {
       this.vel.y *= Math.max(0.76, 1 - 6.5 * dt);
     }
 
-    // 9. Gravity, Lateral Wall-Run Lift & Surge, and Wall-Slide Braking
+    // 9. Gravity & Controlled Wall-Slide Braking
     const baseGravity = 36.0 * this.config.gravityScale;
     let gravity = baseGravity;
-    if (this.isWallRunning) {
-      // Wall-run momentum surge + Overdrive trickle!
-      const wrSpd = Math.hypot(this.vel.x, this.vel.z);
-      if (wrSpd > 2 && wrSpd < maxSpeed) {
-        const boosted = Math.min(maxSpeed, wrSpd + 10 * dt);
-        const s = boosted / wrSpd;
-        this.vel.x *= s;
-        this.vel.z *= s;
-      }
-      this.addOverdrive(12 * flowPerks.regenMul * dt);
-      if (this.vel.y < 0) {
-        gravity = baseGravity * 0.2;
-        this.vel.y = Math.max(this.vel.y, -2.0);
-      }
-    } else if (this.isWallSliding && this.vel.y < 0) {
+    if (this.isWallSliding && this.vel.y < 0) {
       // Controlled skyscraper descent with friction sparks!
       gravity = baseGravity * 0.35;
       this.vel.y = Math.max(this.vel.y, -11.5);
@@ -1397,10 +1802,20 @@ export class SpeedsterController {
       if (res.wallNormal) latestWall = res.wallNormal;
 
       if (res.blockedNormal) {
-        const vn = this.vel.x * res.blockedNormal.x + this.vel.z * res.blockedNormal.z;
+        const bn = res.blockedNormal;
+        const vn = this.vel.x * bn.x + this.vel.z * bn.z;
         if (vn < 0) {
-          this.vel.x -= res.blockedNormal.x * vn;
-          this.vel.z -= res.blockedNormal.z * vn;
+          const preSpd = Math.hypot(this.vel.x, this.vel.z);
+          this.vel.x -= bn.x * vn;
+          this.vel.z -= bn.z * vn;
+          // Preserve glancing momentum when skimming a facade/edge instead of abruptly stalling!
+          const tangSpd = Math.hypot(this.vel.x, this.vel.z);
+          if (tangSpd > 4.0 && preSpd > tangSpd && tangSpd > Math.abs(vn) * 0.85) {
+            const preserved = Math.min(preSpd * 0.94, Math.max(tangSpd, preSpd * 0.88));
+            const scale = preserved / tangSpd;
+            this.vel.x *= scale;
+            this.vel.z *= scale;
+          }
         }
       }
     }
@@ -1466,6 +1881,7 @@ export class SpeedsterController {
       this.isWallRunning = false;
       this.isWallSliding = false;
       this.wallNormal = null;
+      this.wallBox = null;
       this.airTime = 0;
       this.airDashAvailable = true;
       this.groundedTicks++;
@@ -1476,8 +1892,31 @@ export class SpeedsterController {
       }
 
       if (wasAirborne && impactVel > 4.5) {
-        this.landingSquash = Math.min(0.45, impactVel * 0.018);
-        this.cameraDip = Math.min(0.5, impactVel * 0.015);
+        this.landingSquash = Math.min(0.42, impactVel * 0.016);
+        this.cameraDip = Math.min(0.45, impactVel * 0.013);
+
+        // AUTOMATIC FALL-TO-FORWARD MOMENTUM CARRY:
+        // Falling/landing NEVER kills your momentum — vertical drop energy converts cleanly into forward sprint!
+        if (wishMag > 0.1) {
+          const carryDirX = postHorizSpd > 6 ? this.vel.x * 0.55 + wishX * postHorizSpd * 0.45 : wishX;
+          const carryDirZ = postHorizSpd > 6 ? this.vel.z * 0.55 + wishZ * postHorizSpd * 0.45 : wishZ;
+          const carryLen = Math.hypot(carryDirX, carryDirZ) || 1;
+          const nx = carryDirX / carryLen;
+          const nz = carryDirZ / carryLen;
+          const fallConvert = Math.min(36, impactVel * 0.78);
+          const preserved = Math.max(postHorizSpd, this._airCarrySpeed * 0.9);
+          const carriedSpd = Math.min(maxSpeed, Math.max(preserved + fallConvert * 0.28, fallConvert + 12));
+          this.vel.x = nx * carriedSpd;
+          this.vel.z = nz * carriedSpd;
+          this.yaw = Math.atan2(nx, nz);
+        } else if (this._airCarrySpeed > postHorizSpd + 4 && postHorizSpd > 2) {
+          // Restore momentum if a rooftop ledge grazed us right before touchdown
+          const restored = Math.min(maxSpeed, this._airCarrySpeed * 0.88);
+          const scale = restored / postHorizSpd;
+          this.vel.x *= scale;
+          this.vel.z *= scale;
+        }
+
         let perfectLanding = false;
         if (impactVel >= 13 && (this._slideTapBuffer > 0 || input.slideJustPressed)) {
           perfectLanding = true;
@@ -1502,6 +1941,7 @@ export class SpeedsterController {
           perfectLanding,
         });
       }
+      this._airCarrySpeed = 0;
 
       // Execute armed pre-land jump buffer on exact frame 1 of real landing!
       if (this._jumpBufferTimer > 0) {
@@ -1533,9 +1973,11 @@ export class SpeedsterController {
         this.isWallRunning = false;
         this.isWallSliding = false;
         this.wallNormal = null;
+        this.wallBox = null;
         this.airTime = 0;
         this.airDashAvailable = true;
         this.groundedTicks++;
+        this._airCarrySpeed = 0;
         if (!this.wasOnWater) {
           this.bumpCombo('HYDRO-RUN', 150);
           this.eventBus.emit('player:waterRunStart', { pos: { ...this.pos }, speed: postHorizSpd, impactVel });
@@ -1576,21 +2018,16 @@ export class SpeedsterController {
       const wallTangSpd = latestWall
         ? Math.abs(this.vel.x * latestWall.z - this.vel.z * latestWall.x)
         : 0;
-      if (latestWall && this._wallCooldown <= 0 && horizSpd > 14 && wallTangSpd > 8.0 && this.vel.y > -16) {
-        if (!this.isWallRunning) {
-          this.bumpCombo('WALL-RUN', 100);
-          this.eventBus.emit('player:wallRunStart', { pos: { ...this.pos } });
-        }
-        this.isWallRunning = true;
-        this.isWallSliding = false;
-        this.airDashAvailable = true;
-        this.wallNormal = latestWall;
-        const vn = this.vel.x * latestWall.x + this.vel.z * latestWall.z;
-        if (vn < 0) {
-          this.vel.x -= latestWall.x * vn;
-          this.vel.z -= latestWall.z * vn;
-        }
-      } else if (latestWall && this._wallCooldown <= 0 && this.vel.y < -5.5) {
+      const wishAwayFromWall = latestWall && wishMag > 0.15 ? wishX * latestWall.x + wishZ * latestWall.z : 0;
+      // Only engage Wall-Slide when dropping slowly horizontally against a facade (never snag fast forward falls!)
+      if (
+        latestWall &&
+        this._wallCooldown <= 0 &&
+        this.vel.y < -5.5 &&
+        postHorizSpd < 12 &&
+        wallTangSpd < 8 &&
+        wishAwayFromWall <= 0.25
+      ) {
         // Controlled Wall-Slide down tall skyscraper facades!
         this.isWallRunning = false;
         this.isWallSliding = true;

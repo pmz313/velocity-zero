@@ -399,15 +399,16 @@ export class AvatarRig {
     this.bodyPivot.position.z = ctrl.isWallClimbing ? 0.35 : 0;
     this.bodyPivot.position.y = ctrl.isWallClimbing ? 0.85 : 0;
 
-    // Turn banking & wall-run tilt
-    let roll = ctrl.bankAngle;
+    // Smooth turn banking & expressive lateral wall-run tilt
+    let targetRoll = ctrl.bankAngle;
     if (ctrl.isWallRunning && ctrl.wallNormal) {
       const rightX = Math.cos(ctrl.yaw);
       const rightZ = -Math.sin(ctrl.yaw);
       const side = ctrl.wallNormal.x * rightX + ctrl.wallNormal.z * rightZ;
-      roll = side > 0 ? -0.45 : 0.45;
+      targetRoll = side > 0 ? -0.54 : 0.54;
     }
-    this.bodyPivot.rotation.z = roll;
+    this._smoothRoll = (this._smoothRoll ?? 0) + (targetRoll - (this._smoothRoll ?? 0)) * 0.24;
+    this.bodyPivot.rotation.z = this._smoothRoll;
 
     const phase = ctrl.stridePhase;
 
