@@ -387,7 +387,8 @@ let totalPropsTested = 0;
     `Holding S at 180 km/h MUST actively brake cleanly before reversing (vel.z=${ctrl.vel.z.toFixed(1)}, spd=${brakedSpd.toFixed(1)})`
   );
 
-  // Test B4: Falling MUST NOT stop momentum! Vertical drop onto street while holding W converts into forward sprint carry!
+  // Test B4: Falling MUST NOT stop momentum!
+  // B4a: Vertical drop onto street while holding W converts into forward sprint carry!
   ctrl.teleportTo({ x: 23, y: 32, z: 10, yaw: Math.PI }, true);
   ctrl.cameraYaw = 0;
   ctrl.isGrounded = false;
@@ -404,36 +405,77 @@ let totalPropsTested = 0;
   }
   assert.ok(ctrl.isGrounded, 'Runner must land on street during fall-carry test');
   assert.ok(
-    landedCarrySpd >= 24,
-    `Landing from a fall while holding W MUST carry strong forward momentum (>= 24 m/s), got ${landedCarrySpd.toFixed(1)} m/s`
+    landedCarrySpd >= 34,
+    `Landing from a fall while holding W MUST carry strong forward momentum (>= 34 m/s), got ${landedCarrySpd.toFixed(1)} m/s`
   );
 
-  // Test B5: Magnetic Lateral Wall-Running along skyscraper facade + Wall-Run Jump + Building-End Carry!
-  physics.addBox({ minX: 700, maxX: 716, minY: 0, maxY: 45, minZ: 680, maxZ: 740, tag: 'building', wallRunnable: true });
-  ctrl.teleportTo({ x: 699.2, y: 18, z: 732, yaw: Math.PI }, true);
+  // B4b: High-speed aerial landing (295 km/h) WITHOUT Shift held MUST NOT chop speed down to base 45 m/s maxSpeed!
+  ctrl.teleportTo({ x: 23, y: 18, z: 10, yaw: Math.PI }, true);
   ctrl.cameraYaw = 0;
   ctrl.isGrounded = false;
-  ctrl.vel.x = 6; // glancing toward west face (normal -1, 0)
-  ctrl.vel.y = -10; // falling!
-  ctrl.vel.z = -34; // fast parallel travel north!
-  let wallRunTicks = 0;
-  for (let i = 0; i < 30; i++) {
-    ctrl.step(DT, { ...IDLE, moveY: 1, boostHeld: true });
-    if (ctrl.isWallRunning) wallRunTicks++;
+  ctrl.vel.x = 0;
+  ctrl.vel.y = -18;
+  ctrl.vel.z = -82;
+  let hyperLandSpd = 0;
+  for (let i = 0; i < 80; i++) {
+    ctrl.step(DT, { ...IDLE, moveY: 1, boostHeld: false });
+    if (ctrl.isGrounded) {
+      hyperLandSpd = Math.hypot(ctrl.vel.x, ctrl.vel.z);
+      break;
+    }
   }
   assert.ok(
-    wallRunTicks >= 24,
-    `Glancing onto a tall building facade MUST lock into sustained magnetic lateral wall-run (got ${wallRunTicks}/30 ticks)`
+    hyperLandSpd >= 76,
+    `Landing from 82 m/s flight without Shift MUST preserve & surf momentum (>= 76 m/s, NOT chop to 45 m/s), got ${hyperLandSpd.toFixed(1)} m/s`
+  );
+
+  // B4c: Delayed-W Touchdown — dropping straight down while IDLE, then pressing W 100ms AFTER landing unleashes banked fall energy!
+  ctrl.teleportTo({ x: 23, y: 28, z: 10, yaw: Math.PI }, true);
+  ctrl.cameraYaw = 0;
+  ctrl.isGrounded = false;
+  ctrl.vel.x = 0;
+  ctrl.vel.y = -26;
+  ctrl.vel.z = 0;
+  for (let i = 0; i < 90 && !ctrl.isGrounded; i++) {
+    ctrl.step(DT, IDLE);
+  }
+  assert.ok(ctrl.isGrounded, 'Runner must land on street for delayed-W fall-bank test');
+  for (let i = 0; i < 5; i++) ctrl.step(DT, IDLE); // 83ms brief pause after touchdown
+  ctrl.step(DT, { ...IDLE, moveY: 1 }); // press W!
+  const bankedReleaseSpd = Math.hypot(ctrl.vel.x, ctrl.vel.z);
+  assert.ok(
+    bankedReleaseSpd >= 34,
+    `Pressing W within 280ms of landing from a drop MUST unleash banked fall energy (>= 34 m/s), got ${bankedReleaseSpd.toFixed(1)} m/s`
+  );
+
+  // Test B5: Magnetic Lateral Wall-Running along skyscraper facade (ZERO speed dip!) + Wall-Run Jump!
+  physics.addBox({ minX: 700, maxX: 716, minY: 0, maxY: 45, minZ: 680, maxZ: 740, tag: 'building', wallRunnable: true });
+  ctrl.teleportTo({ x: 698.4, y: 18, z: 734, yaw: Math.PI }, true);
+  ctrl.cameraYaw = 0;
+  ctrl.isGrounded = false;
+  ctrl.vel.x = 12; // high-speed glancing approach toward west face (normal -1, 0)
+  ctrl.vel.y = -12; // falling!
+  ctrl.vel.z = -58; // fast parallel travel north (~210 km/h)!
+  let wallRunTicks = 0;
+  let minSpdDuringWallRun = Infinity;
+  for (let i = 0; i < 24; i++) {
+    ctrl.step(DT, { ...IDLE, moveY: 1, boostHeld: true });
+    if (ctrl.isWallRunning) wallRunTicks++;
+    if (ctrl.horizontalSpeed < minSpdDuringWallRun) minSpdDuringWallRun = ctrl.horizontalSpeed;
+  }
+  assert.ok(
+    wallRunTicks >= 20,
+    `High-speed glancing approach onto tall facade MUST lock immediately into lateral wall-run (got ${wallRunTicks}/24 ticks)`
   );
   assert.ok(
-    ctrl.pos.y > 14 && ctrl.horizontalSpeed >= 34,
-    `Magnetic wall-run must arrest fall and accelerate along facade (y=${ctrl.pos.y.toFixed(1)}, spd=${ctrl.horizontalSpeed.toFixed(1)})`
+    minSpdDuringWallRun >= 54,
+    `Locking into lateral wall-run from high speed MUST have ZERO speed dip (minSpd=${minSpdDuringWallRun.toFixed(1)} m/s)`
   );
   // Wall-Run Jump launches cleanly outward & upward while preserving forward momentum!
   ctrl.step(DT, { ...IDLE, moveY: 1, jumpJustPressed: true, jumpHeld: true, boostHeld: true });
   assert.equal(ctrl.isWallRunning, false, 'Wall-Run Jump must detach from facade');
   assert.ok(
-    ctrl.vel.y >= 17 && ctrl.vel.x <= -14 && ctrl.vel.z <= -30,
+    ctrl.vel.y >= 17 && ctrl.vel.x <= -14 && ctrl.vel.z <= -45,
     `Wall-Run Jump must kick outward, upward, and carry full forward momentum (vel=${ctrl.vel.x.toFixed(1)},${ctrl.vel.y.toFixed(1)},${ctrl.vel.z.toFixed(1)})`
   );
 
