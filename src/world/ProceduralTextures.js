@@ -79,6 +79,20 @@ function createAsphaltSet() {
   ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
   ctx.fillRect(48, 0, 32, 256);
   ctx.fillRect(176, 0, 32, 256);
+
+  // Crisp solar-cyber dashed lane dividers & reflective road cat's-eye studs
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+  ctx.fillRect(124, 18, 8, 62);
+  ctx.fillRect(124, 146, 8, 62);
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.48)';
+  ctx.fillRect(125, 102, 6, 8);
+  ctx.fillRect(125, 230, 6, 8);
+
+  // Subtle asphalt shoulder edge pinstripes
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.36)';
+  ctx.fillRect(10, 0, 3, 256);
+  ctx.fillRect(243, 0, 3, 256);
+
   ctx.strokeStyle = 'rgba(10, 15, 28, 0.55)';
   ctx.lineWidth = 2;
   ctx.beginPath();

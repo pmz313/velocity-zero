@@ -676,8 +676,25 @@ export class HudController {
   syncSandboxUi(ghostInfo) {
     const c = this.simConfig;
     const isRace = c.mode === 'race';
-    const modeLabel = c.isSandbox ? 'SANDBOX' : c.isFreeRoam ? 'FREE ROAM' : isRace ? 'RACE' : 'RANKED';
-    const modeClass = c.isSandbox ? 'is-sandbox' : c.isFreeRoam ? 'is-freeroam' : isRace ? 'is-race' : 'is-ranked';
+    const isCollapse = c.mode === 'collapse';
+    const modeLabel = c.isSandbox
+      ? 'SANDBOX'
+      : isCollapse
+      ? 'COLLAPSE'
+      : c.isFreeRoam
+      ? 'FREE ROAM'
+      : isRace
+      ? 'RACE'
+      : 'RANKED';
+    const modeClass = c.isSandbox
+      ? 'is-sandbox'
+      : isCollapse
+      ? 'is-collapse'
+      : c.isFreeRoam
+      ? 'is-freeroam'
+      : isRace
+      ? 'is-race'
+      : 'is-ranked';
 
     this.el.modeBadge.textContent = modeLabel;
     this.el.modeBadge.className = `hud-badge ${modeClass}`;
@@ -686,7 +703,7 @@ export class HudController {
     if (this.el.pauseModeSelect) this.el.pauseModeSelect.value = c.mode;
     if (this.el.titleModeSelect) this.el.titleModeSelect.value = c.mode;
 
-    const isCompetitive = c.mode === 'ranked' || c.mode === 'race';
+    const isCompetitive = c.mode === 'ranked' || c.mode === 'race' || isCollapse;
     this.el.sbxRankedGuard?.classList.toggle('is-hidden', !isCompetitive);
     this.el.sbxModeRow?.classList.toggle('is-hidden', isCompetitive);
     if (this.el.sbxModeToggle) this.el.sbxModeToggle.checked = Boolean(c.isSandbox);
@@ -756,7 +773,10 @@ export class HudController {
   showFinish(summary) {
     this.setPhotoMode(false);
     const ord = ['1ST', '2ND', '3RD', '4TH'];
-    if (summary.isRace && summary.raceRank) {
+    if (summary.isCollapse) {
+      this.el.finishTitle.textContent = summary.isNewPB ? 'NEW COLLAPSE RECORD!' : 'SWALLOWED BY COLLAPSE';
+      this.el.finishSub.textContent = `Seed ${summary.seed} · Survived ${summary.distanceMeters || 0}m · Best ${summary.bestDistance || summary.distanceMeters || 0}m`;
+    } else if (summary.isRace && summary.raceRank) {
       const place = ord[(summary.raceRank || 1) - 1] || `${summary.raceRank}TH`;
       this.el.finishTitle.textContent = summary.raceRank === 1 ? '1ST PLACE VICTORY!' : `${place} PLACE FINISH`;
       this.el.finishSub.textContent = summary.isNewPB
@@ -805,12 +825,21 @@ export class HudController {
       }
     }
 
-    this.el.finishStats.innerHTML = `
-      <div class="stat-tile"><div class="stat-tile-label">Time</div><div class="stat-tile-val">${formatTimeMs(summary.timeMs)}</div></div>
-      <div class="stat-tile"><div class="stat-tile-label">Top Speed</div><div class="stat-tile-val">${Math.round(summary.maxSpeed * 3.6)} km/h</div></div>
-      <div class="stat-tile"><div class="stat-tile-label">Flow Score</div><div class="stat-tile-val">${summary.flowScore || 0}</div></div>
-      <div class="stat-tile"><div class="stat-tile-label">Ops · Line</div><div class="stat-tile-val">${summary.dispatchesCleared} · ${summary.cleanRating}</div></div>
-    `;
+    if (summary.isCollapse) {
+      this.el.finishStats.innerHTML = `
+        <div class="stat-tile"><div class="stat-tile-label">Distance</div><div class="stat-tile-val">${summary.distanceMeters || 0} m</div></div>
+        <div class="stat-tile"><div class="stat-tile-label">Top Speed</div><div class="stat-tile-val">${Math.round(summary.maxSpeed * 3.6)} km/h</div></div>
+        <div class="stat-tile"><div class="stat-tile-label">Speed Orbs</div><div class="stat-tile-val">${summary.orbsCollected || 0}</div></div>
+        <div class="stat-tile"><div class="stat-tile-label">Perfect Landings</div><div class="stat-tile-val">${summary.perfectLandings || 0}</div></div>
+      `;
+    } else {
+      this.el.finishStats.innerHTML = `
+        <div class="stat-tile"><div class="stat-tile-label">Time</div><div class="stat-tile-val">${formatTimeMs(summary.timeMs)}</div></div>
+        <div class="stat-tile"><div class="stat-tile-label">Top Speed</div><div class="stat-tile-val">${Math.round(summary.maxSpeed * 3.6)} km/h</div></div>
+        <div class="stat-tile"><div class="stat-tile-label">Flow Score</div><div class="stat-tile-val">${summary.flowScore || 0}</div></div>
+        <div class="stat-tile"><div class="stat-tile-label">Ops · Line</div><div class="stat-tile-val">${summary.dispatchesCleared} · ${summary.cleanRating}</div></div>
+      `;
+    }
     this.el.finishOverlay.classList.remove('is-hidden');
   }
 
@@ -906,9 +935,16 @@ export class HudController {
       this.el.overdriveFill.style.transform = `scaleX(${(odPct / 100).toFixed(3)})`;
     }
 
+    const isCollapse = Boolean(t.isCollapse);
     const isOpenWorld = t.isFreeRoam || this.simConfig.isSandbox;
-    const isArmed = !isOpenWorld && t.runClockStarted === false;
-    const timeStr = isOpenWorld ? `${t.chunkLabel}` : isArmed ? 'READY · 00:00.000' : formatTimeMs(t.elapsedMs);
+    const isArmed = !isOpenWorld && !isCollapse && t.runClockStarted === false;
+    const timeStr = isCollapse
+      ? `${t.collapseDist || 0}m`
+      : isOpenWorld
+      ? `${t.chunkLabel}`
+      : isArmed
+      ? 'READY · 00:00.000'
+      : formatTimeMs(t.elapsedMs);
     if (prev.timeStr !== timeStr) {
       prev.timeStr = timeStr;
       this.el.timerValue.textContent = timeStr;
@@ -916,10 +952,14 @@ export class HudController {
     }
 
     const paceStr =
-      !isOpenWorld && !t.isRace && typeof t.ghostDeltaSec === 'number' && Number.isFinite(t.ghostDeltaSec)
+      !isOpenWorld && !isCollapse && !t.isRace && typeof t.ghostDeltaSec === 'number' && Number.isFinite(t.ghostDeltaSec)
         ? ` · ${t.ghostDeltaSec <= 0 ? '' : '+'}${t.ghostDeltaSec.toFixed(1)}s`
         : '';
-    const cpStr = isOpenWorld ? '' : `CP ${t.checkpointsPassed}/${t.checkpointsTotal}${paceStr}`;
+    const cpStr = isCollapse
+      ? `STORM ${t.collapseLead || 0}m`
+      : isOpenWorld
+      ? ''
+      : `CP ${t.checkpointsPassed}/${t.checkpointsTotal}${paceStr}`;
     if (prev.cpStr !== cpStr) {
       prev.cpStr = cpStr;
       this.el.cpValue.textContent = cpStr;

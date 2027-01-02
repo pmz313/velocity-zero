@@ -130,10 +130,11 @@ export class InputManager {
         return;
       }
 
-      if (!isTextField && !isSelect && (code === 'KeyP' || key === 'p')) {
+      if (!isTextField && (code === 'KeyP' || key === 'p')) {
         if (!e.repeat && (this.isInSession || this.isGameplayActive)) {
           e.preventDefault();
           e.stopPropagation();
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
           this.eventBus.emit('ui:togglePause');
         }
         return;
@@ -148,16 +149,17 @@ export class InputManager {
         return;
       }
 
-      if (isTextField || isSelect) {
-        return;
-      }
-
-      if (code === 'KeyB' || key === 'b') {
+      if (!isTextField && (code === 'KeyB' || key === 'b')) {
         if (!e.repeat && (this.isInSession || this.isGameplayActive)) {
           e.preventDefault();
           e.stopPropagation();
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
           this.eventBus.emit('ui:toggleSandbox');
         }
+        return;
+      }
+
+      if (isTextField || isSelect) {
         return;
       }
 

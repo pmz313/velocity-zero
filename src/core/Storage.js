@@ -40,6 +40,7 @@ export function createDefaultSave() {
     record: null, // Legacy / latest overall record mirror for backwards compatibility
     recordsBySeed: {}, // { [seed]: { bestTimeMs, maxSpeed, cleanRating, rescues, seed, splits, medal, recordedAt } }
     bestFlowBySeed: {}, // { [seed]: number }
+    bestCollapseBySeed: {}, // { [seed]: number } (meters survived)
     raceWinsBySeed: {}, // { [seed]: number }
     speedTrapsBySeed: {}, // { [seed]: { [trapId]: bestKmh } }
     settings: {
@@ -140,6 +141,13 @@ export class StorageManager {
           }
         }
       }
+      if (isPlainObject(parsed.bestCollapseBySeed)) {
+        for (const [k, v] of Object.entries(parsed.bestCollapseBySeed)) {
+          if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+            base.bestCollapseBySeed[k.slice(0, 32)] = Math.round(v);
+          }
+        }
+      }
       if (isPlainObject(parsed.raceWinsBySeed)) {
         for (const [k, v] of Object.entries(parsed.raceWinsBySeed)) {
           if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
@@ -227,6 +235,24 @@ export class StorageManager {
   getBestFlowForSeed(seed) {
     const key = String(seed || this.state.settings.citySeed || 'SOLAR-777').slice(0, 32);
     return this.state.bestFlowBySeed?.[key] || 0;
+  }
+
+  getBestCollapseForSeed(seed) {
+    const key = String(seed || this.state.settings.citySeed || 'SOLAR-777').slice(0, 32);
+    return this.state.bestCollapseBySeed?.[key] || 0;
+  }
+
+  recordCollapseDistance(seed, distMeters) {
+    const d = Math.max(0, Math.round(Number(distMeters) || 0));
+    const key = String(seed || this.state.settings.citySeed || 'SOLAR-777').slice(0, 32);
+    const prev = this.getBestCollapseForSeed(key);
+    const isNewPB = d > prev;
+    if (isNewPB) {
+      if (!this.state.bestCollapseBySeed) this.state.bestCollapseBySeed = {};
+      this.state.bestCollapseBySeed[key] = d;
+      this.save();
+    }
+    return { isNewPB, bestDistance: Math.max(prev, d) };
   }
 
   getRaceWinsForSeed(seed) {

@@ -326,3 +326,56 @@ export function createMachConeMaterial() {
     `,
   });
 }
+
+/**
+ * Towering Speed Force Collapse Storm Wall GLSL Shader for "Outrun the Collapse" mode:
+ * Roaring violet-crimson plasma curtain with vertical electric lightning veins,
+ * glowing ground horizon seam, and proximity danger pulse.
+ */
+export function createCollapseWallMaterial() {
+  return new ShaderMaterial({
+    transparent: true,
+    side: DoubleSide,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0.0 },
+      uDanger: { value: 0.0 },
+    },
+    vertexShader: `
+      uniform float uTime;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec3 p = position;
+        p.z += sin(p.x * 0.045 + uTime * 3.8) * 3.2 + cos(p.y * 0.08 - uTime * 5.2) * 1.8;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uDanger;
+      varying vec2 vUv;
+      void main() {
+        float x = vUv.x * 16.0;
+        float y = vUv.y;
+        float waveA = sin(x * 1.7 + uTime * 3.4 + sin(y * 8.0 - uTime * 4.5));
+        float waveB = cos(x * 3.9 - uTime * 5.2 + y * 11.0);
+        float bolt = pow(max(0.0, 1.0 - abs(sin(x * 2.2 + waveA * 0.55 - uTime * 2.4)) * 7.5), 2.5);
+        float curtain = 0.45 + 0.55 * (waveA * 0.5 + waveB * 0.5);
+        float baseSeam = exp(-y * 9.5);
+        float topFade = smoothstep(1.0, 0.55, y);
+        float sideFade = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
+
+        vec3 crimson = vec3(1.0, 0.14, 0.42);
+        vec3 violet = vec3(0.55, 0.12, 0.96);
+        vec3 electric = vec3(0.35, 0.92, 1.0);
+        vec3 col = mix(violet, crimson, clamp(curtain + uDanger * 0.35, 0.0, 1.0));
+        col = mix(col, electric, clamp(bolt * 0.85 + baseSeam * 0.55, 0.0, 1.0));
+
+        float alpha = (0.38 + curtain * 0.28 + bolt * 0.62 + baseSeam * 0.55) * topFade * sideFade * (0.76 + uDanger * 0.24);
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.92));
+      }
+    `,
+  });
+}

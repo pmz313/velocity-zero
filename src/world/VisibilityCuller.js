@@ -190,6 +190,10 @@ export class VisibilityCuller {
       if (chunk.detailMesh) chunk.detailMesh.visible = isLod0;
       if (chunk.treeBudMesh) chunk.treeBudMesh.visible = isLod0;
       if (chunk.treeMesh) chunk.treeMesh.visible = chunk._camDistSq <= 165 * 165;
+      if (chunk.lampMesh) chunk.lampMesh.visible = isLod0;
+      if (chunk.lampGlowMesh) chunk.lampGlowMesh.visible = isLod0;
+      if (chunk.hvacMesh) chunk.hvacMesh.visible = isLod0;
+      if (chunk.hvacGlowMesh) chunk.hvacGlowMesh.visible = isLod0;
       if (chunk.macroMesh) chunk.macroMesh.castShadow = chunk._camDistSq <= SHADOW_CAST_DIST_SQ;
       if (isLod0) lod0++;
       else lod1++;

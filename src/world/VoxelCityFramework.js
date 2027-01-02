@@ -12,6 +12,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
+  OctahedronGeometry,
   PlaneGeometry,
   RingGeometry,
   Shape,
@@ -56,19 +57,15 @@ export {
 
 /**
  * ============================================================================
- * VELOCITY // ZERO — INFINITE SEEDED VOXEL METROPOLIS ENGINE (v5.5)
+ * VELOCITY // ZERO — INFINITE SEEDED VOXEL METROPOLIS ENGINE (v10.0)
  * ============================================================================
  * Minecraft-style deterministic infinite chunk streaming + Grand Solar Lake &
  * Monumental Suspension Bridge landmark, unified 8x4 PBR Trim Sheet,
  * quantized merged chunks with baked per-vertex AO, 3-tier LOD + distant
- * skyline billboard impostors, and frustum + 2.5D skyscraper occlusion culling.
+ * skyline billboard impostors, KUBO Pass 2 lamps/HVACs, Neon Speed-Orb Chains,
+ * Overdrive Siphon Conduits, and diegetic Runner's Vision markers.
  */
 
-/**
- * Infinite Minecraft-style Seeded Voxel Metropolis World Manager.
- * Continuously streams chunks around the player, disposes out-of-range chunks,
- * maintains Ranked Circuit landmarks around origin, and supports Sandbox spawners.
- */
 export class VoxelCityWorld {
   constructor({ scene, physics, destruction, crowds }) {
     this.scene = scene;
@@ -97,6 +94,18 @@ export class VoxelCityWorld {
       targetD: 5.5,
       centerY: false,
     });
+    this._kuboLamp = buildKuboModelGeometries('cyber-lamp', {
+      targetW: 1.45,
+      targetH: 6.2,
+      targetD: 3.4,
+      centerY: false,
+    });
+    this._kuboHvac = buildKuboModelGeometries('rooftop-hvac', {
+      targetW: 3.0,
+      targetH: 2.0,
+      targetD: 3.0,
+      centerY: false,
+    });
     this._kuboTreeMat = new MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
@@ -104,9 +113,44 @@ export class VoxelCityWorld {
       metalness: 0.04,
       flatShading: true,
     });
+    this._kuboMetalMat = new MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.38,
+      metalness: 0.56,
+      flatShading: true,
+    });
     this._kuboTreeEmissiveMat = new MeshBasicMaterial({
       color: 0xffffff,
       vertexColors: true,
+    });
+    this._orbGeo = new OctahedronGeometry(0.56, 0);
+    this._orbMat = new MeshBasicMaterial({
+      color: 0x38e8ff,
+      transparent: true,
+      opacity: 0.94,
+    });
+    this._orbGoldMat = new MeshBasicMaterial({
+      color: 0xffd166,
+      transparent: true,
+      opacity: 0.95,
+    });
+    this._orbHaloGeo = new RingGeometry(0.72, 0.96, 14);
+    this._orbHaloMat = new MeshBasicMaterial({
+      color: 0x00e5ff,
+      transparent: true,
+      opacity: 0.55,
+      side: DoubleSide,
+      depthWrite: false,
+      blending: AdditiveBlending,
+    });
+    this._rvChevronGeo = new OctahedronGeometry(0.48, 0);
+    this._rvChevronMat = new MeshBasicMaterial({
+      color: 0x00f0ff,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      blending: AdditiveBlending,
     });
     this._unitBoxGeo = new BoxGeometry(1, 1, 1);
     this._ringGeo = new TorusGeometry(2.8, 0.24, 8, 22);
@@ -132,6 +176,9 @@ export class VoxelCityWorld {
     /** @type {Map<string, object>} */
     this.loadedChunks = new Map();
     this.animatedRings = [];
+    this.speedOrbs = [];
+    this.siphonNodes = [];
+    this.runnersVisionMarkers = [];
     this.checkpointMeshes = [];
     this.solidAuditManifest = [];
     this._lakeDisposables = { geos: [], mats: [] };
@@ -172,9 +219,10 @@ export class VoxelCityWorld {
 
   /**
    * Initializes a brand-new infinite Voxel Metropolis for `seed`, builds the Grand Solar Lake
-   * & Monumental Suspension Bridge landmark, and preloads the 5x5 grid around spawn.
+   * & Monumental Suspension Bridge landmark, and fast-preloads the inner 3x3 grid synchronously
+   * (outer chunks stream smoothly at 2/frame so boot never stalls the browser main thread!).
    */
-  initWorld(seed = DEFAULT_CITY_SEED) {
+  initWorld(seed = DEFAULT_CITY_SEED, { preloadRadius = 1 } = {}) {
     this.clearWorld();
     this.seedString = String(seed || DEFAULT_CITY_SEED).trim().toUpperCase().slice(0, 32) || DEFAULT_CITY_SEED;
     this.seedInt = hashSeedString(this.seedString);
@@ -187,8 +235,8 @@ export class VoxelCityWorld {
 
     this._buildGrandLakeAndBridge();
     this._buildRankedCircuitLandmarks();
-    // Synchronously preload initial 5x5 chunks around spawn (0, 0)
-    this.updateStreaming(this.spawn.x, this.spawn.z, Infinity);
+    // Synchronously preload inner 3x3 (9 chunks -> ~65% faster first paint!); outer ring streams on next frames
+    this.updateStreaming(this.spawn.x, this.spawn.z, Infinity, preloadRadius);
     return this.getWorldSummary();
   }
 
@@ -212,9 +260,10 @@ export class VoxelCityWorld {
    * Loads up to `maxLoads` new chunks per frame, unloads chunks beyond UNLOAD_RADIUS,
    * and refreshes the outer LOD 2 Skyline Billboard Impostor ring on chunk crossings.
    */
-  updateStreaming(wx, wz, maxLoads = 2) {
+  updateStreaming(wx, wz, maxLoads = 2, radiusOverride = null) {
     this.chunksChangedThisFrame = false;
     const { cx: pcx, cz: pcz } = this.worldToChunk(wx, wz);
+    const activeLoadRadius = typeof radiusOverride === 'number' ? radiusOverride : LOAD_RADIUS;
 
     // 1. Unload far chunks beyond hysteresis radius (releases GPU memory + colliders!)
     for (const [key, chunk] of this.loadedChunks) {
@@ -224,10 +273,10 @@ export class VoxelCityWorld {
       }
     }
 
-    // 2. Gather missing chunks within LOAD_RADIUS, sorted nearest-first so ahead-of-player loads immediately!
+    // 2. Gather missing chunks within activeLoadRadius, sorted nearest-first so ahead-of-player loads immediately!
     const missing = [];
-    for (let dx = -LOAD_RADIUS; dx <= LOAD_RADIUS; dx++) {
-      for (let dz = -LOAD_RADIUS; dz <= LOAD_RADIUS; dz++) {
+    for (let dx = -activeLoadRadius; dx <= activeLoadRadius; dx++) {
+      for (let dz = -activeLoadRadius; dz <= activeLoadRadius; dz++) {
         const cx = pcx + dx;
         const cz = pcz + dz;
         const key = this._chunkKey(cx, cz);
@@ -278,11 +327,44 @@ export class VoxelCityWorld {
     const batcher = new VoxelBatcher();
     const disposables = [];
     const chunkRings = [];
+    const chunkLamps = [];
+    const chunkHvacs = [];
     const chunkAuditBoxes = [];
     const chunkAuditRamps = [];
     const props = [];
     const crowds = [];
     const dispatches = [];
+
+    const addSpeedOrb = (x, y, z, gold = false) => {
+      const grp = new Group();
+      grp.position.set(x, y, z);
+      const core = new Mesh(this._orbGeo, gold ? this._orbGoldMat : this._orbMat);
+      const halo = new Mesh(this._orbHaloGeo, this._orbHaloMat);
+      grp.add(core, halo);
+      chunkGroup.add(grp);
+      this.speedOrbs.push({
+        x,
+        y,
+        z,
+        baseY: y,
+        gold,
+        mesh: grp,
+        core,
+        halo,
+        cooldown: 0,
+        chunkKey: key,
+      });
+    };
+
+    const addRunnersVision = (x, y, z, dirX = 0, dirZ = -1) => {
+      const m = new Mesh(this._rvChevronGeo, this._rvChevronMat);
+      m.position.set(x, y, z);
+      m.scale.set(1.15, 0.45, 1.85);
+      m.rotation.y = Math.atan2(dirX, dirZ);
+      m.visible = false;
+      chunkGroup.add(m);
+      this.runnersVisionMarkers.push({ x, y, z, baseY: y, mesh: m, chunkKey: key });
+    };
 
     const chunkRng = new SeededRNG(hashCoords(this.seedInt, cx, cz, 17));
 
@@ -838,11 +920,16 @@ export class VoxelCityWorld {
 
         // Rooftop parkour features (never overlapping HVAC vs Ramp)
         let hasHvac = false;
-        if (archStyle !== 'SF_PYRAMID' && archStyle !== 'NYC_BRICK' && topW >= 12 && topD >= 12 && bRng.chance(0.32)) {
+        if (archStyle !== 'SF_PYRAMID' && archStyle !== 'NYC_BRICK' && topW >= 12 && topD >= 12 && bRng.chance(0.36)) {
           hasHvac = true;
           const ox = bRng.range(-topW * 0.2, topW * 0.2);
           const oz = bRng.range(-topD * 0.2, topD * 0.2);
-          batcher.addBounds('concreteSlate', blockCenterX + ox - 1.5, blockCenterX + ox + 1.5, topY, topY + 2.0, blockCenterZ + oz - 1.5, blockCenterZ + oz + 1.5);
+          chunkHvacs.push({
+            x: blockCenterX + ox,
+            y: topY,
+            z: blockCenterZ + oz,
+            yaw: bRng.int(0, 3) * (Math.PI * 0.5),
+          });
           registerSolid(
             `hvac_${bx}_${bz}`,
             blockCenterX + ox - 1.5,
@@ -854,10 +941,20 @@ export class VoxelCityWorld {
             'wall',
             false
           );
-        } else if (!hasHvac && archStyle !== 'SF_PYRAMID' && topW >= 12 && topD >= 14 && bRng.chance(0.28)) {
+        } else if (!hasHvac && archStyle !== 'SF_PYRAMID' && topW >= 12 && topD >= 14 && bRng.chance(0.32)) {
           addRampToChunk({ x: blockCenterX, y: topY, z: blockCenterZ - 1.5, w: 6, d: 8, rise: 3.2, dir: '-z' }, `roof_ramp_${bx}_${bz}`);
-          // Diegetic Runner's Vision cyan launch lip mounted cleanly outside the front roof cornice
+          // Diegetic Runner's Vision cyan launch lip + pulsing velocity chevron + arching Neon Speed-Orb chain!
           batcher.add('trimCyan', blockCenterX, topY - 0.28, blockCenterZ - topD * 0.5 - 0.26, Math.min(10, topW * 0.65), 0.24, 0.36);
+          addRunnersVision(blockCenterX, topY + 3.9, blockCenterZ - 5.2, 0, -1);
+          for (let oi = 0; oi < 4; oi++) {
+            const arcT = oi / 3;
+            addSpeedOrb(
+              blockCenterX,
+              topY + 4.4 + Math.sin(arcT * Math.PI) * 3.4,
+              blockCenterZ - 8.5 - oi * 5.2,
+              oi === 3
+            );
+          }
         }
 
         // Diegetic magenta wall-run accent panel on tall canyon facades (cleanly offset from wall)
@@ -988,6 +1085,33 @@ export class VoxelCityWorld {
       if (chunkRng.chance(0.45)) {
         addSpeedRingToChunk({ x: aveX, y: STREET_Y + 5.5, z: aveZ + 12 });
       }
+      // KUBO Solar-Cyber Streetlamps along dry avenue sidewalks (also act as Overdrive Siphon conduits!)
+      const lampOffsets = [
+        { x: aveX - 8.4, z: aveZ - 14, yaw: Math.PI * 0.5 },
+        { x: aveX + 8.4, z: aveZ - 14, yaw: -Math.PI * 0.5 },
+        { x: aveX - 8.4, z: aveZ + 14, yaw: Math.PI * 0.5 },
+        { x: aveX + 8.4, z: aveZ + 14, yaw: -Math.PI * 0.5 },
+      ];
+      for (const lp of lampOffsets) {
+        if (!isInsideLakeBasin(lp.x, lp.z, 4)) {
+          chunkLamps.push({ x: lp.x, y: STREET_Y, z: lp.z, yaw: lp.yaw });
+          this.siphonNodes.push({
+            x: lp.x,
+            y: STREET_Y + 5.2,
+            z: lp.z,
+            chunkKey: key,
+            cooldown: 0,
+          });
+        }
+      }
+      // Avenue Neon Speed-Orb sightline chain guiding players toward boost pads & skylines!
+      if (chunkRng.chance(0.62) || (cx === 0 && cz === 0)) {
+        const orbX = cx === 0 && cz === 0 ? 0 : aveX;
+        const orbStartZ = cx === 0 && cz === 0 ? -12 : aveZ + 18;
+        for (let oi = 0; oi < 5; oi++) {
+          addSpeedOrb(orbX, STREET_Y + 1.55 + Math.sin((oi / 4) * Math.PI) * 0.55, orbStartZ - oi * 6.5, oi === 4);
+        }
+      }
       if (chunkRng.chance(0.38) || (cx === 0 && cz === 0)) {
         // Glowing Cyan Wind-Tunnel Updraft Vent (tall rising vortex + twin rings — unmistakable from 100m away!)
         const ux = cx === 0 && cz === 0 ? -9.5 : aveX - 6.8;
@@ -1006,6 +1130,7 @@ export class VoxelCityWorld {
         chunkGroup.add(ventRingHigh);
         this.animatedRings.push({ mesh: ventRing, chunkKey: key, dynamic: false, updraftBaseY: STREET_Y + 0.9, phase: 0 });
         this.animatedRings.push({ mesh: ventRingHigh, chunkKey: key, dynamic: false, updraftBaseY: STREET_Y + 0.9, phase: 0.5 });
+        addRunnersVision(ux, STREET_Y + 3.8, uz, 0, -1);
         this.physics.addTrigger({
           type: 'updraft',
           x: ux,
@@ -1084,6 +1209,64 @@ export class VoxelCityWorld {
       }
     }
 
+    // Flush studio-sculpted KUBO Voxel Streetlamps (1 solid + 1 emissive InstancedMesh per chunk!)
+    let lampMesh = null;
+    let lampGlowMesh = null;
+    if (chunkLamps.length > 0 && this._kuboLamp.opaque) {
+      lampMesh = new InstancedMesh(this._kuboLamp.opaque, this._kuboMetalMat, chunkLamps.length);
+      lampMesh.castShadow = false;
+      lampMesh.receiveShadow = true;
+      lampMesh.frustumCulled = false;
+      lampGlowMesh = this._kuboLamp.emissive
+        ? new InstancedMesh(this._kuboLamp.emissive, this._kuboTreeEmissiveMat, chunkLamps.length)
+        : null;
+      if (lampGlowMesh) lampGlowMesh.frustumCulled = false;
+      for (let i = 0; i < chunkLamps.length; i++) {
+        const lp = chunkLamps[i];
+        this._dummy.position.set(lp.x, lp.y, lp.z);
+        this._dummy.rotation.set(0, lp.yaw, 0);
+        this._dummy.scale.set(1, 1, 1);
+        this._dummy.updateMatrix();
+        lampMesh.setMatrixAt(i, this._dummy.matrix);
+        if (lampGlowMesh) lampGlowMesh.setMatrixAt(i, this._dummy.matrix);
+      }
+      lampMesh.instanceMatrix.needsUpdate = true;
+      chunkGroup.add(lampMesh);
+      if (lampGlowMesh) {
+        lampGlowMesh.instanceMatrix.needsUpdate = true;
+        chunkGroup.add(lampGlowMesh);
+      }
+    }
+
+    // Flush studio-sculpted KUBO Voxel Rooftop HVAC Units (1 solid + 1 emissive InstancedMesh per chunk!)
+    let hvacMesh = null;
+    let hvacGlowMesh = null;
+    if (chunkHvacs.length > 0 && this._kuboHvac.opaque) {
+      hvacMesh = new InstancedMesh(this._kuboHvac.opaque, this._kuboMetalMat, chunkHvacs.length);
+      hvacMesh.castShadow = false;
+      hvacMesh.receiveShadow = true;
+      hvacMesh.frustumCulled = false;
+      hvacGlowMesh = this._kuboHvac.emissive
+        ? new InstancedMesh(this._kuboHvac.emissive, this._kuboTreeEmissiveMat, chunkHvacs.length)
+        : null;
+      if (hvacGlowMesh) hvacGlowMesh.frustumCulled = false;
+      for (let i = 0; i < chunkHvacs.length; i++) {
+        const hv = chunkHvacs[i];
+        this._dummy.position.set(hv.x, hv.y, hv.z);
+        this._dummy.rotation.set(0, hv.yaw, 0);
+        this._dummy.scale.set(1, 1, 1);
+        this._dummy.updateMatrix();
+        hvacMesh.setMatrixAt(i, this._dummy.matrix);
+        if (hvacGlowMesh) hvacGlowMesh.setMatrixAt(i, this._dummy.matrix);
+      }
+      hvacMesh.instanceMatrix.needsUpdate = true;
+      chunkGroup.add(hvacMesh);
+      if (hvacGlowMesh) {
+        hvacGlowMesh.instanceMatrix.needsUpdate = true;
+        chunkGroup.add(hvacGlowMesh);
+      }
+    }
+
     this.worldGroup.add(chunkGroup);
 
     // Compute exact chunk AABB + tall skyscraper occluder footprints for Frustum & 2.5D Occlusion Culling
@@ -1123,6 +1306,10 @@ export class VoxelCityWorld {
       detailMesh: flushed.detailMesh,
       treeMesh,
       treeBudMesh,
+      lampMesh,
+      lampGlowMesh,
+      hvacMesh,
+      hvacGlowMesh,
       quantizedBytes: flushed.quantizedBytes,
       unquantizedBytes: flushed.unquantizedBytes,
       group: chunkGroup,
@@ -1148,6 +1335,9 @@ export class VoxelCityWorld {
     });
 
     this.animatedRings = this.animatedRings.filter((r) => r.chunkKey !== key);
+    this.speedOrbs = this.speedOrbs.filter((o) => o.chunkKey !== key);
+    this.siphonNodes = this.siphonNodes.filter((n) => n.chunkKey !== key);
+    this.runnersVisionMarkers = this.runnersVisionMarkers.filter((m) => m.chunkKey !== key);
     this.solidAuditManifest = this.solidAuditManifest.filter((m) => m.chunkKey !== key);
     this.physics.removeChunk(key);
     if (this.destruction) this.destruction.removeChunkProps(key);
@@ -1989,7 +2179,58 @@ export class VoxelCityWorld {
     }
   }
 
-  update(timeSec, playerPos = null, playerSpeed = 0) {
+  /**
+   * Finds the nearest glowing KUBO streetlamp / neon siphon conduit within `radius` meters
+   * for inFAMOUS-style Overdrive lightning siphoning!
+   */
+  sampleSiphonNode(x, y, z, dt = 1 / 60, radius = 9.5) {
+    let best = null;
+    let bestDistSq = radius * radius;
+    for (let i = 0; i < this.siphonNodes.length; i++) {
+      const n = this.siphonNodes[i];
+      if (n.cooldown > 0) n.cooldown = Math.max(0, n.cooldown - dt);
+      if (n.cooldown > 0) continue;
+      const dx = n.x - x;
+      const dy = (n.y - (y + 1.1)) * 0.6;
+      const dz = n.z - z;
+      const dSq = dx * dx + dy * dy + dz * dz;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = n;
+      }
+    }
+    if (best) {
+      best.cooldown = 1.6;
+    }
+    return best;
+  }
+
+  /**
+   * Checks and collects floating Neon Speed-Orbs near the speedster, returning collected orbs.
+   */
+  collectSpeedOrbs(x, y, z, dt = 1 / 60, radius = 2.8) {
+    const collected = [];
+    const rSq = radius * radius;
+    for (let i = 0; i < this.speedOrbs.length; i++) {
+      const orb = this.speedOrbs[i];
+      if (orb.cooldown > 0) {
+        orb.cooldown = Math.max(0, orb.cooldown - dt);
+        if (orb.cooldown <= 0) orb.mesh.visible = true;
+        continue;
+      }
+      const dx = orb.x - x;
+      const dy = orb.y - (y + 1.0);
+      const dz = orb.z - z;
+      if (dx * dx + dy * dy + dz * dz <= rSq) {
+        orb.cooldown = 14.0;
+        orb.mesh.visible = false;
+        collected.push(orb);
+      }
+    }
+    return collected;
+  }
+
+  update(timeSec, playerPos = null, playerSpeed = 0, playerYaw = Math.PI) {
     for (let i = 0; i < this.animatedRings.length; i++) {
       const entry = this.animatedRings[i];
       if (entry.updraftBaseY !== undefined) {
@@ -2002,6 +2243,41 @@ export class VoxelCityWorld {
         entry.mesh.rotation.z = timeSec * 2.2 + i;
       }
     }
+
+    // Animate Neon Speed-Orbs (floating crystalline diamonds + glowing spin halos)
+    for (let i = 0; i < this.speedOrbs.length; i++) {
+      const orb = this.speedOrbs[i];
+      if (!orb.mesh.visible) continue;
+      orb.mesh.position.y = orb.baseY + Math.sin(timeSec * 4.2 + i * 0.65) * 0.24;
+      orb.core.rotation.y = timeSec * 3.1 + i;
+      orb.halo.rotation.z = -timeSec * 2.4 + i;
+    }
+
+    // Diegetic "Runner's Vision" chevrons: pulse brightly ahead of runner when moving at speed!
+    if (playerPos) {
+      const fwdX = Math.sin(playerYaw);
+      const fwdZ = Math.cos(playerYaw);
+      const speedActive = playerSpeed > 14;
+      for (let i = 0; i < this.runnersVisionMarkers.length; i++) {
+        const rv = this.runnersVisionMarkers[i];
+        const dx = rv.x - playerPos.x;
+        const dz = rv.z - playerPos.z;
+        const distSq = dx * dx + dz * dz;
+        if (speedActive && distSq < 92 * 92 && distSq > 9) {
+          const dist = Math.sqrt(distSq);
+          const forwardDot = (dx * fwdX + dz * fwdZ) / dist;
+          if (forwardDot > 0.3) {
+            rv.mesh.visible = true;
+            const pulse = 1 + Math.sin(timeSec * 9.5 + i) * 0.22;
+            rv.mesh.position.y = rv.baseY + Math.sin(timeSec * 6.0 + i) * 0.35;
+            rv.mesh.scale.set(1.15 * pulse, 0.48 * pulse, 1.9 * pulse);
+            continue;
+          }
+        }
+        rv.mesh.visible = false;
+      }
+    }
+
     if (this.waterMaterial) {
       this.waterMaterial.uniforms.uTime.value = timeSec;
       if (playerPos) {
@@ -2054,6 +2330,9 @@ export class VoxelCityWorld {
     if (this.destruction) this.destruction.clearProps();
     if (this.crowds) this.crowds.clearAll();
     this.animatedRings.length = 0;
+    this.speedOrbs.length = 0;
+    this.siphonNodes.length = 0;
+    this.runnersVisionMarkers.length = 0;
     this.checkpointMeshes.length = 0;
     this.solidAuditManifest.length = 0;
     this._lastCenterChunkX = null;
@@ -2072,7 +2351,15 @@ export class VoxelCityWorld {
     this._updraftRingGeo.dispose();
     this._updraftVortexGeo.dispose();
     this._updraftVortexMat.dispose();
+    this._orbGeo.dispose();
+    this._orbMat.dispose();
+    this._orbGoldMat.dispose();
+    this._orbHaloGeo.dispose();
+    this._orbHaloMat.dispose();
+    this._rvChevronGeo.dispose();
+    this._rvChevronMat.dispose();
     this._kuboTreeMat.dispose();
+    this._kuboMetalMat.dispose();
     this._kuboTreeEmissiveMat.dispose();
     this.waterMaterial.dispose();
     this.trimMaterial.dispose();

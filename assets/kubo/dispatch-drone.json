@@ -1,0 +1,26 @@
+{
+  "name": "Cyber Dispatch Drone",
+  "size": 16,
+  "palette": "cyber",
+  "sky": "golden",
+  "ops": [
+    { "op": "mirror", "x": true, "y": false, "z": true },
+
+    { "op": "box", "from": [5, 5, 5], "to": [7, 9, 7], "color": 7 },
+    { "op": "box", "from": [6, 6, 6], "to": [7, 10, 7], "color": 1 },
+    { "op": "box", "from": [4, 7, 4], "to": [5, 8, 5], "color": 52 },
+
+    { "op": "box", "from": [2, 6, 2], "to": [4, 8, 4], "color": 51 },
+    { "op": "eraseBox", "from": [3, 6, 3], "to": [3, 8, 3] },
+    { "op": "voxel", "at": [3, 7, 3], "color": 61 },
+    { "op": "voxel", "at": [2, 6, 2], "color": 52 },
+
+    { "op": "voxel", "at": [6, 5, 6], "color": 61 },
+    { "op": "box", "from": [7, 11, 7], "to": [7, 12, 7], "color": 52 },
+    { "op": "voxel", "at": [7, 13, 7], "color": 61 },
+
+    { "op": "mirror", "x": false, "y": false, "z": false },
+    { "op": "box", "from": [6, 6, 10], "to": [9, 8, 10], "color": 61 },
+    { "op": "hollow" }
+  ]
+}

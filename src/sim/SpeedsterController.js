@@ -121,6 +121,21 @@ export class SpeedsterController {
     this._driftCooldown = 0;
     this._quickTurnCooldown = 0;
 
+    // v10.0 Inspired Parkour & Speedster Pack: Crouch-Charge Launch, Air-Tricks, Graded Landings, Siphon & Orbs
+    this.isChargingLaunch = false;
+    this.launchCharge = 0;
+    this.airTrickTimer = 0;
+    this.airTrickType = 0;
+    this.airTrickSpin = 0;
+    this._airTrickCooldown = 0;
+    this._airTrickCycle = 0;
+    this.lastLandingGrade = null;
+    this.landingGradeTimer = 0;
+    this.siphonGlowTimer = 0;
+    this.orbChainCount = 0;
+    this.orbChainTimer = 0;
+    this.mantleSlideTimer = 0;
+
     this.speed = 0;
     this.horizontalSpeed = 0;
     this.maxSpeedReached = 0;
@@ -205,6 +220,18 @@ export class SpeedsterController {
     this.isGrounded = false;
     this.wasGrounded = false;
     this.isSliding = false;
+    this.isChargingLaunch = false;
+    this.launchCharge = 0;
+    this.airTrickTimer = 0;
+    this.airTrickType = 0;
+    this.airTrickSpin = 0;
+    this._airTrickCooldown = 0;
+    this.lastLandingGrade = null;
+    this.landingGradeTimer = 0;
+    this.siphonGlowTimer = 0;
+    this.orbChainCount = 0;
+    this.orbChainTimer = 0;
+    this.mantleSlideTimer = 0;
     this.isOnWater = false;
     this.isSinking = false;
     this.sinkTimer = 0;
@@ -1250,22 +1277,110 @@ export class SpeedsterController {
     this.wasGrounded = this.isGrounded;
     this.wasOnWater = this.isOnWater;
 
-    // 3. Slide / Dive & Precision Landing Roll rhythm buffer (0ms coyote time untouched!)
+    // 3. Slide / Dive, Crouch-Charge Launch, Air-Tricks & Precision Landing Roll rhythm buffer (0ms coyote untouched!)
     if (this._slideTapBuffer > 0) this._slideTapBuffer = Math.max(0, this._slideTapBuffer - dt);
     if (this._postLandRollWindow > 0) this._postLandRollWindow = Math.max(0, this._postLandRollWindow - dt);
     if (this._wallSkimCooldown > 0) this._wallSkimCooldown = Math.max(0, this._wallSkimCooldown - dt);
+    if (this._airTrickCooldown > 0) this._airTrickCooldown = Math.max(0, this._airTrickCooldown - dt);
+    if (this.landingGradeTimer > 0) this.landingGradeTimer = Math.max(0, this.landingGradeTimer - dt);
+    if (this.siphonGlowTimer > 0) this.siphonGlowTimer = Math.max(0, this.siphonGlowTimer - dt);
+    if (this.mantleSlideTimer > 0) this.mantleSlideTimer = Math.max(0, this.mantleSlideTimer - dt);
+    if (this.orbChainTimer > 0) {
+      this.orbChainTimer = Math.max(0, this.orbChainTimer - dt);
+      if (this.orbChainTimer <= 0) this.orbChainCount = 0;
+    }
+    if (this.airTrickTimer > 0) {
+      this.airTrickTimer = Math.max(0, this.airTrickTimer - dt);
+      this.airTrickSpin = Math.min(1, 1 - this.airTrickTimer / 0.48);
+      if (this.airTrickTimer <= 0) this.airTrickType = 0;
+    }
 
     const wantsSlide = Boolean(input.slideHeld);
     if (input.slideJustPressed) {
       if (!this.isGrounded) {
         this._slideTapBuffer = 0.14;
-      } else if (this._postLandRollWindow > 0 && this._postLandImpactVel >= 13) {
+      } else if (this._postLandRollWindow > 0 && this._postLandImpactVel >= 11.5) {
         this._triggerPrecisionLanding(this._postLandImpactVel);
         this._postLandRollWindow = 0;
         this._postLandImpactVel = 0;
       }
     }
-    if (wantsSlide && !this.isSliding) {
+
+    // 3a. Sonic-Frontiers-inspired Crouch-Charge Lightning Launch (Hold E + Shift while slow/stationary!)
+    const canCharge =
+      this.isGrounded &&
+      !this.isOnWater &&
+      this.horizontalSpeed < 7.5 &&
+      wantsSlide &&
+      Boolean(input.boostHeld);
+    if (canCharge) {
+      if (!this.isChargingLaunch) {
+        this.isChargingLaunch = true;
+        this.launchCharge = 0.08;
+        this.eventBus.emit('player:chargeStart', { pos: { ...this.pos } });
+      }
+      this.launchCharge = Math.min(1.0, this.launchCharge + dt / 0.82);
+      // Damp residual drift to coil cleanly on the spot
+      this.vel.x *= Math.max(0, 1 - 14 * dt);
+      this.vel.z *= Math.max(0, 1 - 14 * dt);
+      // Allow aiming the launch direction with A/D or camera forward
+      if (Math.abs(input.moveX) > 0.15) {
+        this.yaw -= input.moveX * 2.8 * dt;
+      } else {
+        const camAimYaw = this.cameraYaw + Math.PI;
+        let diff = camAimYaw - this.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.yaw += diff * Math.min(1, 8 * dt);
+      }
+      this.isSliding = true;
+      this.landingSquash = 0.18 + this.launchCharge * 0.22;
+    } else if (this.isChargingLaunch) {
+      const charge = this.launchCharge;
+      this.isChargingLaunch = false;
+      this.launchCharge = 0;
+      if (charge >= 0.22 && this.isGrounded) {
+        const launchSpd = 32 + charge * 40; // Up to 72 m/s (~259 km/h) instant burst!
+        this.vel.x = Math.sin(this.yaw) * launchSpd;
+        this.vel.z = Math.cos(this.yaw) * launchSpd;
+        this.horizontalSpeed = launchSpd;
+        this.speed = launchSpd;
+        this._momentumSurfTimer = 0.95;
+        this._landingCoastTimer = 0.35;
+        this.isSliding = false;
+        this.landingSquash = -0.26;
+        this.bumpCombo(charge >= 0.85 ? 'MAX LIGHTNING LAUNCH' : 'LIGHTNING LAUNCH', Math.round(180 + charge * 180));
+        this.eventBus.emit('player:chargeLaunch', { pos: { ...this.pos }, charge, speed: launchSpd });
+      }
+    }
+
+    // 3b. Bomb-Rush-inspired Expressive Mid-Air Tricks (F while airborne — ZERO air-steering, pure style & Flow!)
+    if (
+      !this.isGrounded &&
+      !this.isWallRunning &&
+      !this.isWallClimbing &&
+      !this.isGrinding &&
+      this.airTime > 0.16 &&
+      this._airTrickCooldown <= 0 &&
+      Boolean(input.actJustPressed)
+    ) {
+      this._airTrickCycle = (this._airTrickCycle % 3) + 1;
+      this.airTrickType = this._airTrickCycle; // 1: 360 Corkscrew, 2: Lightning Frontflip, 3: Speed-Force Pose
+      this.airTrickTimer = 0.48;
+      this.airTrickSpin = 0;
+      this._airTrickCooldown = 0.56;
+      const trickNames = ['', '360° CORKSCREW', 'LIGHTNING FLIP', 'SPEED-FORCE POSE'];
+      const label = trickNames[this.airTrickType];
+      this.addOverdrive(14);
+      this.bumpCombo(label, 210);
+      this.eventBus.emit('player:airTrick', {
+        pos: { ...this.pos },
+        type: this.airTrickType,
+        label,
+      });
+    }
+
+    if (!this.isChargingLaunch && wantsSlide && !this.isSliding) {
       this.isSliding = true;
       this._driftTurnAccum = 0;
       if (this.isGrounded && this.horizontalSpeed > 12) {
@@ -1276,14 +1391,14 @@ export class SpeedsterController {
         this.vel.y = Math.min(this.vel.y, -30);
       }
       this.eventBus.emit('player:slideStart', { pos: { ...this.pos }, airborne: !this.isGrounded });
-    } else if (!wantsSlide && this.isSliding) {
+    } else if (!this.isChargingLaunch && !wantsSlide && this.isSliding) {
       // Release slide after carving a sharp corner >= 33° -> fire Kinetic Corner Drift Boost!
       if (this.isGrounded && this._driftTurnAccum >= 0.58 && this._driftCooldown <= 0 && this.horizontalSpeed >= 24) {
         this._triggerCornerDriftBoost();
       }
       this._driftTurnAccum = 0;
       this.isSliding = false;
-    } else if (!wantsSlide) {
+    } else if (!this.isChargingLaunch && !wantsSlide) {
       this.isSliding = false;
       this._driftTurnAccum = 0;
     }
@@ -1578,25 +1693,33 @@ export class SpeedsterController {
           const bx = moveDirX * 0.55 - ledge.normal.x * 0.45;
           const bz = moveDirZ * 0.55 - ledge.normal.z * 0.45;
           const bl = Math.hypot(bx, bz) || 1;
+          const mantleSlide = Boolean(input.slideHeld);
+          const finalSpd = mantleSlide ? Math.min(116, carrySpd + 9.5) : carrySpd;
           this.pos.x = ledge.landX;
           this.pos.y = ledge.topY + 0.05;
           this.pos.z = ledge.landZ;
-          this.vel.x = (bx / bl) * carrySpd;
-          this.vel.z = (bz / bl) * carrySpd;
-          this.vel.y = 2.6;
+          this.vel.x = (bx / bl) * finalSpd;
+          this.vel.z = (bz / bl) * finalSpd;
+          this.vel.y = mantleSlide ? 0.45 : 2.6;
           this.yaw = Math.atan2(this.vel.x, this.vel.z);
-          this.isGrounded = false;
+          this.isGrounded = mantleSlide;
+          this.isSliding = mantleSlide;
           this.isWallRunning = false;
           this.isWallSliding = false;
           this.airDashAvailable = true;
           this._vaultCooldown = 0.26;
           this._vaultAnimTimer = 0.24;
-          this._momentumSurfTimer = 0.7;
-          this._airCarrySpeed = Math.max(this._airCarrySpeed, carrySpd);
-          this.landingSquash = -0.18;
-          this.addOverdrive(12);
-          this.bumpCombo('LEDGE MANTLE', 150);
-          this.eventBus.emit('player:mantle', { pos: { ...this.pos }, topY: ledge.topY });
+          if (mantleSlide) this.mantleSlideTimer = 0.55;
+          this._momentumSurfTimer = mantleSlide ? 0.9 : 0.7;
+          this._airCarrySpeed = Math.max(this._airCarrySpeed, finalSpd);
+          this.landingSquash = mantleSlide ? 0.28 : -0.18;
+          this.addOverdrive(mantleSlide ? 18 : 12);
+          this.bumpCombo(mantleSlide ? 'MANTLE SLIDE' : 'LEDGE MANTLE', mantleSlide ? 230 : 150);
+          this.eventBus.emit(mantleSlide ? 'player:mantleSlide' : 'player:mantle', {
+            pos: { ...this.pos },
+            topY: ledge.topY,
+            speed: finalSpd,
+          });
         }
       } else if (this.isGrounded && horizSpd >= 10 && input.moveY > 0.3) {
         const obs = this.physics.findVaultOrMantleLedge(this.pos, moveDirX, moveDirZ, this.radius, 0.6, 1.95, probeDist);
@@ -2067,28 +2190,67 @@ export class SpeedsterController {
         }
 
         let perfectLanding = false;
-        if (impactVel >= 13 && (this._slideTapBuffer > 0 || input.slideJustPressed)) {
+        let landingGrade = null;
+        if (impactVel >= 11.5 && (this._slideTapBuffer > 0 || input.slideJustPressed)) {
           perfectLanding = true;
+          landingGrade = 'PERFECT';
           this._slideTapBuffer = 0;
           this._triggerPrecisionLanding(impactVel);
-        } else if (impactVel >= 13) {
-          this._postLandRollWindow = 0.14;
+        } else if (impactVel >= 11.5) {
+          this._postLandRollWindow = 0.15;
           this._postLandImpactVel = impactVel;
         }
-        const diveConverted = !perfectLanding && this.isSliding && impactVel > 10;
+        const diveConverted = !perfectLanding && this.isSliding && impactVel > 9.5;
         if (diveConverted) {
+          landingGrade = 'GREAT';
           const diveBoost = Math.min(26, impactVel * 0.68);
           this.vel.x += Math.sin(this.yaw) * diveBoost;
           this.vel.z += Math.cos(this.yaw) * diveBoost;
+          this._momentumSurfTimer = 0.9;
+          this.addOverdrive(20);
+          this.bumpCombo('GREAT LANDING', 210);
+          this.lastLandingGrade = 'GREAT';
+          this.landingGradeTimer = 1.15;
+          this.eventBus.emit('player:landingGrade', {
+            grade: 'GREAT',
+            pos: { ...this.pos },
+            impactVel,
+          });
+        } else if (!perfectLanding && impactVel >= 11.5 && Math.hypot(this.vel.x, this.vel.z) >= 34) {
+          landingGrade = 'GREAT';
+          const greatBoost = Math.min(14, impactVel * 0.36);
+          this.vel.x += Math.sin(this.yaw) * greatBoost;
+          this.vel.z += Math.cos(this.yaw) * greatBoost;
           this._momentumSurfTimer = 0.85;
-          this.addOverdrive(22);
-          this.bumpCombo('DIVE SURGE', 160);
+          this.addOverdrive(14);
+          this.bumpCombo('GREAT LANDING', 180);
+          this.lastLandingGrade = 'GREAT';
+          this.landingGradeTimer = 1.05;
+          this.eventBus.emit('player:landingGrade', {
+            grade: 'GREAT',
+            pos: { ...this.pos },
+            impactVel,
+          });
+        } else if (!perfectLanding && impactVel >= 8.5 && wishMag > 0.15) {
+          landingGrade = 'GOOD';
+          const goodBoost = Math.min(8, impactVel * 0.22);
+          this.vel.x += Math.sin(this.yaw) * goodBoost;
+          this.vel.z += Math.cos(this.yaw) * goodBoost;
+          this.addOverdrive(8);
+          this.lastLandingGrade = 'GOOD';
+          this.landingGradeTimer = 0.9;
+          this.eventBus.emit('player:landingGrade', {
+            grade: 'GOOD',
+            pos: { ...this.pos },
+            impactVel,
+          });
         }
         this.eventBus.emit('player:land', {
           pos: { ...this.pos },
           impactVel,
           diveConverted,
           perfectLanding,
+          landingGrade,
         });
       }
       this._airCarrySpeed = 0;
@@ -2248,18 +2410,65 @@ export class SpeedsterController {
   _triggerPrecisionLanding(impactVel) {
     const dirX = this.horizontalSpeed > 2 ? this.vel.x / this.horizontalSpeed : Math.sin(this.yaw);
     const dirZ = this.horizontalSpeed > 2 ? this.vel.z / this.horizontalSpeed : Math.cos(this.yaw);
-    const burst = Math.min(24, 15 + impactVel * 0.32);
+    const burst = Math.min(26, 16 + impactVel * 0.35);
     this.vel.x += dirX * burst;
     this.vel.z += dirZ * burst;
     this.horizontalSpeed = Math.hypot(this.vel.x, this.vel.z);
     this.speed = Math.hypot(this.vel.x, this.vel.y, this.vel.z);
+    this._momentumSurfTimer = 1.0;
     this.landingSquash = 0.38;
-    this.addOverdrive(22);
+    this.lastLandingGrade = 'PERFECT';
+    this.landingGradeTimer = 1.3;
+    this.addOverdrive(26);
     this.bumpCombo('PERFECT LANDING', 350);
     this.eventBus.emit('player:perfectLanding', {
       pos: { ...this.pos },
       impactVel,
       burst,
+    });
+    this.eventBus.emit('player:landingGrade', {
+      grade: 'PERFECT',
+      pos: { ...this.pos },
+      impactVel,
+    });
+  }
+
+  /**
+   * inFAMOUS-inspired Neon Speed-Orb collection: accelerates runner, refills Overdrive,
+   * and increments musical chain streak!
+   */
+  applySpeedOrb(orb) {
+    this.orbChainCount = Math.min(24, this.orbChainCount + 1);
+    this.orbChainTimer = 2.6;
+    const kick = orb?.gold ? 9.0 : 4.8;
+    const spd = Math.hypot(this.vel.x, this.vel.z);
+    const dirX = spd > 1 ? this.vel.x / spd : Math.sin(this.yaw);
+    const dirZ = spd > 1 ? this.vel.z / spd : Math.cos(this.yaw);
+    const nextSpd = Math.min(116, Math.max(spd + kick, 32));
+    this.vel.x = dirX * nextSpd;
+    this.vel.z = dirZ * nextSpd;
+    this.horizontalSpeed = nextSpd;
+    this.speed = Math.hypot(this.vel.x, this.vel.y, this.vel.z);
+    this._momentumSurfTimer = Math.max(this._momentumSurfTimer, 0.75);
+    this.addOverdrive(orb?.gold ? 22 : 10);
+    this.bumpCombo(orb?.gold ? 'APEX SPEED ORB' : 'SPEED ORB', orb?.gold ? 180 : 85);
+    this.eventBus.emit('player:speedOrb', {
+      pos: { x: orb.x, y: orb.y, z: orb.z },
+      gold: Boolean(orb?.gold),
+      chain: this.orbChainCount,
+    });
+  }
+
+  /**
+   * inFAMOUS-inspired Architecture Energy Siphoning: drains electric blue arcs from
+   * glowing KUBO streetlamps while running past at speed!
+   */
+  applySiphonPulse(node) {
+    this.siphonGlowTimer = 0.42;
+    this.addOverdrive(11);
+    this.eventBus.emit('player:siphon', {
+      from: { x: node.x, y: node.y, z: node.z },
+      to: { x: this.pos.x, y: this.pos.y + 1.2, z: this.pos.z },
     });
   }
 

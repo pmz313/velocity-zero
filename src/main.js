@@ -20,6 +20,7 @@ import { SpeedsterController, createDefaultSimConfig, VELOCITY_TIERS } from './s
 import { ReplaySystem } from './sim/ReplaySystem.js';
 import { RivalRaceSystem } from './sim/RivalRaceSystem.js';
 import { RogueSpeedsterSystem } from './sim/RogueSpeedsterSystem.js';
+import { CollapseChaseSystem } from './sim/CollapseChaseSystem.js';
 import { VoxelCityWorld } from './world/VoxelCityFramework.js';
 import { createProceduralEnvMap } from './world/ProceduralTextures.js';
 import { AvatarRig, TIER_COLORS } from './world/AvatarRig.js';
@@ -76,6 +77,9 @@ class GameApp {
     this.replay = new ReplaySystem({ storage: this.storage });
     this.raceSystem = new RivalRaceSystem({ eventBus: this.eventBus });
     this.rogueSystem = new RogueSpeedsterSystem({ eventBus: this.eventBus });
+    this.collapseSystem = new CollapseChaseSystem({ eventBus: this.eventBus });
+    this.windowFocused = true;
+    this._idleRenderAccum = 0;
     this.circuitMedalTimes = null;
     this.sound = new SoundEngine({ storage: this.storage });
     this.vfx = new VfxPool({
@@ -658,10 +662,86 @@ class GameApp {
       this._camShake = Math.max(this._camShake, 0.24);
       this.hud.pushToast(`${label.split(' ')[0]} CLEARED`, '#22c55e');
     });
+
+    // v10.0 Speedster Flow, Orbs, Siphon, Graded Landings, Tricks, Charge Launch & Collapse Chase events!
+    this.eventBus.on('player:landingGrade', ({ grade, pos }) => {
+      this.sound.playLandingGrade(grade);
+      if (grade === 'PERFECT') {
+        if (this.collapseSystem.active) this.collapseSystem.perfectLandings++;
+        this.vfx.triggerGradeBanner('PERFECT LANDING!', '#ffb703', 1.05);
+      } else if (grade === 'GREAT') {
+        this.vfx.spawnShockwave(pos, 0x00e5ff, 6.8, 0.34);
+        this.vfx.spawnSparkBurst(pos, 0x00e5ff, 12, 9, 4.5);
+        this._fovKick = Math.max(this._fovKick, 6);
+        this.vfx.triggerGradeBanner('GREAT LANDING', '#00e5ff', 0.9);
+      } else if (grade === 'GOOD') {
+        this.vfx.spawnSparkBurst(pos, 0x7dd3fc, 7, 7, 3.5);
+        this.vfx.triggerGradeBanner('GOOD LANDING', '#93c5fd', 0.72);
+      }
+    });
+
+    this.eventBus.on('player:speedOrb', ({ pos, gold, chain }) => {
+      this.sound.playSpeedOrb(chain, gold);
+      if (this.collapseSystem.active) this.collapseSystem.orbsCollected++;
+      const col = gold ? 0xffd166 : 0x38e8ff;
+      this.vfx.spawnShockwave(pos, col, gold ? 6.2 : 3.8, 0.28);
+      this.vfx.spawnSparkBurst(pos, col, gold ? 14 : 7, 9, 4.5);
+      this._fovKick = Math.max(this._fovKick, gold ? 7 : 3.5);
+    });
+
+    this.eventBus.on('player:siphon', ({ from, to }) => {
+      this.sound.playSiphon();
+      this.vfx.spawnLightningStreak(
+        new Vector3(from.x, from.y, from.z),
+        new Vector3(to.x, to.y, to.z),
+        0x00e5ff,
+        0.18,
+        0.34,
+        0.095,
+        this.camera.position
+      );
+      this.vfx.spawnSparkBurst(to, 0x38bdf8, 6, 6, 3);
+    });
+
+    this.eventBus.on('player:airTrick', ({ pos, label }) => {
+      this.sound.playAirTrick();
+      this.vfx.spawnSparkBurst({ x: pos.x, y: pos.y + 1.0, z: pos.z }, 0x38e8ff, 12, 8.5, 4);
+      this.vfx.triggerGradeBanner(label, '#38e8ff', 0.85);
+    });
+
+    this.eventBus.on('player:mantleSlide', ({ pos }) => {
+      this.sound.playSlide(false);
+      this.vfx.spawnShockwave(pos, 0xffb703, 5.8, 0.32);
+      this.vfx.spawnSparkBurst(pos, 0xffb703, 14, 10, 4);
+      this._fovKick = Math.max(this._fovKick, 7);
+      this.vfx.triggerGradeBanner('MANTLE SLIDE!', '#ffb703', 0.85);
+    });
+
+    this.eventBus.on('player:chargeLaunch', ({ pos, charge }) => {
+      this.sound.playChargeLaunch(charge);
+      this.vfx.spawnSonicBoom(pos, this.controller.yaw, charge >= 0.8 ? 0xffd166 : 0x00e5ff, 11 + charge * 5, 0.44);
+      this.vfx.spawnShockwave(pos, charge >= 0.8 ? 0xffd166 : 0x00e5ff, 9.5, 0.42);
+      this.vfx.spawnSparkBurst(pos, charge >= 0.8 ? 0xffd166 : 0x00e5ff, 22, 13, 5);
+      this.vfx.triggerScreenFlash(charge >= 0.8 ? 0xffd166 : 0x00e5ff, 0.25);
+      this._fovKick = Math.max(this._fovKick, 11);
+      this._camShake = Math.max(this._camShake, 0.26);
+      this.vfx.triggerGradeBanner(charge >= 0.8 ? 'MAX LIGHTNING LAUNCH!' : 'LIGHTNING LAUNCH!', '#38e8ff', 0.9);
+    });
+
+    this.eventBus.on('collapse:caught', (stats) => {
+      this._handleCollapseFinish(stats);
+    });
   }
 
   _wireResilienceGuards() {
     window.addEventListener('resize', () => this.handleResize());
+    window.addEventListener('focus', () => {
+      this.windowFocused = true;
+      this._lastRafTime = performance.now();
+    });
+    window.addEventListener('blur', () => {
+      this.windowFocused = false;
+    });
     window.addEventListener('error', (event) => {
       this.hud.showError(`Runtime error caught safely: ${event.message || 'Unknown error'}`);
     });
@@ -774,15 +854,17 @@ class GameApp {
   }
 
   setRunMode(mode) {
-    const cleanMode = ['ranked', 'race', 'freeroam', 'sandbox'].includes(mode) ? mode : 'freeroam';
+    const cleanMode = ['ranked', 'race', 'freeroam', 'sandbox', 'collapse'].includes(mode) ? mode : 'freeroam';
     this.simConfig.mode = cleanMode;
     this.simConfig.isSandbox = cleanMode === 'sandbox';
     this.simConfig.isFreeRoam = cleanMode === 'freeroam';
     const isCircuit = cleanMode === 'ranked' || cleanMode === 'race';
     this.world.setCircuitVisible(isCircuit);
-    this.crowds.setBypassDispatches(this.storage.state.settings.profile === 'time-trial' || cleanMode === 'race');
+    this.crowds.setBypassDispatches(
+      this.storage.state.settings.profile === 'time-trial' || cleanMode === 'race' || cleanMode === 'collapse'
+    );
 
-    if (isCircuit) {
+    if (isCircuit || cleanMode === 'collapse') {
       this.simConfig.infiniteOverdrive = false;
       this.simConfig.gravityScale = 1.0;
       this.simConfig.airDragScale = 1.0;
@@ -801,24 +883,30 @@ class GameApp {
       this.raceSystem.reset({ active: false });
       this.rivalVisuals.reset([]);
       this.rogueSystem.reset({ active: true });
+      this.collapseSystem.reset({ active: false, startZ: this.world.spawn.z });
+      this.vfx.setCollapseState({ active: false });
     } else {
       this.raceSystem.reset({ active: false });
       this.rivalVisuals.reset([]);
       this.rogueSystem.reset({ active: false });
       this.rogueRig.root.visible = false;
+      this.collapseSystem.reset({ active: false, startZ: this.world.spawn.z });
+      this.vfx.setCollapseState({ active: false });
     }
     this.hud.syncSandboxUi(this._describeGhostStatus());
   }
 
   startRun(mode = 'freeroam') {
     this.sound.ensureUnlocked();
-    const cleanMode = ['ranked', 'race', 'freeroam', 'sandbox'].includes(mode) ? mode : 'freeroam';
+    const cleanMode = ['ranked', 'race', 'freeroam', 'sandbox', 'collapse'].includes(mode) ? mode : 'freeroam';
     this.simConfig.mode = cleanMode;
     this.simConfig.isSandbox = cleanMode === 'sandbox';
     this.simConfig.isFreeRoam = cleanMode === 'freeroam';
     const isCircuit = cleanMode === 'ranked' || cleanMode === 'race';
     this.world.setCircuitVisible(isCircuit);
-    this.crowds.setBypassDispatches(this.storage.state.settings.profile === 'time-trial' || cleanMode === 'race');
+    this.crowds.setBypassDispatches(
+      this.storage.state.settings.profile === 'time-trial' || cleanMode === 'race' || cleanMode === 'collapse'
+    );
 
     if (cleanMode !== 'sandbox') {
       this.simConfig.infiniteOverdrive = false;
@@ -850,8 +938,9 @@ class GameApp {
       this.world.clearRingChain();
       this.world.clearDynamicSpawns();
       const isCircuit = this.simConfig.mode === 'ranked' || this.simConfig.mode === 'race';
+      const isCollapse = this.simConfig.mode === 'collapse';
       this.world.setCircuitVisible(isCircuit);
-      this.world.updateStreaming(this.world.spawn.x, this.world.spawn.z, Infinity);
+      this.world.updateStreaming(this.world.spawn.x, this.world.spawn.z, Infinity, 1);
       this.destruction.resetAllIntact();
       this.crowds.resetLiveEntities();
       this.traffic.resetAround(this.world.spawn.x, this.world.spawn.z);
@@ -859,6 +948,13 @@ class GameApp {
       this.avatar.updateFromController(this.controller);
       this.vfx.resetTrails(this.avatar);
       this.vfx.setDraftCharge(0);
+      this.collapseSystem.reset({ active: isCollapse, startZ: this.world.spawn.z });
+      this.vfx.setCollapseState({
+        active: isCollapse,
+        wallZ: this.collapseSystem.wallZ,
+        playerX: this.world.spawn.x,
+        dangerFactor: 0,
+      });
       this.replay.startRun(this.world.seedString, { usePaceFallback: this.simConfig.mode === 'ranked' });
       this.ghostRig.root.visible = false;
       this.raceSystem.reset({
@@ -873,6 +969,9 @@ class GameApp {
       if (!openName) this.drawerPaused = false;
       this.input.setInSession(true);
       this.input.setGameplayActive(!openName || openName === 'debug');
+      if (isCollapse) {
+        this.vfx.triggerGradeBanner('OUTRUN THE COLLAPSE!', '#ff2e97', 1.25);
+      }
     } catch (err) {
       this.hud.showError(`Restart recovery triggered: ${err?.message || err}`);
     } finally {
@@ -1058,6 +1157,35 @@ class GameApp {
     });
   }
 
+  _handleCollapseFinish(stats) {
+    if (this.mode !== 'PLAYING') return;
+    this.mode = 'FINISHED';
+    this.controller.bankFlowScore();
+    this.sound.playCollapseCaught();
+    this.vfx.triggerScreenFlash(0xff2e97, 0.45);
+    this._camShake = Math.max(this._camShake, 0.42);
+    this.input.setInSession(false);
+    this.input.setGameplayActive(false);
+
+    const rec = this.storage.recordCollapseDistance(this.world.seedString, stats.distanceMeters);
+    this.hud.showFinish({
+      seed: this.world.seedString,
+      timeMs: Math.round((stats.elapsedSec || 0) * 1000),
+      maxSpeed: this.controller.maxSpeedReached,
+      cleanRating: this.destruction.getCleanChaosRating(),
+      flowScore: this.controller.flowScore,
+      dispatchesCleared: this.crowds.stats.dispatchesCleared,
+      isSandbox: false,
+      practiceGraceUsed: false,
+      isCollapse: true,
+      isNewPB: rec.isNewPB,
+      distanceMeters: stats.distanceMeters,
+      bestDistance: rec.bestDistance,
+      orbsCollected: stats.orbsCollected || 0,
+      perfectLandings: stats.perfectLandings || 0,
+    });
+  }
+
   exportDiagnostics() {
     const report = this.storage.buildSanitizedDiagnostics(this._buildDebugStats());
     const json = JSON.stringify(report, null, 2);
@@ -1090,6 +1218,8 @@ class GameApp {
       'Sim Mode': `${this.simConfig.mode.toUpperCase()} @ ${this.simConfig.timeScale.toFixed(2)}x`,
       State: this.controller.isSinking
         ? 'SINKING (WATER)'
+        : this.controller.isChargingLaunch
+        ? `CHARGING (${Math.round(this.controller.launchCharge * 100)}%)`
         : this.controller.isGrinding
         ? 'RAIL GRIND'
         : this.controller.isWallClimbing
@@ -1101,6 +1231,8 @@ class GameApp {
         : 'AIRBORNE',
       'Race / Draft': this.raceSystem.active
         ? `P${this.raceSystem.playerRank}/${this.raceSystem.totalRacers} · Draft ${Math.round(this.raceSystem.draftCharge * 100)}%`
+        : this.collapseSystem.active
+        ? `Dist ${Math.round(this.collapseSystem.distanceMeters)}m · Lead ${Math.round(this.collapseSystem.leadMeters)}m`
         : `Draft ${Math.round(this.raceSystem.draftCharge * 100)}%`,
       'Ground Ray': this.controller.groundHit
         ? `${this.controller.groundHit.distance.toFixed(3)}m (${this.controller.groundHit.tag})`
@@ -1145,9 +1277,30 @@ class GameApp {
     }
     this.destruction.checkShattersBeforeMove(this.controller);
     this.controller.step(dt, input);
+
+    // Collect floating Neon Speed-Orbs (inFAMOUS-inspired rooftop & avenue speed chains!)
+    const orbs = this.world.collectSpeedOrbs(this.controller.pos.x, this.controller.pos.y, this.controller.pos.z, worldDt);
+    for (let i = 0; i < orbs.length; i++) {
+      this.controller.applySpeedOrb(orbs[i]);
+    }
+
+    // Siphon Overdrive lightning from glowing KUBO streetlamps while running past at speed!
+    if (this.controller.horizontalSpeed >= 20 && this.controller.overdrive < 99) {
+      const node = this.world.sampleSiphonNode(
+        this.controller.pos.x,
+        this.controller.pos.y,
+        this.controller.pos.z,
+        worldDt
+      );
+      if (node) this.controller.applySiphonPulse(node);
+    }
+
     const ghostSample = this.replay.sampleGhost(this.runElapsedMs, this.world.seedString);
     if (this.runClockStarted) {
       this.raceSystem.step(dt, this.controller, this.runElapsedMs, ghostSample);
+    }
+    if (this.collapseSystem.active) {
+      this.collapseSystem.step(worldDt, this.controller);
     }
     this.rogueSystem.step(worldDt, this.controller, this.physics, {
       enabled: this.simConfig.mode === 'freeroam',
@@ -1165,7 +1318,7 @@ class GameApp {
 
   _updateCameraAndRender(frameDt, worldFrameDt = frameDt) {
     const activeSpd = this.controller.isWallClimbing ? this.controller.speed : this.controller.horizontalSpeed;
-    this.world.update(this.worldTimeSec, this.controller.pos, activeSpd);
+    this.world.update(this.worldTimeSec, this.controller.pos, activeSpd, this.controller.yaw);
 
     if (this.mode === 'TITLE') {
       const a = this.totalTimeSec * 0.14;
@@ -1337,10 +1490,21 @@ class GameApp {
       this._camActual.set(finalX, finalY, finalZ);
 
       this.vfx.setDraftCharge(this.raceSystem.draftCharge);
+      this.vfx.setCollapseState({
+        active: this.collapseSystem.active,
+        wallZ: this.collapseSystem.wallZ,
+        playerX: this.controller.pos.x,
+        dangerFactor: this.collapseSystem.dangerFactor,
+      });
+      if (this.collapseSystem.active && this.collapseSystem.dangerFactor > 0.35) {
+        this._camShake = Math.max(this._camShake, this.collapseSystem.dangerFactor * 0.08);
+      }
       this.vfx.update(frameDt, this.controller, this.avatar, this.camera, worldFrameDt);
       this.sound.updateWind(activeSpd, this.controller.isBoosting, {
         focusFactor: this.controller.focusFactor,
         draftCharge: this.raceSystem.draftCharge,
+        launchCharge: this.controller.isChargingLaunch ? this.controller.launchCharge : 0,
+        collapseDanger: this.collapseSystem.active ? this.collapseSystem.dangerFactor : 0,
         isGrinding: this.controller.isGrinding,
         isWallSliding: this.controller.isWallSliding,
         comboCount: this.controller.comboCount,
@@ -1441,6 +1605,9 @@ class GameApp {
         ghostDeltaSec,
         isFreeRoam: this.simConfig.isFreeRoam,
         isRace: this.simConfig.mode === 'race',
+        isCollapse: this.simConfig.mode === 'collapse',
+        collapseDist: Math.round(this.collapseSystem.distanceMeters || 0),
+        collapseLead: Math.max(0, Math.round(this.collapseSystem.leadMeters || 0)),
         raceRank: this.raceSystem.playerRank,
         totalRacers: this.raceSystem.totalRacers,
         isDrafting: this.raceSystem.isDrafting,
@@ -1496,6 +1663,16 @@ class GameApp {
       }
 
       const rawDt = Math.max(0, (now - this._lastRafTime) / 1000);
+      // Throttle idle Title Screen / unfocused window to ~20-24 FPS so background tabs never starve CPU/WebGL!
+      if ((this.mode === 'TITLE' || !this.windowFocused) && !this.debugFrozen) {
+        this._idleRenderAccum += rawDt;
+        const idleStep = this.windowFocused ? 0.042 : 0.1;
+        if (this._idleRenderAccum < idleStep) {
+          this._lastRafTime = now;
+          return;
+        }
+        this._idleRenderAccum = 0;
+      }
       this._lastRafTime = now;
       this.lastFrameMs = rawDt * 1000;
 

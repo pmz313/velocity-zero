@@ -128,30 +128,43 @@ export class RogueSpeedsterSystem {
       return null;
     }
 
-    // Make crisp 90° avenue turns — bias toward player's corridor when > 80m away & steer clear of lake basin
+    // Make crisp 90° avenue turns ONLY at street intersections so Rogues NEVER phase through buildings!
+    const nearestAveX = Math.round((r.pos.x - CELL_PITCH * 0.5) / CELL_PITCH) * CELL_PITCH + CELL_PITCH * 0.5;
+    const nearestAveZ = Math.round((r.pos.z - CELL_PITCH * 0.5) / CELL_PITCH) * CELL_PITCH + CELL_PITCH * 0.5;
+    const atIntersection = Math.abs(r.pos.x - nearestAveX) < 4.5 && Math.abs(r.pos.z - nearestAveZ) < 4.5;
+
     const nextCheckX = r.pos.x + r.dirX * 26;
     const nextCheckZ = r.pos.z + r.dirZ * 26;
+    const lakeAhead = isInsideLakeBasin(nextCheckX, nextCheckZ, 12);
     const headingAway = dist > 85 && r.dirX * dxToP + r.dirZ * dzToP < -0.25 * dist;
-    if (r.turnTimer <= 0 || headingAway || isInsideLakeBasin(nextCheckX, nextCheckZ, 12)) {
-      r.turnTimer = 3.4 + (this.rosterIndex % 3) * 0.7;
-      const cands = [
-        { x: -r.dirZ, z: r.dirX },
-        { x: r.dirZ, z: -r.dirX },
-      ];
-      if (headingAway) cands.push({ x: -r.dirX, z: -r.dirZ });
-      let best = cands[0];
+
+    if ((atIntersection && (r.turnTimer <= 0 || headingAway || lakeAhead)) || lakeAhead) {
+      r.turnTimer = 3.2 + (this.rosterIndex % 3) * 0.6;
+      const cands = atIntersection
+        ? [
+            { x: -r.dirZ, z: r.dirX },
+            { x: r.dirZ, z: -r.dirX },
+          ]
+        : [];
+      if (headingAway || lakeAhead || !atIntersection) {
+        cands.push({ x: -r.dirX, z: -r.dirZ });
+      }
+      let best = cands[0] || { x: -r.dirX, z: -r.dirZ };
       let bestScore = Infinity;
       for (const c of cands) {
-        const tx = r.pos.x + c.x * 36;
-        const tz = r.pos.z + c.z * 36;
+        const tx = (atIntersection ? nearestAveX : r.pos.x) + c.x * 36;
+        const tz = (atIntersection ? nearestAveZ : r.pos.z) + c.z * 36;
         if (isInsideLakeBasin(tx, tz, 12)) continue;
         const targetDist = Math.hypot(tx - controller.pos.x, tz - controller.pos.z);
-        // Sweet spot around 55m from player so chases stay intense & visual
         const score = Math.abs(targetDist - 55);
         if (score < bestScore) {
           bestScore = score;
           best = c;
         }
+      }
+      if (atIntersection) {
+        r.pos.x = nearestAveX;
+        r.pos.z = nearestAveZ;
       }
       r.dirX = best.x;
       r.dirZ = best.z;
@@ -164,8 +177,14 @@ export class RogueSpeedsterSystem {
     r.vel.z = r.dirZ * r.speed;
     r.pos.x += r.vel.x * dt;
     r.pos.z += r.vel.z * dt;
-    const hit = physics?.raycastDown?.(r.pos.x, r.pos.y + 8, r.pos.z, 18);
-    r.pos.y = hit ? hit.y : STREET_Y;
+    // Gently pull lateral drift onto the dry avenue centerline so Rogues stay centered in lanes
+    if (r.dirX !== 0) {
+      r.pos.z += (nearestAveZ - r.pos.z) * Math.min(1, 8 * dt);
+    } else if (r.dirZ !== 0) {
+      r.pos.x += (nearestAveX - r.pos.x) * Math.min(1, 8 * dt);
+    }
+    const hit = physics?.raycastDown?.(r.pos.x, STREET_Y + 3.5, r.pos.z, 8);
+    r.pos.y = hit && hit.y < STREET_Y + 2.5 ? hit.y : STREET_Y;
     r.yaw = Math.atan2(r.dirX, r.dirZ);
     r.stridePhase += (7 + r.speed * 0.35) * dt;
 

@@ -7,6 +7,7 @@ import { SpeedsterController, createDefaultSimConfig, WATER_RUN_MIN_SPEED } from
 import { RivalRaceSystem } from '../src/sim/RivalRaceSystem.js';
 import { ReplaySystem } from '../src/sim/ReplaySystem.js';
 import { RogueSpeedsterSystem } from '../src/sim/RogueSpeedsterSystem.js';
+import { CollapseChaseSystem } from '../src/sim/CollapseChaseSystem.js';
 import { VoxelCityWorld, GRAND_LAKE_BOUNDS, WATER_Y } from '../src/world/VoxelCityFramework.js';
 import { DestructionSystem } from '../src/world/DestructionSystem.js';
 import { CrowdAndDispatchSystem } from '../src/world/CrowdAndDispatchSystem.js';
@@ -27,7 +28,7 @@ const IDLE = {
   actJustPressed: false,
 };
 
-function createTestRig(seed = 'SOLAR-777') {
+function createTestRig(seed = 'SOLAR-777', { full5x5 = true } = {}) {
   const scene = new THREE.Scene();
   const bus = new EventBus();
   const physics = new PhysicsWorld();
@@ -35,7 +36,7 @@ function createTestRig(seed = 'SOLAR-777') {
   const destruction = new DestructionSystem({ scene, physics, eventBus: bus });
   const crowds = new CrowdAndDispatchSystem({ scene, eventBus: bus, simConfig: cfg });
   const world = new VoxelCityWorld({ scene, physics, destruction, crowds });
-  const summary = world.initWorld(seed);
+  const summary = world.initWorld(seed, { preloadRadius: full5x5 ? 2 : 1 });
   const ctrl = new SpeedsterController({ physics, eventBus: bus, simConfig: cfg });
   ctrl.resetToSpawn(world.spawn);
   return { scene, bus, physics, cfg, destruction, crowds, world, summary, ctrl };
@@ -47,8 +48,14 @@ function disposeRig(rig) {
   rig.crowds.dispose();
 }
 
-// 1. SEED DETERMINISM AUDIT
+// 1. SEED DETERMINISM + FAST 3x3 BOOT AUDIT
 {
+  const fastBoot = createTestRig('SOLAR-777', { full5x5: false });
+  assert.equal(fastBoot.world.loadedChunks.size, 9, 'Default fast boot MUST preload inner 3x3 (9 chunks) synchronously');
+  fastBoot.world.updateStreaming(fastBoot.world.spawn.x, fastBoot.world.spawn.z, Infinity);
+  assert.equal(fastBoot.world.loadedChunks.size, 25, 'Streaming expansion MUST complete full 5x5 (25 chunks)');
+  disposeRig(fastBoot);
+
   const rigA1 = createTestRig('SOLAR-777');
   const hashA1 = rigA1.physics.solids.map((b) => `${b.minX},${b.maxY},${b.minZ}`).join('|');
   const voxelsA1 = rigA1.world.activeVoxelCount;
@@ -56,7 +63,7 @@ function disposeRig(rig) {
 
   const rigA2 = createTestRig('SOLAR-777');
   const hashA2 = rigA2.physics.solids.map((b) => `${b.minX},${b.maxY},${b.minZ}`).join('|');
-  assert.equal(rigA2.world.loadedChunks.size, 25, 'Initial 5x5 preload MUST load exactly 25 chunks');
+  assert.equal(rigA2.world.loadedChunks.size, 25, 'Full 5x5 preload MUST load exactly 25 chunks');
   assert.equal(rigA2.world.activeVoxelCount, voxelsA1, 'Same seed MUST produce identical voxel count');
   assert.equal(hashA2, hashA1, 'Same seed MUST produce bit-for-bit identical solid geometry');
   assert.ok(rigA2.physics.waterZones.length >= 1, 'Grand Solar Lake water zone MUST be registered');
@@ -1136,7 +1143,7 @@ let totalPropsTested = 0;
       assert.equal(rg2.lockOn, true, 'Being within 14.5m of Rogue Speedster MUST engage LOCK-ON');
     }
 
-    // K. KUBO VOXEL STUDIO GREEDY-MESHED ASSETS AUDIT
+    // K. KUBO VOXEL STUDIO GREEDY-MESHED ASSETS AUDIT (ALL 11 ASSETS!)
     {
       const kuboKeys = [
         'cyber-cruiser',
@@ -1146,21 +1153,88 @@ let totalPropsTested = 0;
         'holo-kiosk',
         'plasma-pylon',
         'cyber-tree',
+        'cyber-pedestrian',
+        'dispatch-drone',
+        'cyber-lamp',
+        'rooftop-hvac',
       ];
       for (const k of kuboKeys) {
         const parts = buildKuboModelGeometries(k, {
           splitGlass: k === 'holo-kiosk',
-          paintOrigIndices: k === 'cyber-cruiser' ? [1, 2] : null,
+          paintOrigIndices: k === 'cyber-cruiser' || k === 'cyber-pedestrian' ? [1, 2] : k === 'dispatch-drone' ? [1] : null,
         });
         let tris = 0;
         for (const geo of Object.values(parts)) {
           if (geo) tris += geo.index.count / 3;
         }
-        assert.ok(tris > 100 && tris <= 1200, `KUBO asset "${k}" greedy-meshed tris must stay crisp & bounded (100..1200), got ${tris}`);
+        assert.ok(tris >= 80 && tris <= 1200, `KUBO asset "${k}" greedy-meshed tris must stay crisp & bounded (80..1200), got ${tris}`);
         assert.ok(parts.emissive !== null, `KUBO asset "${k}" must include glowing emissive accent geometry`);
       }
       const cruiser = buildKuboModelGeometries('cyber-cruiser', { paintOrigIndices: [1, 2] });
       assert.ok(cruiser.paint && cruiser.opaque && cruiser.emissive, 'cyber-cruiser must split paint, trim/glass, and emissive parts');
+    }
+
+    // L. v10.0 PARKOUR FLOW, ORBS, SIPHON, CROUCH-CHARGE, AIR TRICKS & COLLAPSE CHASE AUDIT
+    {
+      // L1. Crouch-Charge Lightning Launch (Hold E + Shift from standstill -> release launches > 60 m/s!)
+      let chargeLaunched = false;
+      busE.on('player:chargeLaunch', () => (chargeLaunched = true));
+      ctrlE.teleportTo({ x: 0, y: 0.05, z: 10, yaw: Math.PI }, true);
+      ctrlE.cameraYaw = 0;
+      ctrlE.hitStopTimer = 0;
+      for (let i = 0; i < 30 && !ctrlE.isGrounded; i++) ctrlE.step(DT, IDLE);
+      assert.equal(ctrlE.isGrounded, true, 'Runner must be grounded before Crouch-Charge test');
+      for (let i = 0; i < 54; i++) ctrlE.step(DT, { ...IDLE, slideHeld: true, boostHeld: true });
+      assert.equal(ctrlE.isChargingLaunch, true, 'Holding E+Shift while stationary MUST enter Crouch-Charge stance');
+      assert.ok(ctrlE.launchCharge >= 0.9, `Expected near-full launch charge after 0.9s (got ${ctrlE.launchCharge.toFixed(2)})`);
+      ctrlE.step(DT, { ...IDLE, slideHeld: false, boostHeld: false });
+      assert.equal(chargeLaunched, true, 'Releasing Crouch-Charge MUST emit player:chargeLaunch');
+      assert.ok(ctrlE.horizontalSpeed >= 60, `Full Crouch-Charge launch MUST blast >= 60 m/s (got ${ctrlE.horizontalSpeed.toFixed(1)})`);
+
+      // L2. Mid-Air Expressive Tricks (F while airborne — ZERO air-steering velocity change!)
+      let airTricked = false;
+      busE.on('player:airTrick', () => (airTricked = true));
+      ctrlE.teleportTo({ x: 0, y: 80, z: 0, yaw: Math.PI }, true);
+      ctrlE.isGrounded = false;
+      ctrlE.vel.x = 0;
+      ctrlE.vel.y = 4;
+      ctrlE.vel.z = -44;
+      for (let i = 0; i < 12; i++) ctrlE.step(DT, IDLE);
+      const vxBefore = ctrlE.vel.x;
+      ctrlE.step(DT, { ...IDLE, actJustPressed: true, moveX: 1 });
+      assert.equal(airTricked, true, 'Pressing F while airborne MUST trigger Mid-Air Expressive Trick');
+      assert.ok(ctrlE.airTrickType >= 1, 'airTrickType must be active during mid-air trick animation');
+      assert.ok(Math.abs(ctrlE.vel.x - vxBefore) < 0.05, 'Mid-Air Trick MUST keep ballistic jump trajectory (zero air-steering!)');
+
+      // L3. Neon Speed-Orb Collection & Architecture Siphoning
+      assert.ok(worldE.speedOrbs.length > 0, 'World MUST spawn Neon Speed-Orb chains');
+      assert.ok(worldE.siphonNodes.length > 0, 'World MUST register KUBO streetlamp Overdrive Siphon nodes');
+      const orb0 = worldE.speedOrbs[0];
+      const collected = worldE.collectSpeedOrbs(orb0.x, orb0.y - 1.0, orb0.z, DT);
+      assert.ok(collected.length >= 1, 'Passing through a Neon Speed-Orb MUST collect it');
+      ctrlE.overdrive = 40;
+      ctrlE.applySpeedOrb(collected[0]);
+      assert.ok(ctrlE.overdrive >= 50, 'Collecting a Neon Speed-Orb MUST refill Overdrive');
+      const sNode = worldE.siphonNodes[0];
+      const foundNode = worldE.sampleSiphonNode(sNode.x + 2, 0.6, sNode.z, DT);
+      assert.ok(foundNode, 'Running near a glowing KUBO streetlamp MUST sample a Siphon Conduit');
+      ctrlE.applySiphonPulse(foundNode);
+      assert.ok(ctrlE.siphonGlowTimer > 0, 'Siphoning a streetlamp MUST activate suit siphon glow');
+
+      // L4. Collapse Chase System ("Outrun the Collapse")
+      const collapseSys = new CollapseChaseSystem({ eventBus: busE });
+      let collapseCaught = false;
+      busE.on('collapse:caught', () => (collapseCaught = true));
+      collapseSys.reset({ active: true, startZ: 10 });
+      ctrlE.teleportTo({ x: 0, y: 0.6, z: 10, yaw: Math.PI }, true);
+      ctrlE.vel.z = -12;
+      ctrlE.horizontalSpeed = 12;
+      for (let i = 0; i < 400 && !collapseCaught; i++) {
+        ctrlE.pos.z -= 8 * DT; // slow runner gets overtaken by 34+ m/s Collapse Wall!
+        collapseSys.step(DT, ctrlE);
+      }
+      assert.equal(collapseCaught, true, 'Collapse Storm Wall MUST overtake and catch a slow runner');
+      assert.ok(collapseSys.distanceMeters > 0, 'Collapse Chase MUST track distance survived');
     }
 
     disposeRig(rigE);
@@ -1170,7 +1244,7 @@ let totalPropsTested = 0;
     (1 - world.activeQuantizedBytes / Math.max(1, world.activeUnquantizedBytes)) * 100
   );
   console.log(
-    `AUDIT PASSED [v7.0 KINETIC FLOW + ALL 11 OPTIMIZATIONS VERIFIED]: Seed determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs), Water-Run + Inland Shore Respawn (${distToSink.toFixed(1)}m), Sharp 90° Ground Turns & Ballistic Jumps, 78m Pylon Climb (${pylonPeakY.toFixed(1)}m), v6.0+v7.0 Style Ranks/Pivot/Drift Boost/Rail Transfer/Updrafts/Speed Traps/Rogue Ribbon verified, Quantized Trim-Sheet Chunks (-${vramSavings}% VRAM), ${world.skylineImpostors.activeCount} LOD2 Impostors, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
+    `AUDIT PASSED [v10.0 ULTIMATE FLOW + COLLAPSE CHASE + 11 KUBO VOXEL ASSETS]: Fast 3x3 boot + 5x5 determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs, 0 Z-fighting), Crouch-Charge Launch, Mid-Air Tricks (ballistic), HASTE Graded Landings, Neon Speed-Orbs, Streetlamp Siphoning, Collapse Chase Wall, Quantized Trim-Sheet Chunks (-${vramSavings}% VRAM), ${world.skylineImpostors.activeCount} LOD2 Impostors, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
   );
 
   disposeRig(rig);

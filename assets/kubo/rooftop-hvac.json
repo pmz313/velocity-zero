@@ -1,0 +1,29 @@
+{
+  "name": "Rooftop HVAC Unit",
+  "size": 16,
+  "palette": "cyber",
+  "sky": "golden",
+  "ops": [
+    { "op": "mirror", "x": true, "y": false, "z": false },
+
+    { "op": "box", "from": [2, 0, 3], "to": [7, 0, 12], "color": 7 },
+    { "op": "box", "from": [2, 1, 3], "to": [7, 7, 12], "color": 50 },
+    { "op": "box", "from": [2, 1, 3], "to": [7, 1, 12], "color": 19 },
+    { "op": "box", "from": [3, 8, 4], "to": [7, 8, 11], "color": 51 },
+
+    { "op": "eraseBox", "from": [2, 3, 5], "to": [2, 6, 10] },
+    { "op": "box", "from": [3, 3, 5], "to": [3, 6, 10], "color": 7 },
+    { "op": "box", "from": [2, 4, 5], "to": [2, 4, 10], "color": 52 },
+    { "op": "box", "from": [2, 6, 5], "to": [2, 6, 10], "color": 52 },
+
+    { "op": "box", "from": [4, 9, 5], "to": [7, 10, 10], "color": 52 },
+    { "op": "eraseBox", "from": [5, 10, 6], "to": [7, 10, 9] },
+    { "op": "box", "from": [5, 9, 6], "to": [7, 9, 9], "color": 7 },
+
+    { "op": "mirror", "x": false, "y": false, "z": false },
+    { "op": "box", "from": [6, 9, 7], "to": [9, 9, 8], "color": 50 },
+    { "op": "box", "from": [7, 9, 6], "to": [8, 9, 9], "color": 50 },
+    { "op": "box", "from": [6, 6, 12], "to": [9, 6, 12], "color": 61 },
+    { "op": "hollow" }
+  ]
+}

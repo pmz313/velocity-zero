@@ -344,7 +344,7 @@ export class AvatarRig {
     return { pivot, knee };
   }
 
-  setTierColor(tier, activeSpd = 0, isBoosting = false, phaseActive = false) {
+  setTierColor(tier, activeSpd = 0, isBoosting = false, phaseActive = false, extraGlow = 0) {
     const hex = this.customAccent ?? (TIER_COLORS[tier] ?? TIER_COLORS.CRUISE);
     this._tmpColor.setHex(hex);
     this.emissiveMat.color.copy(this._tmpColor);
@@ -360,18 +360,20 @@ export class AvatarRig {
         ? 2.6
         : 2.2) +
       boostAdd +
-      phaseAdd;
+      phaseAdd +
+      extraGlow;
     if (!this.isGhost && !this.customAccent) {
-      // Shift cobalt armor plates subtly brighter electric blue at high tiers
-      this.plateMat.emissiveIntensity = 0.28 + Math.min(0.65, activeSpd * 0.007) + (isBoosting ? 0.2 : 0);
+      // Shift cobalt armor plates subtly brighter electric blue at high tiers or during charge/siphon
+      this.plateMat.emissiveIntensity =
+        0.28 + Math.min(0.65, activeSpd * 0.007) + (isBoosting ? 0.2 : 0) + extraGlow * 0.35;
     }
     if (this.heroLight) {
       this._pulsePhase += 0.18;
-      const crackle = activeSpd > 18 ? 0.92 + 0.14 * Math.sin(this._pulsePhase * 2.7) : 1.0;
+      const crackle = activeSpd > 18 || extraGlow > 0.2 ? 0.92 + 0.14 * Math.sin(this._pulsePhase * 2.7) : 1.0;
       this.heroLight.color.copy(this._tmpColor);
       this.heroLight.intensity =
-        (1.65 + Math.min(2.1, activeSpd * 0.028) + (isBoosting ? 0.75 : 0) + (phaseActive ? 1.4 : 0)) * crackle;
-      this.heroLight.distance = 20 + Math.min(12, activeSpd * 0.14) + (phaseActive ? 8 : 0);
+        (1.65 + Math.min(2.1, activeSpd * 0.028) + (isBoosting ? 0.75 : 0) + (phaseActive ? 1.4 : 0) + extraGlow * 1.1) * crackle;
+      this.heroLight.distance = 20 + Math.min(12, activeSpd * 0.14) + (phaseActive ? 8 : 0) + extraGlow * 4;
     }
     if (this.contactRingMat) {
       this.contactRingMat.color.copy(this._tmpColor);
@@ -383,7 +385,10 @@ export class AvatarRig {
     this.root.rotation.y = ctrl.yaw;
 
     const spd = ctrl.isWallClimbing ? ctrl.speed : ctrl.horizontalSpeed;
-    this.setTierColor(ctrl.tier, spd, ctrl.isBoosting, (ctrl.phaseTimer || 0) > 0);
+    const chargeGlow = ctrl.isChargingLaunch ? 1.2 + (ctrl.launchCharge || 0) * 2.2 : 0;
+    const siphonGlow = (ctrl.siphonGlowTimer || 0) > 0 ? (ctrl.siphonGlowTimer / 0.42) * 1.4 : 0;
+    const trickGlow = (ctrl.airTrickTimer || 0) > 0 ? 1.1 : 0;
+    this.setTierColor(ctrl.tier, spd, ctrl.isBoosting, (ctrl.phaseTimer || 0) > 0, chargeGlow + siphonGlow + trickGlow);
 
     // Foot-anchored squash-and-stretch (scales from y = 0 so feet never detach from surface)
     const sq = ctrl.landingSquash;
@@ -394,10 +399,42 @@ export class AvatarRig {
     // Smooth 90-degree vertical pitch when running straight up skyscrapers!
     const targetWallPitch = ctrl.isWallClimbing ? -Math.PI * 0.5 : 0;
     this._wallPitch = (this._wallPitch ?? 0) + (targetWallPitch - (this._wallPitch ?? 0)) * 0.28;
-    this.bodyPivot.rotation.x = this._wallPitch;
+
+    // Expressive Mid-Air Trick body rotations (zero effect on physics trajectory!)
+    let trickPitch = 0;
+    let trickYaw = 0;
+    let trickRoll = 0;
+    let trickLiftY = 0;
+    if ((ctrl.airTrickTimer || 0) > 0 && ctrl.airTrickType) {
+      const p = ctrl.airTrickSpin || 0;
+      const ease = p * p * (3 - 2 * p);
+      if (ctrl.airTrickType === 1) {
+        // 360° Corkscrew axial spin
+        trickYaw = ease * Math.PI * 2;
+        trickRoll = Math.sin(p * Math.PI) * 0.42;
+      } else if (ctrl.airTrickType === 2) {
+        // Tucked Lightning Frontflip
+        trickPitch = ease * Math.PI * 2;
+        trickLiftY = Math.sin(p * Math.PI) * 0.42;
+      } else if (ctrl.airTrickType === 3) {
+        // Heroic Speed-Force Dive Pose
+        trickPitch = Math.sin(p * Math.PI) * 0.48;
+        trickRoll = Math.sin(p * Math.PI * 2) * 0.28;
+      }
+    }
+
+    this.bodyPivot.rotation.x = this._wallPitch + trickPitch;
+    this.bodyPivot.rotation.y = trickYaw;
     // Shift pivot slightly away from wall face during 90° climb so boots plant flush on facade
     this.bodyPivot.position.z = ctrl.isWallClimbing ? 0.35 : 0;
-    this.bodyPivot.position.y = ctrl.isWallClimbing ? 0.85 : 0;
+    this.bodyPivot.position.y = (ctrl.isWallClimbing ? 0.85 : 0) + trickLiftY;
+    // Subtle kinetic tremble while coiling Crouch-Charge Launch
+    if (ctrl.isChargingLaunch) {
+      const vib = 0.015 + (ctrl.launchCharge || 0) * 0.04;
+      this.bodyPivot.position.x = (Math.random() - 0.5) * vib;
+    } else {
+      this.bodyPivot.position.x = 0;
+    }
 
     // Smooth turn banking & expressive lateral wall-run tilt
     let targetRoll = ctrl.bankAngle;
@@ -408,9 +445,10 @@ export class AvatarRig {
       targetRoll = side > 0 ? -0.54 : 0.54;
     }
     this._smoothRoll = (this._smoothRoll ?? 0) + (targetRoll - (this._smoothRoll ?? 0)) * 0.24;
-    this.bodyPivot.rotation.z = this._smoothRoll;
+    this.bodyPivot.rotation.z = this._smoothRoll + trickRoll;
 
     const phase = ctrl.stridePhase;
+    let customArmZ = false;
 
     if (ctrl.isSinking) {
       const t = performance.now() * 0.018;
@@ -425,6 +463,20 @@ export class AvatarRig {
       this.leftLeg.knee.rotation.x = 0.6;
       this.rightLeg.pivot.rotation.x = -Math.sin(t * 1.4) * 0.5;
       this.rightLeg.knee.rotation.x = 0.6;
+    } else if (ctrl.isChargingLaunch) {
+      // Iconic coiled Flash starting-block lightning charge crouch!
+      const ch = ctrl.launchCharge || 0;
+      this.pelvis.position.y = 0.56 - ch * 0.1;
+      this.torso.rotation.x = 0.86 + ch * 0.18;
+      this.head.rotation.x = -0.78;
+      this.leftLeg.pivot.rotation.x = -1.35;
+      this.leftLeg.knee.rotation.x = 1.75;
+      this.rightLeg.pivot.rotation.x = 0.55;
+      this.rightLeg.knee.rotation.x = 1.25;
+      this.leftArm.pivot.rotation.x = 1.15 + ch * 0.35;
+      this.leftArm.knee.rotation.x = -0.45;
+      this.rightArm.pivot.rotation.x = -0.95;
+      this.rightArm.knee.rotation.x = -0.25;
     } else if (ctrl.isWallClimbing) {
       // High-octane 90-degree vertical skyscraper sprint!
       const amp = Math.min(1.38, 0.55 + spd * 0.018);
@@ -441,20 +493,22 @@ export class AvatarRig {
       this.rightArm.pivot.rotation.x = s * amp * 0.85;
       this.rightArm.knee.rotation.x = -0.85;
     } else if (ctrl.isSliding) {
-      // Low aerodynamic slide pose
-      this.pelvis.position.y = 0.46;
-      this.torso.rotation.x = -0.58;
-      this.head.rotation.x = 0.42;
-      this.leftLeg.pivot.rotation.x = -1.2;
-      this.leftLeg.knee.rotation.x = 0.3;
-      this.rightLeg.pivot.rotation.x = 0.45;
-      this.rightLeg.knee.rotation.x = 1.15;
-      this.leftArm.pivot.rotation.x = 0.7;
-      this.leftArm.knee.rotation.x = -0.5;
-      this.rightArm.pivot.rotation.x = -0.4;
+      // Low aerodynamic slide pose (extra aggressive lean on Mantle-to-Slide!)
+      const mSlide = (ctrl.mantleSlideTimer || 0) > 0;
+      this.pelvis.position.y = mSlide ? 0.41 : 0.46;
+      this.torso.rotation.x = mSlide ? -0.7 : -0.58;
+      this.head.rotation.x = mSlide ? 0.52 : 0.42;
+      this.leftLeg.pivot.rotation.x = -1.25;
+      this.leftLeg.knee.rotation.x = 0.25;
+      this.rightLeg.pivot.rotation.x = 0.48;
+      this.rightLeg.knee.rotation.x = 1.2;
+      this.leftArm.pivot.rotation.x = mSlide ? -0.85 : 0.7;
+      this.leftArm.knee.rotation.x = -0.45;
+      this.rightArm.pivot.rotation.x = -0.45;
       this.rightArm.knee.rotation.x = -0.6;
     } else if (ctrl.isGrinding) {
       // Balanced crouched electric rail-grind stance!
+      customArmZ = true;
       this.pelvis.position.y = 0.78;
       this.torso.rotation.x = 0.26;
       this.head.rotation.x = -0.22;
@@ -481,6 +535,40 @@ export class AvatarRig {
       this.leftArm.knee.rotation.x = -0.35;
       this.rightArm.pivot.rotation.x = 0.4;
       this.rightArm.knee.rotation.x = -0.5;
+    } else if ((ctrl.airTrickTimer || 0) > 0 && ctrl.airTrickType) {
+      // Expressive mid-air trick limb poses!
+      customArmZ = true;
+      if (ctrl.airTrickType === 2) {
+        // Tight tucked frontflip ball
+        this.pelvis.position.y = 0.86;
+        this.torso.rotation.x = 0.65;
+        this.head.rotation.x = 0.35;
+        this.leftLeg.pivot.rotation.x = -1.65;
+        this.leftLeg.knee.rotation.x = 2.0;
+        this.rightLeg.pivot.rotation.x = -1.65;
+        this.rightLeg.knee.rotation.x = 2.0;
+        this.leftArm.pivot.rotation.x = -1.1;
+        this.leftArm.pivot.rotation.z = -0.18;
+        this.leftArm.knee.rotation.x = -1.1;
+        this.rightArm.pivot.rotation.x = -1.1;
+        this.rightArm.pivot.rotation.z = 0.18;
+        this.rightArm.knee.rotation.x = -1.1;
+      } else {
+        // Corkscrew / Heroic Speed-Force flared arms!
+        this.pelvis.position.y = 0.96;
+        this.torso.rotation.x = 0.28;
+        this.head.rotation.x = -0.22;
+        this.leftLeg.pivot.rotation.x = -0.65;
+        this.leftLeg.knee.rotation.x = 1.15;
+        this.rightLeg.pivot.rotation.x = 0.45;
+        this.rightLeg.knee.rotation.x = 0.35;
+        this.leftArm.pivot.rotation.x = -0.25;
+        this.leftArm.pivot.rotation.z = -1.15;
+        this.leftArm.knee.rotation.x = -0.35;
+        this.rightArm.pivot.rotation.x = -0.25;
+        this.rightArm.pivot.rotation.z = 1.15;
+        this.rightArm.knee.rotation.x = -0.35;
+      }
     } else if (ctrl._vaultAnimTimer > 0) {
       // Compact aerodynamic Speed Vault / Mantle tuck
       this.pelvis.position.y = 0.84;
@@ -545,14 +633,16 @@ export class AvatarRig {
       this.rightArm.knee.rotation.x = -0.25;
     }
 
-    if (!ctrl.isGrinding) {
+    if (!customArmZ) {
       this.leftArm.pivot.rotation.z = 0;
       this.rightArm.pivot.rotation.z = 0;
     }
 
     if (this.contactRing) {
       this.contactRing.visible = (ctrl.isGrounded || ctrl.isGrinding) && !ctrl.isWallClimbing;
-      this.contactRingMat.opacity = ctrl.isGrounded || ctrl.isGrinding ? 0.72 : 0.0;
+      const chargeScale = ctrl.isChargingLaunch ? 1 + (ctrl.launchCharge || 0) * 1.45 : 1;
+      this.contactRing.scale.setScalar(chargeScale);
+      this.contactRingMat.opacity = ctrl.isGrounded || ctrl.isGrinding ? 0.78 : 0.0;
     }
   }
 

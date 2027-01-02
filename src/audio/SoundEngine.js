@@ -204,6 +204,8 @@ export class SoundEngine {
     const now = this.ctx.currentTime;
     const focusFactor = opts?.focusFactor || 0;
     const draftCharge = opts?.draftCharge || 0;
+    const launchCharge = opts?.launchCharge || 0;
+    const collapseDanger = opts?.collapseDanger || 0;
     const isGrinding = Boolean(opts?.isGrinding);
     const isWallSliding = Boolean(opts?.isWallSliding);
     const comboCount = opts?.comboCount || 0;
@@ -215,19 +217,25 @@ export class SoundEngine {
       this.focusFilter.Q.setTargetAtTime(0.7 + focusFactor * 1.1, now, 0.05);
     }
 
-    // 2. Speed-mapped wind bed
+    // 2. Speed-mapped wind bed (+ Collapse Storm roar when wall closes in!)
     const norm = Math.min(1, Math.max(0, (speed - 6) / 56));
-    const targetGain = norm * norm * (isBoosting ? 0.34 : 0.21);
-    const targetFreq = 220 + norm * 1750 + (isBoosting ? 460 : 0) + draftCharge * 320;
+    const targetGain = Math.min(0.42, norm * norm * (isBoosting ? 0.34 : 0.21) + collapseDanger * 0.16);
+    const targetFreq = 220 + norm * 1750 + (isBoosting ? 460 : 0) + draftCharge * 320 - collapseDanger * 110;
     this.windGain.gain.setTargetAtTime(targetGain, now, 0.06);
-    this.windFilter.frequency.setTargetAtTime(targetFreq, now, 0.06);
+    this.windFilter.frequency.setTargetAtTime(Math.max(120, targetFreq), now, 0.06);
 
-    // 3. Turbine Overdrive + Slipstream Draft harmonic hum
+    // 3. Turbine Overdrive + Slipstream Draft + Crouch-Charge Lightning Coil whine!
     if (this.humOsc && this.humGain) {
       const speedHum = speed > 22 ? Math.min(0.06, ((speed - 22) / 36) * 0.05 + (isBoosting ? 0.018 : 0)) : 0;
       const draftHum = draftCharge * 0.045;
-      this.humGain.gain.setTargetAtTime(Math.min(0.09, speedHum + draftHum), now, 0.07);
-      this.humOsc.frequency.setTargetAtTime(105 + norm * 140 + (isBoosting ? 35 : 0) + draftCharge * 95, now, 0.07);
+      const chargeHum = launchCharge > 0.02 ? 0.035 + launchCharge * 0.075 : 0;
+      const collapseHum = collapseDanger * 0.04;
+      this.humGain.gain.setTargetAtTime(Math.min(0.12, speedHum + draftHum + chargeHum + collapseHum), now, 0.05);
+      const targetHz =
+        launchCharge > 0.02
+          ? 160 + launchCharge * 540
+          : 105 + norm * 140 + (isBoosting ? 35 : 0) + draftCharge * 95 - collapseDanger * 38;
+      this.humOsc.frequency.setTargetAtTime(Math.max(55, targetHz), now, 0.05);
     }
 
     // 4. Continuous metallic Rail-Grind & Wall-Slide sparks synth
@@ -541,6 +549,50 @@ export class SoundEngine {
   playLightningSnap() {
     this._playNoiseBurst({ freq: 3800, duration: 0.075, gain: 0.12 });
     this._playTone({ freqStart: 1480, freqEnd: 520, duration: 0.07, type: 'sawtooth', gain: 0.065 });
+  }
+
+  playSpeedOrb(chain = 1, gold = false) {
+    // Ascending pentatonic musical shimmer (D major pentatonic) that climbs with chain streak!
+    const scale = [587.33, 659.25, 739.99, 880.0, 987.77, 1174.66, 1318.51, 1479.98];
+    const base = scale[(Math.max(1, chain) - 1) % scale.length];
+    this._playTone({ freqStart: base, freqEnd: base * 1.12, duration: 0.13, type: 'sine', gain: 0.11 });
+    if (gold) {
+      this._playTone({ freqStart: base * 1.5, freqEnd: base * 2.0, duration: 0.2, type: 'triangle', gain: 0.1, delay: 0.04 });
+    }
+  }
+
+  playSiphon() {
+    this._playTone({ freqStart: 420, freqEnd: 1180, duration: 0.11, type: 'triangle', gain: 0.075 });
+    this._playNoiseBurst({ freq: 3400, duration: 0.06, gain: 0.06 });
+  }
+
+  playLandingGrade(grade) {
+    if (grade === 'PERFECT') {
+      this._playTone({ freqStart: 587.33, freqEnd: 587.33, duration: 0.18, type: 'triangle', gain: 0.12 });
+      this._playTone({ freqStart: 880.0, freqEnd: 880.0, duration: 0.22, type: 'sine', gain: 0.11, delay: 0.04 });
+      this._playTone({ freqStart: 1174.66, freqEnd: 1174.66, duration: 0.26, type: 'sine', gain: 0.1, delay: 0.08 });
+    } else if (grade === 'GREAT') {
+      this._playTone({ freqStart: 523.25, freqEnd: 783.99, duration: 0.16, type: 'triangle', gain: 0.1 });
+      this._playTone({ freqStart: 783.99, freqEnd: 1046.5, duration: 0.18, type: 'sine', gain: 0.09, delay: 0.04 });
+    } else {
+      this._playTone({ freqStart: 440, freqEnd: 587.33, duration: 0.12, type: 'sine', gain: 0.08 });
+    }
+  }
+
+  playAirTrick() {
+    this._playNoiseBurst({ freq: 1850, duration: 0.15, gain: 0.11 });
+    this._playTone({ freqStart: 360, freqEnd: 980, duration: 0.18, type: 'triangle', gain: 0.1 });
+  }
+
+  playChargeLaunch(charge = 1) {
+    const heavy = charge >= 0.75;
+    this.playSonicBoom(heavy);
+    this._playTone({ freqStart: 220, freqEnd: 1320, duration: 0.24, type: 'sawtooth', gain: 0.12 });
+  }
+
+  playCollapseCaught() {
+    this._playTone({ freqStart: 140, freqEnd: 32, duration: 0.65, type: 'sawtooth', gain: 0.22 });
+    this._playNoiseBurst({ freq: 420, duration: 0.55, gain: 0.22 });
   }
 
   getActiveVoiceCount() {

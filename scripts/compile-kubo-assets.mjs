@@ -15,6 +15,10 @@ const MODELS = [
   'holo-kiosk',
   'plasma-pylon',
   'cyber-tree',
+  'cyber-pedestrian',
+  'dispatch-drone',
+  'cyber-lamp',
+  'rooftop-hvac',
 ];
 
 const compiled = {};

@@ -28,6 +28,7 @@ import {
   createLightningBoltMaterial,
   createShockwaveMaterial,
   createMachConeMaterial,
+  createCollapseWallMaterial,
 } from './Shaders.js';
 
 export { WEATHER_PRESETS };
@@ -367,6 +368,34 @@ export class VfxPool {
     this._sonicCone = new Mesh(this._sonicConeGeo, this._sonicConeMat);
     this._sonicCone.visible = false;
     this.vfxGroup.add(this._sonicCone);
+
+    // 4b. Towering GLSL Speed Force Collapse Storm Wall ("Outrun the Collapse" mode!)
+    this._collapseWallGeo = new PlaneGeometry(360, 210, 24, 14);
+    this._collapseWallMat = createCollapseWallMaterial();
+    this._collapseWallMesh = new Mesh(this._collapseWallGeo, this._collapseWallMat);
+    this._collapseWallMesh.visible = false;
+    this._collapseWallMesh.frustumCulled = false;
+    this.vfxGroup.add(this._collapseWallMesh);
+    this._collapseDanger = 0;
+
+    // 4c. Crouch-Charge Lightning Vortex + Air-Trick Electric Halo (100% pooled, zero-GC!)
+    this._chargeHaloGeo = new PlaneGeometry(3.2, 3.2);
+    this._chargeHaloGeo.rotateX(-Math.PI / 2);
+    this._chargeHaloMat = createShockwaveMaterial();
+    this._chargeHaloMesh = new Mesh(this._chargeHaloGeo, this._chargeHaloMat);
+    this._chargeHaloMesh.visible = false;
+    this.vfxGroup.add(this._chargeHaloMesh);
+
+    this._trickHaloGeo = new PlaneGeometry(2.6, 2.6);
+    this._trickHaloMat = createShockwaveMaterial();
+    this._trickHaloMesh = new Mesh(this._trickHaloGeo, this._trickHaloMat);
+    this._trickHaloMesh.visible = false;
+    this.vfxGroup.add(this._trickHaloMesh);
+
+    this._chargeArcTimer = 0;
+    this._gradeFlashText = '';
+    this._gradeFlashColor = '#00e5ff';
+    this._gradeFlashTimer = 0;
 
     // 5. Articulated Speedster "Speed Mirage" Afterimage Pool (posed humanoids, not plain capsules!)
     this._mirageTorsoGeo = new BoxGeometry(0.46, 0.58, 0.24);
@@ -969,14 +998,83 @@ export class VfxPool {
     this._slipInst.count = slipCount;
     if (slipCount > 0) this._slipInst.instanceMatrix.needsUpdate = true;
 
+    // 8b. Crouch-Charge Lightning Vortex + Air-Trick Electric Halo + Collapse Wall time uniform!
+    if (controller.isChargingLaunch) {
+      const ch = controller.launchCharge || 0;
+      this._chargeHaloMesh.visible = true;
+      this._chargeHaloMesh.position.set(controller.pos.x, controller.pos.y + 0.1, controller.pos.z);
+      const pulse = 1.45 - ch * 0.65 + Math.sin(this._timeSec * 28) * 0.08;
+      this._chargeHaloMesh.scale.setScalar(pulse);
+      this._chargeHaloMat.uniforms.uColor.value.setHex(ch >= 0.8 ? 0xffd166 : 0x00e5ff);
+      this._chargeHaloMat.uniforms.uOpacity.value = 0.55 + ch * 0.45;
+      this._chargeArcTimer -= dt;
+      if (this._chargeArcTimer <= 0) {
+        this._chargeArcTimer = Math.max(0.035, 0.11 - ch * 0.07);
+        const ang = Math.random() * Math.PI * 2;
+        const rad = 2.0 - ch * 0.6;
+        this._tmpStart.set(
+          controller.pos.x + Math.cos(ang) * rad,
+          controller.pos.y + 0.15 + Math.random() * 1.4,
+          controller.pos.z + Math.sin(ang) * rad
+        );
+        this._tmpEnd.set(controller.pos.x, controller.pos.y + 0.85, controller.pos.z);
+        this.spawnLightningStreak(
+          this._tmpStart,
+          this._tmpEnd,
+          ch >= 0.8 ? 0xffd166 : 0x00e5ff,
+          0.11,
+          0.32,
+          0.075,
+          camera?.position
+        );
+      }
+    } else {
+      this._chargeHaloMesh.visible = false;
+    }
+
+    if ((controller.airTrickTimer || 0) > 0) {
+      const tNorm = Math.min(1, controller.airTrickTimer / 0.48);
+      this._trickHaloMesh.visible = true;
+      this._trickHaloMesh.position.set(controller.pos.x, controller.pos.y + 1.05, controller.pos.z);
+      this._trickHaloMesh.rotation.set(this._timeSec * 12, this._timeSec * 9, this._timeSec * 7);
+      this._trickHaloMesh.scale.setScalar(1.0 + (1 - tNorm) * 0.75);
+      this._trickHaloMat.uniforms.uColor.value.setHex(0x38e8ff);
+      this._trickHaloMat.uniforms.uOpacity.value = tNorm * 0.82;
+    } else {
+      this._trickHaloMesh.visible = false;
+    }
+
+    if (this._collapseWallMesh.visible) {
+      this._collapseWallMat.uniforms.uTime.value = this._timeSec;
+    }
+
+    if (this._gradeFlashTimer > 0) {
+      this._gradeFlashTimer = Math.max(0, this._gradeFlashTimer - dt);
+    }
+
     // 9. Stronger peripheral optical motion blur ramping from 18 m/s (~65 km/h) up to 16.5px at Hyper!
     this._updatePeripheralMotionBlur(activeSpd, controller.isBoosting);
 
-    // 10. Decay screen flash & draw Focus vignette + Slipstream Draft tunnel + radial speed needles!
+    // 10. Decay screen flash & draw Focus vignette + Slipstream Draft tunnel + Collapse Danger + Grade Pulse!
     if (this._screenFlash > 0.005) {
       this._screenFlash = Math.max(0, this._screenFlash - dt * 1.45);
     }
     this._drawSpeedOverlay(activeSpd, controller.tier, controller.focusFactor || 0, this._draftCharge || 0);
+  }
+
+  setCollapseState({ active = false, wallZ = 82, playerX = 0, dangerFactor = 0 } = {}) {
+    this._collapseWallMesh.visible = Boolean(active);
+    this._collapseDanger = active ? Math.max(0, Math.min(1, dangerFactor)) : 0;
+    if (active) {
+      this._collapseWallMesh.position.set(playerX, 95, wallZ);
+      this._collapseWallMat.uniforms.uDanger.value = this._collapseDanger;
+    }
+  }
+
+  triggerGradeBanner(text, color = '#00e5ff', duration = 0.95) {
+    this._gradeFlashText = String(text || '');
+    this._gradeFlashColor = color;
+    this._gradeFlashTimer = duration;
   }
 
   setDraftCharge(charge = 0) {
@@ -1043,6 +1141,18 @@ export class VfxPool {
       ctx.fillRect(0, 0, w, h);
     }
 
+    // Collapse Storm proximity crimson-violet danger pulse at screen edges
+    if (this._collapseDanger > 0.04) {
+      const pulse = 0.72 + 0.28 * Math.sin(performance.now() * 0.014);
+      const dAmt = this._collapseDanger * pulse;
+      const cGrad = ctx.createRadialGradient(cx, cy, maxR * 0.36, cx, cy, maxR * 1.02);
+      cGrad.addColorStop(0, 'rgba(255, 36, 110, 0)');
+      cGrad.addColorStop(0.7, `rgba(168, 30, 232, ${(dAmt * 0.2).toFixed(3)})`);
+      cGrad.addColorStop(1, `rgba(255, 36, 110, ${(dAmt * 0.54).toFixed(3)})`);
+      ctx.fillStyle = cGrad;
+      ctx.fillRect(0, 0, w, h);
+    }
+
     // Kinetic Focus (Slow-Mo) unmistakable electric-blue time-dilation frame even at 0 KM/H!
     if (focusFactor > 0.02) {
       const fAlpha = this.reducedMotion ? 0.6 : 1.0;
@@ -1082,6 +1192,21 @@ export class VfxPool {
         ctx.lineTo(cx + Math.cos(ang) * outer, cy + Math.sin(ang) * outer);
       }
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // Crisp Diegetic Landing Grade / Air-Trick Canvas Callout (clean, fleeting, zero HUD clutter!)
+    if (this._gradeFlashTimer > 0 && this._gradeFlashText) {
+      const alpha = Math.min(1, this._gradeFlashTimer / 0.35);
+      const lift = (1 - Math.min(1, this._gradeFlashTimer / 0.95)) * 22;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = '900 italic 22px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.shadowColor = this._gradeFlashColor;
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = this._gradeFlashColor;
+      ctx.fillText(this._gradeFlashText, cx, h * 0.24 - lift);
       ctx.restore();
     }
 
@@ -1167,6 +1292,12 @@ export class VfxPool {
     for (const b of this.lightningBolts) b.dispose(this.vfxGroup);
     this._sonicConeGeo.dispose();
     this._sonicConeMat.dispose();
+    this._collapseWallGeo.dispose();
+    this._collapseWallMat.dispose();
+    this._chargeHaloGeo.dispose();
+    this._chargeHaloMat.dispose();
+    this._trickHaloGeo.dispose();
+    this._trickHaloMat.dispose();
     this._mirageTorsoGeo.dispose();
     this._mirageHeadGeo.dispose();
     this._mirageLimbGeo.dispose();
