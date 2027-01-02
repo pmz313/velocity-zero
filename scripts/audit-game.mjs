@@ -12,7 +12,9 @@ import { VoxelCityWorld, GRAND_LAKE_BOUNDS, WATER_Y } from '../src/world/VoxelCi
 import { DestructionSystem } from '../src/world/DestructionSystem.js';
 import { CrowdAndDispatchSystem } from '../src/world/CrowdAndDispatchSystem.js';
 import { ContactShadows } from '../src/world/ContactShadows.js';
-import { buildKuboModelGeometries } from '../src/world/KuboVoxelMesher.js';
+import { SkyTransitSystem } from '../src/world/SkyTransitSystem.js';
+import { KUBO_VOXEL_ASSETS } from '../src/world/KuboVoxelAssets.js';
+import { buildKuboModelGeometries, getKuboVramStats } from '../src/world/KuboVoxelMesher.js';
 import { SoundEngine } from '../src/audio/SoundEngine.js';
 
 const DT = 1 / 60;
@@ -1237,14 +1239,77 @@ let totalPropsTested = 0;
       assert.ok(collapseSys.distanceMeters > 0, 'Collapse Chase MUST track distance survived');
     }
 
+    // M. v11.0 Game-Dev CLI Pipeline Verification: 16 KUBO Assets, Quantized KUBO VRAM, Speed Gates & SkyTransit!
+    {
+      const kuboKeys = Object.keys(KUBO_VOXEL_ASSETS);
+      assert.equal(kuboKeys.length, 16, `Expected 16 compiled KUBO voxel assets, found ${kuboKeys.length}`);
+      const pass3Keys = ['jump-pad', 'speed-gate', 'holo-billboard', 'cyber-monorail', 'sky-chopper'];
+      for (const k of pass3Keys) {
+        const g = buildKuboModelGeometries(k, { targetW: 4, targetH: 4, targetD: 4, centerY: false, splitGlass: true });
+        assert.ok(g.opaque && g.opaque.index.count > 0, `KUBO Pass 3 asset ${k} MUST produce opaque greedy geometry`);
+        assert.ok(g.emissive && g.emissive.index.count > 0, `KUBO Pass 3 asset ${k} MUST produce emissive neon accents`);
+        assert.ok(
+          g.opaque.getAttribute('normal').array instanceof Int8Array,
+          `KUBO asset ${k} normals MUST be quantized to Int8Array`
+        );
+        assert.ok(
+          g.opaque.getAttribute('color').array instanceof Uint8Array,
+          `KUBO asset ${k} vertex colors MUST be quantized to Uint8Array`
+        );
+      }
+      const kuboVram = getKuboVramStats();
+      assert.ok(
+        kuboVram.savingsPct >= 40,
+        `Quantized KUBO mesher MUST achieve >= 40% VRAM reduction (got ${kuboVram.savingsPct}%)`
+      );
+
+      // Verify Overdrive Speed Gate trigger on launch boulevard (x=0, z=-34)
+      const gateTrigger = rigE.physics.triggers.find((t) => t.type === 'boost' && t.data?.isGate);
+      assert.ok(gateTrigger, 'Chunk (0,0) launch boulevard MUST contain a sculpted KUBO Overdrive Speed Gate trigger');
+      let gateFired = false;
+      busE.on('trigger:boostPad', ({ isGate }) => {
+        if (isGate) gateFired = true;
+      });
+      ctrlE.teleportTo({ x: gateTrigger.x, y: 0.6, z: gateTrigger.z, yaw: Math.PI }, true);
+      ctrlE.step(DT, IDLE);
+      assert.equal(gateFired, true, 'Passing through a KUBO Overdrive Speed Gate MUST emit isGate boost event');
+
+      // Verify SkyTransitSystem: Elevated Cyber-Monorail roof-vault + Patrol Hover-Chopper roof-vault!
+      const skySys = new SkyTransitSystem({ scene: rigE.scene, eventBus: busE });
+      skySys.resetAround(0, 0);
+      let railVaulted = false;
+      let chopperVaulted = false;
+      busE.on('sky:monorailVault', () => (railVaulted = true));
+      busE.on('sky:chopperVault', () => (chopperVaulted = true));
+
+      const tr0 = skySys.trains[0];
+      const railX = tr0.axis === 'z' ? tr0.laneCoord : tr0.headPos;
+      const railZ = tr0.axis === 'z' ? tr0.headPos : tr0.laneCoord;
+      ctrlE.teleportTo({ x: railX, y: tr0.y + 3.6, z: railZ, yaw: Math.PI }, true);
+      ctrlE.vel.y = -2;
+      skySys.update(DT, DT, ctrlE, false);
+      assert.equal(railVaulted, true, 'Landing on top of a KUBO Cyber-Monorail car MUST trigger MONORAIL VAULT');
+      assert.ok(ctrlE.vel.y >= 19, `Monorail vault MUST launch runner upward (vel.y=${ctrlE.vel.y})`);
+
+      const ch0 = skySys.choppers[0];
+      ctrlE.teleportTo({ x: ch0.x, y: ch0.y + 2.9, z: ch0.z, yaw: Math.PI }, true);
+      ctrlE.vel.y = -1;
+      skySys.update(DT, DT, ctrlE, true);
+      assert.equal(chopperVaulted, true, 'Landing on top of a Patrol Hover-Chopper MUST trigger CHOPPER VAULT');
+      assert.ok(ctrlE.vel.y >= 26, `Chopper vault MUST launch runner skyward (vel.y=${ctrlE.vel.y})`);
+
+      skySys.dispose();
+    }
+
     disposeRig(rigE);
   }
 
   const vramSavings = Math.round(
     (1 - world.activeQuantizedBytes / Math.max(1, world.activeUnquantizedBytes)) * 100
   );
+  const kuboVram = getKuboVramStats();
   console.log(
-    `AUDIT PASSED [v10.0 ULTIMATE FLOW + COLLAPSE CHASE + 11 KUBO VOXEL ASSETS]: Fast 3x3 boot + 5x5 determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs, 0 Z-fighting), Crouch-Charge Launch, Mid-Air Tricks (ballistic), HASTE Graded Landings, Neon Speed-Orbs, Streetlamp Siphoning, Collapse Chase Wall, Quantized Trim-Sheet Chunks (-${vramSavings}% VRAM), ${world.skylineImpostors.activeCount} LOD2 Impostors, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
+    `AUDIT PASSED [v11.0 GAME-DEV CLI PIPELINE · 16 KUBO ASSETS · SKY TRANSIT]: Fast 3x3 boot + 5x5 determinism verified, ${totalBoxesTested} solid boxes, ${totalRampsTested} 3D ramps, ${totalPropsTested} intact props (0 walkthroughs, 0 Z-fighting), 16 Quantized KUBO Assets (-${kuboVram.savingsPct}% KUBO VRAM), Chunk Trim-Sheet (-${vramSavings}% VRAM), ${world.skylineImpostors.activeCount} LOD2 Impostors, Overdrive Speed Gates, Cyber-Monorail & Hover-Chopper Vaults, ${Math.round(peakSpeed * 3.6)} km/h Hyper velocity, streamed ${distTraveled.toFixed(0)}m (+${world.totalChunksGenerated}/-${world.totalChunksUnloaded}, active=${world.loadedChunks.size}), perf=${msPerTick.toFixed(4)} ms/tick!`
   );
 
   disposeRig(rig);

@@ -2,6 +2,8 @@ import {
   BufferGeometry,
   Color,
   Float32BufferAttribute,
+  Int8BufferAttribute,
+  Uint8BufferAttribute,
   Uint16BufferAttribute,
   Uint32BufferAttribute,
 } from 'three';
@@ -35,19 +37,55 @@ function createAccumulator() {
   return { pos: [], norm: [], col: [], idx: [] };
 }
 
+let _kuboQuantizedBytes = 0;
+let _kuboUnquantizedBytes = 0;
+let _kuboCachedGeometries = 0;
+
+export function getKuboVramStats() {
+  return {
+    cachedGeometries: _kuboCachedGeometries,
+    quantizedBytes: _kuboQuantizedBytes,
+    unquantizedBytes: _kuboUnquantizedBytes,
+    savingsPct:
+      _kuboUnquantizedBytes > 0
+        ? Math.round((1 - _kuboQuantizedBytes / _kuboUnquantizedBytes) * 100)
+        : 0,
+  };
+}
+
 function finalizeGeometry(acc) {
   if (acc.idx.length === 0) return null;
   const geo = new BufferGeometry();
-  geo.setAttribute('position', new Float32BufferAttribute(acc.pos, 3));
-  geo.setAttribute('normal', new Float32BufferAttribute(acc.norm, 3));
-  geo.setAttribute('color', new Float32BufferAttribute(acc.col, 3));
   const vertCount = acc.pos.length / 3;
+
+  // Position remains Float32 for sub-centimeter world-scale accuracy;
+  // Normal is quantized to normalized Int8 (-127..127 -> 3 B/vert vs 12 B/vert);
+  // Color (with baked AO) is quantized to normalized Uint8 (0..255 -> 3 B/vert vs 12 B/vert).
+  const posArr = new Float32Array(acc.pos);
+  const normArr = new Int8Array(acc.norm.length);
+  for (let i = 0; i < acc.norm.length; i++) {
+    normArr[i] = Math.max(-127, Math.min(127, Math.round(acc.norm[i] * 127)));
+  }
+  const colArr = new Uint8Array(acc.col.length);
+  for (let i = 0; i < acc.col.length; i++) {
+    colArr[i] = Math.max(0, Math.min(255, Math.round(acc.col[i] * 255)));
+  }
+
+  geo.setAttribute('position', new Float32BufferAttribute(posArr, 3));
+  geo.setAttribute('normal', new Int8BufferAttribute(normArr, 3, true));
+  geo.setAttribute('color', new Uint8BufferAttribute(colArr, 3, true));
   const indexAttr =
     vertCount > 65535
       ? new Uint32BufferAttribute(acc.idx, 1)
       : new Uint16BufferAttribute(acc.idx, 1);
   geo.setIndex(indexAttr);
   geo.computeBoundingSphere();
+
+  const indexBytes = indexAttr.array.byteLength;
+  _kuboQuantizedBytes += posArr.byteLength + normArr.byteLength + colArr.byteLength + indexBytes;
+  _kuboUnquantizedBytes += vertCount * 36 + indexBytes;
+  _kuboCachedGeometries++;
+
   return geo;
 }
 

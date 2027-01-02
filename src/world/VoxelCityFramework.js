@@ -106,6 +106,24 @@ export class VoxelCityWorld {
       targetD: 3.0,
       centerY: false,
     });
+    this._kuboJumpPad = buildKuboModelGeometries('jump-pad', {
+      targetW: 4.1,
+      targetH: 0.72,
+      targetD: 4.1,
+      centerY: false,
+    });
+    this._kuboSpeedGate = buildKuboModelGeometries('speed-gate', {
+      targetW: 11.0,
+      targetH: 7.4,
+      targetD: 2.2,
+      centerY: false,
+    });
+    this._kuboBillboard = buildKuboModelGeometries('holo-billboard', {
+      targetW: 9.6,
+      targetH: 6.8,
+      targetD: 1.3,
+      centerY: false,
+    });
     this._kuboTreeMat = new MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
@@ -154,9 +172,6 @@ export class VoxelCityWorld {
     });
     this._unitBoxGeo = new BoxGeometry(1, 1, 1);
     this._ringGeo = new TorusGeometry(2.8, 0.24, 8, 22);
-    this._jumpPadGeo = new CylinderGeometry(1.85, 2.15, 0.34, 14);
-    this._jumpHaloGeo = new RingGeometry(2.15, 2.5, 20);
-    this._jumpHaloGeo.rotateX(-Math.PI / 2);
     this._updraftRingGeo = new TorusGeometry(1.85, 0.14, 8, 22);
     this._updraftRingGeo.rotateX(Math.PI / 2);
     this._updraftVortexGeo = new CylinderGeometry(1.55, 2.15, 16, 16, 1, true);
@@ -329,6 +344,9 @@ export class VoxelCityWorld {
     const chunkRings = [];
     const chunkLamps = [];
     const chunkHvacs = [];
+    const chunkJumpPads = [];
+    const chunkGates = [];
+    const chunkBillboards = [];
     const chunkAuditBoxes = [];
     const chunkAuditRamps = [];
     const props = [];
@@ -455,25 +473,53 @@ export class VoxelCityWorld {
     };
 
     const addJumpPadToChunk = (jp) => {
-      const pad = new Mesh(this._jumpPadGeo, this.palette.trimMagenta);
-      pad.position.set(jp.x, jp.y + 0.17, jp.z);
-      chunkGroup.add(pad);
-
-      const halo = new Mesh(this._jumpHaloGeo, this.palette.trimCyan);
-      halo.position.set(jp.x, jp.y + 0.05, jp.z);
-      chunkGroup.add(halo);
+      chunkJumpPads.push({ x: jp.x, y: jp.y, z: jp.z, yaw: jp.yaw ?? 0 });
 
       this.physics.addTrigger({
         type: 'jump_pad',
         x: jp.x,
         y: jp.y + 0.9,
         z: jp.z,
-        rx: 2.0,
-        ry: 1.3,
-        rz: 2.0,
+        rx: 2.1,
+        ry: 1.35,
+        rz: 2.1,
         data: { upSpeed: jp.upSpeed ?? 34, fwdSpeed: jp.fwdSpeed ?? 14 },
         chunkKey: key,
       });
+    };
+
+    const addSpeedGateToChunk = (g, name) => {
+      chunkGates.push({ x: g.x, y: g.y, z: g.z, yaw: g.yaw ?? 0 });
+      // Register exact matching solid colliders for left & right armored pylons (6m wide open center lane!)
+      const rotZ = Math.abs(Math.sin(g.yaw ?? 0)) > 0.5;
+      if (!rotZ) {
+        registerSolid(`${name}_pylon_l`, g.x - 5.4, g.x - 3.1, g.y, g.y + 7.2, g.z - 1.0, g.z + 1.0, 'wall', false);
+        registerSolid(`${name}_pylon_r`, g.x + 3.1, g.x + 5.4, g.y, g.y + 7.2, g.z - 1.0, g.z + 1.0, 'wall', false);
+      } else {
+        registerSolid(`${name}_pylon_l`, g.x - 1.0, g.x + 1.0, g.y, g.y + 7.2, g.z - 5.4, g.z - 3.1, 'wall', false);
+        registerSolid(`${name}_pylon_r`, g.x - 1.0, g.x + 1.0, g.y, g.y + 7.2, g.z + 3.1, g.z + 5.4, 'wall', false);
+      }
+      this.physics.addTrigger({
+        type: 'boost',
+        x: g.x,
+        y: g.y + 2.6,
+        z: g.z,
+        rx: rotZ ? 1.8 : 3.0,
+        ry: 2.8,
+        rz: rotZ ? 3.0 : 1.8,
+        data: { speed: g.speed ?? 92, dirX: g.dirX ?? 0, dirZ: g.dirZ ?? -1, isGate: true },
+        chunkKey: key,
+      });
+    };
+
+    const addHoloBillboardToChunk = (bb, name) => {
+      const yaw = bb.yaw ?? 0;
+      const rotZ = Math.abs(Math.sin(yaw)) > 0.5;
+      chunkBillboards.push({ x: bb.x, y: bb.y, z: bb.z, yaw });
+      const hx = rotZ ? 0.65 : 4.75;
+      const hz = rotZ ? 4.75 : 0.65;
+      // Wall-runnable solid collider matching the sculpted Shibuya Holo-Billboard!
+      registerSolid(name, bb.x - hx, bb.x + hx, bb.y, bb.y + 6.5, bb.z - hz, bb.z + hz, 'wall', true);
     };
 
     const addSpeedRingToChunk = (ring) => {
@@ -798,8 +844,11 @@ export class VoxelCityWorld {
             topW = subW;
             topD = subD;
           } else {
-            // Shibuya rooftop illuminated billboard frame
-            batcher.add('tokyoSign', blockCenterX, y1 + 3.2, blockCenterZ + baseD * 0.35, baseW * 0.65, 5.2, 0.8);
+            // Sculpted KUBO Shibuya rooftop Holo-Billboard (solid & wall-runnable!)
+            addHoloBillboardToChunk(
+              { x: blockCenterX, y: y1, z: blockCenterZ + baseD * 0.34, yaw: 0 },
+              `holo_billboard_${bx}_${bz}`
+            );
           }
         } else if (archStyle === 'NYC_BRICK') {
           // MANHATTAN TERRACOTTA BRICK MID-RISE + CLASSIC ROOFTOP WATER TOWER ON STILTS!
@@ -1061,6 +1110,15 @@ export class VoxelCityWorld {
       if (chunkRng.chance(0.72)) {
         addBoostToChunk({ x: aveX, y: STREET_Y, z: aveZ - 14, w: 5.5, d: 9.0, speed: 84, dirX: 0, dirZ: -1 });
       }
+      if (cx === 0 && cz === 0) {
+        // Iconic KUBO Overdrive Speed Gate framing the main launch boulevard!
+        addSpeedGateToChunk({ x: 0, y: STREET_Y, z: -34, yaw: 0, speed: 94, dirX: 0, dirZ: -1 }, `speed_gate_spawn`);
+      } else if (chunkRng.chance(0.46) && !isInsideLakeBasin(aveX, aveZ - 24, 10)) {
+        addSpeedGateToChunk(
+          { x: aveX, y: STREET_Y, z: aveZ - 24, yaw: 0, speed: 92, dirX: 0, dirZ: -1 },
+          `speed_gate_${cx}_${cz}`
+        );
+      }
       if (chunkRng.chance(0.65) || (cx === 0 && cz === 0)) {
         // Sleek elevated electric grind rail along the boulevard shoulder (clear of center sprint lane)
         const rx = cx === 0 && cz === 0 ? 8.4 : aveX + 6.4;
@@ -1267,6 +1325,93 @@ export class VoxelCityWorld {
       }
     }
 
+    // Flush studio-sculpted KUBO Voxel Jump-Pads (1 solid + 1 emissive InstancedMesh per chunk!)
+    let jumpPadMesh = null;
+    let jumpPadGlowMesh = null;
+    if (chunkJumpPads.length > 0 && this._kuboJumpPad.opaque) {
+      jumpPadMesh = new InstancedMesh(this._kuboJumpPad.opaque, this._kuboMetalMat, chunkJumpPads.length);
+      jumpPadMesh.castShadow = false;
+      jumpPadMesh.receiveShadow = true;
+      jumpPadMesh.frustumCulled = false;
+      jumpPadGlowMesh = this._kuboJumpPad.emissive
+        ? new InstancedMesh(this._kuboJumpPad.emissive, this._kuboTreeEmissiveMat, chunkJumpPads.length)
+        : null;
+      if (jumpPadGlowMesh) jumpPadGlowMesh.frustumCulled = false;
+      for (let i = 0; i < chunkJumpPads.length; i++) {
+        const jp = chunkJumpPads[i];
+        this._dummy.position.set(jp.x, jp.y, jp.z);
+        this._dummy.rotation.set(0, jp.yaw, 0);
+        this._dummy.scale.set(1, 1, 1);
+        this._dummy.updateMatrix();
+        jumpPadMesh.setMatrixAt(i, this._dummy.matrix);
+        if (jumpPadGlowMesh) jumpPadGlowMesh.setMatrixAt(i, this._dummy.matrix);
+      }
+      jumpPadMesh.instanceMatrix.needsUpdate = true;
+      chunkGroup.add(jumpPadMesh);
+      if (jumpPadGlowMesh) {
+        jumpPadGlowMesh.instanceMatrix.needsUpdate = true;
+        chunkGroup.add(jumpPadGlowMesh);
+      }
+    }
+
+    // Flush studio-sculpted KUBO Overdrive Speed Gates (1 solid + 1 emissive InstancedMesh per chunk!)
+    let gateMesh = null;
+    let gateGlowMesh = null;
+    if (chunkGates.length > 0 && this._kuboSpeedGate.opaque) {
+      gateMesh = new InstancedMesh(this._kuboSpeedGate.opaque, this._kuboMetalMat, chunkGates.length);
+      gateMesh.castShadow = false;
+      gateMesh.receiveShadow = true;
+      gateMesh.frustumCulled = false;
+      gateGlowMesh = this._kuboSpeedGate.emissive
+        ? new InstancedMesh(this._kuboSpeedGate.emissive, this._kuboTreeEmissiveMat, chunkGates.length)
+        : null;
+      if (gateGlowMesh) gateGlowMesh.frustumCulled = false;
+      for (let i = 0; i < chunkGates.length; i++) {
+        const g = chunkGates[i];
+        this._dummy.position.set(g.x, g.y, g.z);
+        this._dummy.rotation.set(0, g.yaw, 0);
+        this._dummy.scale.set(1, 1, 1);
+        this._dummy.updateMatrix();
+        gateMesh.setMatrixAt(i, this._dummy.matrix);
+        if (gateGlowMesh) gateGlowMesh.setMatrixAt(i, this._dummy.matrix);
+      }
+      gateMesh.instanceMatrix.needsUpdate = true;
+      chunkGroup.add(gateMesh);
+      if (gateGlowMesh) {
+        gateGlowMesh.instanceMatrix.needsUpdate = true;
+        chunkGroup.add(gateGlowMesh);
+      }
+    }
+
+    // Flush studio-sculpted KUBO Shibuya Holo-Billboards (1 solid + 1 emissive InstancedMesh per chunk!)
+    let billboardMesh = null;
+    let billboardGlowMesh = null;
+    if (chunkBillboards.length > 0 && this._kuboBillboard.opaque) {
+      billboardMesh = new InstancedMesh(this._kuboBillboard.opaque, this._kuboMetalMat, chunkBillboards.length);
+      billboardMesh.castShadow = false;
+      billboardMesh.receiveShadow = true;
+      billboardMesh.frustumCulled = false;
+      billboardGlowMesh = this._kuboBillboard.emissive
+        ? new InstancedMesh(this._kuboBillboard.emissive, this._kuboTreeEmissiveMat, chunkBillboards.length)
+        : null;
+      if (billboardGlowMesh) billboardGlowMesh.frustumCulled = false;
+      for (let i = 0; i < chunkBillboards.length; i++) {
+        const bb = chunkBillboards[i];
+        this._dummy.position.set(bb.x, bb.y, bb.z);
+        this._dummy.rotation.set(0, bb.yaw, 0);
+        this._dummy.scale.set(1, 1, 1);
+        this._dummy.updateMatrix();
+        billboardMesh.setMatrixAt(i, this._dummy.matrix);
+        if (billboardGlowMesh) billboardGlowMesh.setMatrixAt(i, this._dummy.matrix);
+      }
+      billboardMesh.instanceMatrix.needsUpdate = true;
+      chunkGroup.add(billboardMesh);
+      if (billboardGlowMesh) {
+        billboardGlowMesh.instanceMatrix.needsUpdate = true;
+        chunkGroup.add(billboardGlowMesh);
+      }
+    }
+
     this.worldGroup.add(chunkGroup);
 
     // Compute exact chunk AABB + tall skyscraper occluder footprints for Frustum & 2.5D Occlusion Culling
@@ -1310,6 +1455,12 @@ export class VoxelCityWorld {
       lampGlowMesh,
       hvacMesh,
       hvacGlowMesh,
+      jumpPadMesh,
+      jumpPadGlowMesh,
+      gateMesh,
+      gateGlowMesh,
+      billboardMesh,
+      billboardGlowMesh,
       quantizedBytes: flushed.quantizedBytes,
       unquantizedBytes: flushed.unquantizedBytes,
       group: chunkGroup,
@@ -2346,8 +2497,6 @@ export class VoxelCityWorld {
     this.clearWorld();
     this._unitBoxGeo.dispose();
     this._ringGeo.dispose();
-    this._jumpPadGeo.dispose();
-    this._jumpHaloGeo.dispose();
     this._updraftRingGeo.dispose();
     this._updraftVortexGeo.dispose();
     this._updraftVortexMat.dispose();

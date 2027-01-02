@@ -1,11 +1,13 @@
 {
   "name": "velocity-zero",
-  "version": "5.0.0",
+  "version": "11.0.0",
   "private": true,
   "type": "module",
   "scripts": {
+    "kubo:compile": "node scripts/compile-kubo-assets.mjs",
     "build": "node scripts/build-singlefile.mjs",
-    "audit": "node scripts/audit-game.mjs"
+    "audit": "node scripts/audit-game.mjs",
+    "pipeline": "node scripts/compile-kubo-assets.mjs && node scripts/build-singlefile.mjs && cp dist/velocity-zero.html index.html && node scripts/audit-game.mjs"
   },
   "dependencies": {
     "three": "^0.172.0"

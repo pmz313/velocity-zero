@@ -19,6 +19,11 @@ const MODELS = [
   'dispatch-drone',
   'cyber-lamp',
   'rooftop-hvac',
+  'jump-pad',
+  'speed-gate',
+  'holo-billboard',
+  'cyber-monorail',
+  'sky-chopper',
 ];
 
 const compiled = {};

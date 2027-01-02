@@ -1,0 +1,24 @@
+{
+  "name": "Overdrive Speed Gate",
+  "size": 24,
+  "palette": "cyber",
+  "sky": "golden",
+  "ops": [
+    { "op": "mirror", "x": true, "z": false },
+    { "op": "box", "from": [1, 0, 9], "to": [5, 2, 14], "color": 7 },
+    { "op": "box", "from": [2, 2, 10], "to": [4, 17, 13], "color": 52 },
+    { "op": "box", "from": [1, 4, 10], "to": [1, 15, 13], "color": 51 },
+    { "op": "box", "from": [4, 3, 11], "to": [4, 16, 12], "color": 61 },
+    { "op": "box", "from": [2, 17, 9], "to": [11, 20, 14], "color": 6 },
+    { "op": "box", "from": [3, 20, 10], "to": [11, 21, 13], "color": 51 },
+    { "op": "box", "from": [5, 17, 11], "to": [11, 17, 12], "color": 61 },
+    { "op": "box", "from": [4, 18, 9], "to": [11, 19, 9], "color": 63 },
+    { "op": "box", "from": [4, 18, 14], "to": [11, 19, 14], "color": 63 },
+    { "op": "box", "from": [2, 21, 11], "to": [3, 23, 12], "color": 59 },
+    { "op": "mirror", "x": false, "z": false },
+    { "op": "box", "from": [10, 18, 8], "to": [13, 20, 15], "color": 52 },
+    { "op": "box", "from": [11, 18, 8], "to": [12, 19, 8], "color": 61 },
+    { "op": "box", "from": [11, 18, 15], "to": [12, 19, 15], "color": 61 },
+    { "op": "hollow" }
+  ]
+}

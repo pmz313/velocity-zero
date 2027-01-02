@@ -29,6 +29,8 @@ import { ContactShadows } from './world/ContactShadows.js';
 import { DestructionSystem } from './world/DestructionSystem.js';
 import { CrowdAndDispatchSystem } from './world/CrowdAndDispatchSystem.js';
 import { CityTrafficSystem } from './world/CityTrafficSystem.js';
+import { SkyTransitSystem } from './world/SkyTransitSystem.js';
+import { getKuboVramStats } from './world/KuboVoxelMesher.js';
 import { VfxPool, WEATHER_PRESETS } from './vfx/VfxPool.js';
 import { SoundEngine } from './audio/SoundEngine.js';
 import { HudController, formatTimeMs } from './ui/HudController.js';
@@ -99,6 +101,10 @@ class GameApp {
       destruction: this.destruction,
     });
     this.traffic = new CityTrafficSystem({
+      scene: this.scene,
+      eventBus: this.eventBus,
+    });
+    this.skyTransit = new SkyTransitSystem({
       scene: this.scene,
       eventBus: this.eventBus,
     });
@@ -354,6 +360,27 @@ class GameApp {
       this.vfx.spawnSparkBurst(pos, 0x7dd3fc, 12, 9, 5);
       this._fovKick = Math.max(this._fovKick, 5);
     });
+    this.eventBus.on('sky:monorailVault', ({ pos }) => {
+      this.sound.playBoostSurge();
+      this.vfx.spawnShockwave(pos, 0x00f0ff, 8.2, 0.38);
+      this.vfx.spawnSparkBurst(pos, 0x38bdf8, 18, 12, 6.5);
+      this.vfx.triggerScreenFlash(0x00f0ff, 0.2);
+      this._fovKick = Math.max(this._fovKick, 9);
+      this._camShake = Math.max(this._camShake, 0.16);
+    });
+    this.eventBus.on('sky:monorailSlipstream', ({ pos }) => {
+      this.sound.playPassBy(0, 1.0, 0.11, this.camera.position);
+      this.vfx.spawnSparkBurst(pos, 0x7dd3fc, 10, 11, 4.5);
+      this._fovKick = Math.max(this._fovKick, 5);
+    });
+    this.eventBus.on('sky:chopperVault', ({ pos }) => {
+      this.sound.playBoostSurge();
+      this.vfx.spawnShockwave(pos, 0xffb703, 10.5, 0.45);
+      this.vfx.spawnSparkBurst(pos, 0xffd166, 24, 14, 8.0);
+      this.vfx.triggerScreenFlash(0xffb703, 0.28);
+      this._fovKick = Math.max(this._fovKick, 12);
+      this._camShake = Math.max(this._camShake, 0.26);
+    });
     this.eventBus.on('player:perfectLanding', ({ pos }) => {
       this.sound.playBoostSurge();
       this.vfx.spawnShockwave(pos, 0xffb703, 9.2, 0.42);
@@ -550,12 +577,20 @@ class GameApp {
       this.vfx.resetTrails(this.avatar);
     });
 
-    this.eventBus.on('trigger:boostPad', ({ pos }) => {
+    this.eventBus.on('trigger:boostPad', ({ pos, isGate }) => {
       this.sound.playBoostSurge();
-      this.vfx.spawnShockwave(pos, 0x00e5ff, 7.2, 0.36);
-      this.vfx.spawnSparkBurst(pos, 0x00e5ff, 12, 10, 4.5);
-      this.vfx.triggerScreenFlash(0x00e5ff, 0.2);
-      this._fovKick = Math.max(this._fovKick, 8);
+      if (isGate) {
+        this.vfx.spawnSonicBoom(pos, this.controller.yaw, 0xffd166, 12.0, 0.44);
+        this.vfx.spawnSparkBurst(pos, 0xffd166, 18, 12, 5.5);
+        this.vfx.triggerScreenFlash(0x00f0ff, 0.25);
+        this._fovKick = Math.max(this._fovKick, 11);
+        this._camShake = Math.max(this._camShake, 0.16);
+      } else {
+        this.vfx.spawnShockwave(pos, 0x00e5ff, 7.2, 0.36);
+        this.vfx.spawnSparkBurst(pos, 0x00e5ff, 12, 10, 4.5);
+        this.vfx.triggerScreenFlash(0x00e5ff, 0.2);
+        this._fovKick = Math.max(this._fovKick, 8);
+      }
     });
     this.eventBus.on('trigger:jumpPad', ({ pos }) => {
       this.sound.playJump(true);
@@ -837,6 +872,7 @@ class GameApp {
       this._smoothCamY = null;
       this.avatar.updateFromController(this.controller);
       this.vfx.resetTrails(this.avatar);
+      this.skyTransit.resetAround(summary.spawn.x, summary.spawn.z);
       this.raceSystem.reset({ active: this.simConfig.mode === 'race', difficulty: s.rivalDifficulty || 'apex' });
       this.rivalVisuals.reset(this.raceSystem.rivals);
       this.rogueSystem.reset({ active: this.simConfig.mode === 'freeroam' });
@@ -944,6 +980,7 @@ class GameApp {
       this.destruction.resetAllIntact();
       this.crowds.resetLiveEntities();
       this.traffic.resetAround(this.world.spawn.x, this.world.spawn.z);
+      this.skyTransit.resetAround(this.world.spawn.x, this.world.spawn.z);
       this.controller.resetToSpawn(this.world.spawn);
       this.avatar.updateFromController(this.controller);
       this.vfx.resetTrails(this.avatar);
@@ -1251,13 +1288,21 @@ class GameApp {
       ).toFixed(0)} KB (-${Math.round(
         (1 - this.world.activeQuantizedBytes / Math.max(1, this.world.activeUnquantizedBytes)) * 100
       )}%)`,
+      'KUBO Asset VRAM': (() => {
+        const kv = getKuboVramStats();
+        return `${(kv.quantizedBytes / 1024).toFixed(0)} KB / ${(kv.unquantizedBytes / 1024).toFixed(0)} KB (-${kv.savingsPct}%)`;
+      })(),
+      'Sky Transit': (() => {
+        const st = this.skyTransit.getStats();
+        return `${st.monorailCars} rail cars · ${st.choppers} choppers`;
+      })(),
       'Active Voxels': `${this.world.activeVoxelCount} (${this.world.seedString})`,
       Colliders: `${this.physics.solids.length} box · ${this.physics.ramps.length} ramp · ${this.physics.waterZones.length} water`,
       'Draw Calls': String(info.render.calls),
       Triangles: String(info.render.triangles),
       'Debris Pool': `${this.destruction.getActiveDebrisCount()}/${this.destruction.getMaxDebrisCount()} (1 draw)`,
       'Contact Shadows': `${this.contactShadows?.activeCount || 0} baked discs (1 draw)`,
-      'VFX Pools': `LT ${vfxStats.lightning} · SW ${vfxStats.shockwaves} · SP ${vfxStats.sparks}`,
+      'VFX Pools': `LT ${vfxStats.lightning} · SW ${vfxStats.shockwaves} · SP ${vfxStats.sparks} (1 draw)`,
       'Audio Voices': String(this.sound.getActiveVoiceCount()),
     };
   }
@@ -1307,6 +1352,7 @@ class GameApp {
       actJustPressed: input.actJustPressed,
     });
     this.traffic.update(worldDt, dt, this.controller);
+    this.skyTransit.update(worldDt, dt, this.controller, this.collapseSystem.active);
     this.world.tickRingChain(worldDt);
     this.destruction.update(worldDt, this.controller);
     this.crowds.update(worldDt, this.controller, input.actJustPressed, this.worldTimeSec);

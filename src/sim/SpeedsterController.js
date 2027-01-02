@@ -2516,9 +2516,9 @@ export class SpeedsterController {
         const curSpd = Math.max(boostSpd, this.horizontalSpeed + 22);
         this.vel.x = dx * curSpd;
         this.vel.z = dz * curSpd;
-        this.addOverdrive(45);
-        this.bumpCombo('HYPER BOOST PAD');
-        this.eventBus.emit('trigger:boostPad', { pos: { x: t.x, y: t.y, z: t.z } });
+        this.addOverdrive(t.data?.isGate ? 55 : 45);
+        this.bumpCombo(t.data?.isGate ? 'OVERDRIVE GATE' : 'HYPER BOOST PAD', t.data?.isGate ? 200 : 120);
+        this.eventBus.emit('trigger:boostPad', { pos: { x: t.x, y: t.y, z: t.z }, isGate: Boolean(t.data?.isGate) });
       } else if (t.type === 'jump_pad') {
         this._triggerCooldowns.set(t.id, 0.45);
         this.vel.y = Math.max(this.vel.y, t.data.upSpeed ?? 28);

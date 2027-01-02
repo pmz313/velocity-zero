@@ -194,6 +194,12 @@ export class VisibilityCuller {
       if (chunk.lampGlowMesh) chunk.lampGlowMesh.visible = isLod0;
       if (chunk.hvacMesh) chunk.hvacMesh.visible = isLod0;
       if (chunk.hvacGlowMesh) chunk.hvacGlowMesh.visible = isLod0;
+      if (chunk.jumpPadMesh) chunk.jumpPadMesh.visible = isLod0;
+      if (chunk.jumpPadGlowMesh) chunk.jumpPadGlowMesh.visible = isLod0;
+      if (chunk.gateMesh) chunk.gateMesh.visible = chunk._camDistSq <= 175 * 175;
+      if (chunk.gateGlowMesh) chunk.gateGlowMesh.visible = chunk._camDistSq <= 175 * 175;
+      if (chunk.billboardMesh) chunk.billboardMesh.visible = chunk._camDistSq <= 190 * 190;
+      if (chunk.billboardGlowMesh) chunk.billboardGlowMesh.visible = chunk._camDistSq <= 190 * 190;
       if (chunk.macroMesh) chunk.macroMesh.castShadow = chunk._camDistSq <= SHADOW_CAST_DIST_SQ;
       if (isLod0) lod0++;
       else lod1++;

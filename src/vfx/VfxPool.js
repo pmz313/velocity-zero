@@ -450,24 +450,44 @@ export class VfxPool {
     }
     this._ringCursor = 0;
 
-    // 7. Pooled velocity-aligned kinetic sparks & hydro-spray needles
+    // 7. Pooled velocity-aligned kinetic sparks & hydro-spray needles (1 InstancedMesh draw call!)
     this._sparkGeo = new BoxGeometry(0.09, 0.09, 0.68);
+    this._sparkMat = new MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      blending: AdditiveBlending,
+    });
+    this._sparkInst = new InstancedMesh(this._sparkGeo, this._sparkMat, MAX_SPARKS);
+    this._sparkInst.count = 0;
+    this._sparkInst.frustumCulled = false;
+    this.vfxGroup.add(this._sparkInst);
+    this._sparkDummy = new Object3D();
+    this._sparkColor = new Color();
+    this._sparkLookTarget = new Vector3();
     this.sparks = [];
     for (let i = 0; i < MAX_SPARKS; i++) {
-      const mat = new MeshBasicMaterial({
-        color: TIER_COLORS.CRUISE,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-        blending: AdditiveBlending,
+      this._sparkColor.setHex(TIER_COLORS.CRUISE);
+      this._sparkInst.setColorAt(i, this._sparkColor);
+      this.sparks.push({
+        active: false,
+        life: 0,
+        maxLife: 0.35,
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        stretch: 1,
+        r: 0,
+        g: 0.85,
+        b: 1,
       });
-      const mesh = new Mesh(this._sparkGeo, mat);
-      mesh.visible = false;
-      this.vfxGroup.add(mesh);
-      this.sparks.push({ mesh, mat, active: false, life: 0, maxLife: 0.35, vx: 0, vy: 0, vz: 0 });
     }
+    if (this._sparkInst.instanceColor) this._sparkInst.instanceColor.needsUpdate = true;
     this._sparkCursor = 0;
-    this._sparkLookTarget = new Vector3();
 
     // 8. Zero-GC Pooled City Slipstream Vortex (swirling street papers, park leaves & cyan wind wisps in 1 draw call!)
     this._slipGeo = new PlaneGeometry(0.32, 0.22);
@@ -562,8 +582,8 @@ export class VfxPool {
     }
     for (const sp of this.sparks) {
       sp.active = false;
-      sp.mesh.visible = false;
     }
+    this._sparkInst.count = 0;
     for (const sl of this._slipItems) {
       sl.active = false;
     }
@@ -612,29 +632,28 @@ export class VfxPool {
   }
 
   spawnSparkBurst(pos, colorHex = TIER_COLORS.CRUISE, count = 8, speed = 8, upBias = 4) {
+    this._sparkColor.setHex(colorHex);
+    const cr = this._sparkColor.r;
+    const cg = this._sparkColor.g;
+    const cb = this._sparkColor.b;
     for (let i = 0; i < count; i++) {
       const sp = this.sparks[this._sparkCursor];
       this._sparkCursor = (this._sparkCursor + 1) % MAX_SPARKS;
       sp.active = true;
       sp.maxLife = 0.22 + Math.random() * 0.28;
       sp.life = sp.maxLife;
-      sp.mat.color.setHex(colorHex);
-      sp.mat.opacity = 0.95;
-      sp.mesh.position.set(
-        pos.x + (Math.random() - 0.5) * 0.48,
-        pos.y + 0.18 + Math.random() * 0.35,
-        pos.z + (Math.random() - 0.5) * 0.48
-      );
+      sp.r = cr;
+      sp.g = cg;
+      sp.b = cb;
+      sp.x = pos.x + (Math.random() - 0.5) * 0.48;
+      sp.y = pos.y + 0.18 + Math.random() * 0.35;
+      sp.z = pos.z + (Math.random() - 0.5) * 0.48;
       const ang = Math.random() * Math.PI * 2;
       const mag = (0.45 + Math.random() * 0.85) * speed;
       sp.vx = Math.cos(ang) * mag;
       sp.vy = upBias * (0.45 + Math.random() * 0.9);
       sp.vz = Math.sin(ang) * mag;
-      const stretch = 0.7 + Math.random() * 0.95;
-      sp.mesh.scale.set(0.85, 0.85, stretch);
-      this._sparkLookTarget.set(sp.mesh.position.x + sp.vx, sp.mesh.position.y + sp.vy, sp.mesh.position.z + sp.vz);
-      sp.mesh.lookAt(this._sparkLookTarget);
-      sp.mesh.visible = true;
+      sp.stretch = 0.7 + Math.random() * 0.95;
     }
   }
 
@@ -920,23 +939,35 @@ export class VfxPool {
       }
     }
 
-    // 8. Velocity-aligned kinetic sparks & hydro-spray needles
+    // 8. Velocity-aligned kinetic sparks & hydro-spray needles (1 InstancedMesh draw call!)
+    let drawnSparks = 0;
     for (let i = 0; i < this.sparks.length; i++) {
       const sp = this.sparks[i];
       if (!sp.active) continue;
       sp.life -= worldDt;
       if (sp.life <= 0) {
         sp.active = false;
-        sp.mesh.visible = false;
-      } else {
-        sp.vy -= 18 * worldDt;
-        sp.mesh.position.x += sp.vx * worldDt;
-        sp.mesh.position.y += sp.vy * worldDt;
-        sp.mesh.position.z += sp.vz * worldDt;
-        this._sparkLookTarget.set(sp.mesh.position.x + sp.vx, sp.mesh.position.y + sp.vy, sp.mesh.position.z + sp.vz);
-        sp.mesh.lookAt(this._sparkLookTarget);
-        sp.mat.opacity = (sp.life / sp.maxLife) * 0.95;
+        continue;
       }
+      sp.vy -= 18 * worldDt;
+      sp.x += sp.vx * worldDt;
+      sp.y += sp.vy * worldDt;
+      sp.z += sp.vz * worldDt;
+      const fade = Math.max(0, sp.life / sp.maxLife);
+      this._sparkDummy.position.set(sp.x, sp.y, sp.z);
+      this._sparkLookTarget.set(sp.x + sp.vx, sp.y + sp.vy, sp.z + sp.vz);
+      this._sparkDummy.lookAt(this._sparkLookTarget);
+      this._sparkDummy.scale.set(0.85 * (0.45 + fade * 0.55), 0.85 * (0.45 + fade * 0.55), sp.stretch * (0.5 + fade * 0.5));
+      this._sparkDummy.updateMatrix();
+      this._sparkInst.setMatrixAt(drawnSparks, this._sparkDummy.matrix);
+      this._sparkColor.setRGB(sp.r * fade, sp.g * fade, sp.b * fade);
+      this._sparkInst.setColorAt(drawnSparks, this._sparkColor);
+      drawnSparks++;
+    }
+    this._sparkInst.count = drawnSparks;
+    if (drawnSparks > 0) {
+      this._sparkInst.instanceMatrix.needsUpdate = true;
+      if (this._sparkInst.instanceColor) this._sparkInst.instanceColor.needsUpdate = true;
     }
 
     // 8b. City Slipstream Vortex: street papers, leaves & air wisps pulled inward into the Flash's wake (slows to 0.12x in Flash-Time!)
@@ -1303,13 +1334,15 @@ export class VfxPool {
     this._mirageLimbGeo.dispose();
     this._slipGeo.dispose();
     this._slipMat.dispose();
+    this._slipInst.dispose();
     this._ringGeo.dispose();
     this._sparkGeo.dispose();
+    this._sparkMat.dispose();
+    this._sparkInst.dispose();
     this._skyGeo.dispose();
     this._skyMat.dispose();
     for (const a of this.afterimages) a.mat.dispose();
     for (const s of this.shockwaves) s.mat.dispose();
-    for (const sp of this.sparks) sp.mat.dispose();
     this.scene.remove(this.vfxGroup);
     this.scene.remove(this.hemiLight);
     this.scene.remove(this.sunLight);
