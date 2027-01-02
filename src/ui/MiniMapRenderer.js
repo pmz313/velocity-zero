@@ -292,23 +292,27 @@ export class MiniMapRenderer {
 
     ctx.restore();
 
-    // Outer radar bezel & North tick
-    ctx.strokeStyle = raceSystem?.isDrafting ? 'rgba(255, 183, 3, 0.85)' : 'rgba(148, 163, 184, 0.35)';
-    ctx.lineWidth = raceSystem?.isDrafting ? 2 : 1.4;
+    // Crisp Comic-Book Outer Radar Bezel & Bold Yellow North Pip
+    ctx.strokeStyle = raceSystem?.isDrafting ? '#ffd60a' : '#00e5ff';
+    ctx.lineWidth = raceSystem?.isDrafting ? 2.6 : 2.0;
     ctx.beginPath();
-    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.arc(cx, cy, rad - 1, 0, Math.PI * 2);
     ctx.stroke();
 
-    // North compass pip on rim
+    // North compass pip on rim (bold comic yellow on black ink backing)
     const nPos = toMap(px, pz - 100);
     const nAng = Math.atan2(nPos.y - cy, nPos.x - cx);
-    const nx = cx + Math.cos(nAng) * (rad - 5.5);
-    const ny = cy + Math.sin(nAng) * (rad - 5.5);
-    ctx.font = '700 8px ui-monospace, monospace';
+    const nx = cx + Math.cos(nAng) * (rad - 7);
+    const ny = cy + Math.sin(nAng) * (rad - 7);
+    ctx.beginPath();
+    ctx.arc(nx, ny, 5.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#05070e';
+    ctx.fill();
+    ctx.font = '900 8.5px "Impact", "Arial Black", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillText('N', nx, ny);
+    ctx.fillStyle = '#ffd60a';
+    ctx.fillText('N', nx, ny + 0.5);
   }
 
   _clampToEdge(pt, cx, cy, maxR) {

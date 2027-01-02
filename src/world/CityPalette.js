@@ -21,11 +21,13 @@ import {
   TRIM_TILE_SPECS,
 } from './ProceduralTextures.js';
 import { GRAND_LAKE_BOUNDS } from './CitySeedMath.js';
+import { applyComicShader, COMIC_CEL_COMMON_GLSL } from '../vfx/ComicShader.js';
 
 /**
- * Custom GLSL Animated Water Shader for the Grand Solar Lake:
- * Multi-directional waves, Fresnel sky reflection, sun glints, depth tint,
- * shoreline foam, and live runner hydro-wake rings.
+ * Custom GLSL Comic-Book Animated Water Shader for the Grand Solar Lake:
+ * Graphic 3-band cel-shaded turquoise/cobalt depth tiers, crisp stepped wave crests
+ * & sun glints, subtle halftone deep-water sheen, and bold ink-rimmed shoreline &
+ * runner hydro-wake foam rings.
  */
 export function createLakeWaterMaterial() {
   return new ShaderMaterial({
@@ -33,9 +35,9 @@ export function createLakeWaterMaterial() {
     uniforms: {
       uTime: { value: 0 },
       uSunDir: { value: new Vector3(0.45, 0.72, -0.52).normalize() },
-      uSkyColor: { value: new Color(0x93d5ff) },
-      uShallowColor: { value: new Color(0x0ea5e9) },
-      uDeepColor: { value: new Color(0x073b66) },
+      uSkyColor: { value: new Color(0x8be2ff) },
+      uShallowColor: { value: new Color(0x00d8ff) },
+      uDeepColor: { value: new Color(0x09458f) },
       uFogColor: { value: new Color(0xdbeafe) },
       uFogNear: { value: 210 },
       uFogFar: { value: 780 },
@@ -89,6 +91,8 @@ export function createLakeWaterMaterial() {
       varying vec3 vWorldPos;
       varying float vWaveH;
 
+      ${COMIC_CEL_COMMON_GLSL}
+
       void main() {
         vec2 p = vWorldPos.xz;
         float nx = cos(p.x * 0.19 + uTime * 2.2) * 0.11 + cos((p.x * 0.43 + p.y * 0.31) - uTime * 3.6) * 0.07;
@@ -100,35 +104,56 @@ export function createLakeWaterMaterial() {
         float dx = min(p.x - uLakeBounds.x, uLakeBounds.y - p.x);
         float dz = min(p.y - uLakeBounds.z, uLakeBounds.w - p.y);
         float edgeDist = max(0.0, min(dx, dz));
-        float depthFactor = smoothstep(0.0, 26.0, edgeDist);
+        float depthRaw = smoothstep(0.0, 28.0, edgeDist);
 
-        vec3 baseWater = mix(uShallowColor, uDeepColor, depthFactor);
+        // Crisp 3-band graphic-novel water depth quantization
+        float dBand1 = smoothstep(0.24, 0.32, depthRaw);
+        float dBand2 = smoothstep(0.62, 0.70, depthRaw);
+        vec3 midWater = mix(uShallowColor, uDeepColor, 0.46);
+        vec3 baseWater = mix(uShallowColor, midWater, dBand1);
+        baseWater = mix(baseWater, uDeepColor, dBand2);
+
+        // Graphic cel Fresnel sky sheen
         float ndotv = max(0.0, dot(N, V));
-        float fresnel = pow(1.0 - ndotv, 3.2);
-        vec3 col = mix(baseWater, uSkyColor * 1.08, clamp(fresnel * 0.85 + 0.12, 0.0, 0.92));
+        float fresnel = pow(1.0 - ndotv, 2.8);
+        float fresBand = smoothstep(0.32, 0.44, fresnel);
+        vec3 col = mix(baseWater, uSkyColor * 1.12, fresBand * 0.52 + 0.08);
+
+        // Subtle Ben-Day halftone texture in deeper water
+        float camDist = length(cameraPosition - vWorldPos);
+        float htDot = vzComicHalftone(gl_FragCoord.xy, 6.2, 0.26);
+        col *= 1.0 - dBand2 * htDot * 0.11 * smoothstep(170.0, 30.0, camDist);
+
+        // Stepped graphic comic wave crest highlights & sun glint pills
+        float crestBand = smoothstep(0.075, 0.105, vWaveH);
+        col = mix(col, vec3(0.45, 0.94, 1.0), crestBand * 0.36);
 
         vec3 H = normalize(L + V);
-        float specTight = pow(max(0.0, dot(N, H)), 160.0) * 1.05;
-        float specBroad = pow(max(0.0, dot(N, H)), 22.0) * 0.16;
-        col += vec3(1.0, 0.97, 0.86) * (specTight + specBroad);
-        col += vec3(0.0, 0.14, 0.22) * smoothstep(0.05, 0.22, vWaveH);
+        float specRaw = pow(max(0.0, dot(N, H)), 90.0);
+        float specCel = smoothstep(0.22, 0.34, specRaw);
+        col = mix(col, vec3(1.0, 0.99, 0.88), specCel * 0.88);
 
-        float foamWave = sin(p.x * 0.6 + p.y * 0.6 + uTime * 3.0) * 0.45 + 0.55;
-        float shoreFoam = smoothstep(3.6, 0.2, edgeDist) * (0.55 + 0.45 * foamWave);
+        // Comic-book crisp shoreline foam & runner hydro-wake with dark ink contour edge!
+        float foamWave = sin(p.x * 0.55 + p.y * 0.55 + uTime * 3.0) * 0.45 + 0.55;
+        float shoreField = smoothstep(4.2, 0.15, edgeDist) * (0.58 + 0.42 * foamWave);
 
         float distP = length(p - uPlayerPos.xz);
-        float wakeFoam = 0.0;
-        if (abs(uPlayerPos.y - vWorldPos.y) < 3.0 && distP < 12.0) {
-          float ring = smoothstep(0.45, 0.95, sin(distP * 2.8 - uTime * 18.0) * 0.5 + 0.5);
-          wakeFoam = smoothstep(12.0, 0.6, distP) * ring * min(1.0, (uPlayerSpeed + 4.0) / 26.0) * 0.88;
+        float wakeField = 0.0;
+        if (abs(uPlayerPos.y - vWorldPos.y) < 3.0 && distP < 12.5) {
+          float ring = smoothstep(0.42, 0.85, sin(distP * 2.8 - uTime * 18.0) * 0.5 + 0.5);
+          wakeField = smoothstep(12.5, 0.6, distP) * ring * min(1.0, (uPlayerSpeed + 4.0) / 24.0);
         }
-        col = mix(col, vec3(0.92, 0.98, 1.0), clamp(shoreFoam + wakeFoam, 0.0, 0.92));
+        float foamVal = clamp(shoreField + wakeField, 0.0, 1.0);
+        float foamInkBorder = smoothstep(0.22, 0.32, foamVal) * (1.0 - smoothstep(0.42, 0.52, foamVal));
+        float foamFill = smoothstep(0.44, 0.54, foamVal);
 
-        float camDist = length(cameraPosition - vWorldPos);
+        col = mix(col, vec3(0.03, 0.05, 0.12), foamInkBorder * 0.82 * smoothstep(180.0, 30.0, camDist));
+        col = mix(col, vec3(0.98, 0.99, 1.0), foamFill * 0.95);
+
         float fogAmt = smoothstep(uFogNear, uFogFar, camDist);
         col = mix(col, uFogColor, fogAmt);
 
-        gl_FragColor = vec4(col, 0.93);
+        gl_FragColor = vec4(col, 0.95);
       }
     `,
   });
@@ -136,7 +161,7 @@ export function createLakeWaterMaterial() {
 
 export function createVoxelPalette() {
   const tex = getProceduralTextures();
-  return {
+  const palette = {
     asphalt: new MeshStandardMaterial({
       color: 0x3a485e,
       map: tex.asphalt.map,
@@ -191,7 +216,7 @@ export function createVoxelPalette() {
       map: tex.glassCyan.map,
       emissive: 0x38bdf8,
       emissiveMap: tex.glassCyan.emissiveMap,
-      emissiveIntensity: 0.24,
+      emissiveIntensity: 0.28,
       roughnessMap: tex.glassCyan.roughnessMap,
       roughness: 0.18,
       metalness: 0.62,
@@ -201,14 +226,14 @@ export function createVoxelPalette() {
       map: tex.glassDark.map,
       emissive: 0x7dd3fc,
       emissiveMap: tex.glassDark.emissiveMap,
-      emissiveIntensity: 0.2,
+      emissiveIntensity: 0.24,
       roughnessMap: tex.glassDark.roughnessMap,
       roughness: 0.2,
       metalness: 0.68,
     }),
-    trimCyan: new MeshStandardMaterial({ color: 0x00d4f0, emissive: 0x00c8e8, emissiveIntensity: 0.92 }),
-    trimGold: new MeshStandardMaterial({ color: 0xf5ad0b, emissive: 0xe69f00, emissiveIntensity: 0.88 }),
-    trimMagenta: new MeshStandardMaterial({ color: 0xec2b8a, emissive: 0xd9207c, emissiveIntensity: 0.95 }),
+    trimCyan: new MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00d4ff, emissiveIntensity: 0.96 }),
+    trimGold: new MeshStandardMaterial({ color: 0xffd60a, emissive: 0xf5ad0b, emissiveIntensity: 0.92 }),
+    trimMagenta: new MeshStandardMaterial({ color: 0xff2a7a, emissive: 0xec2b8a, emissiveIntensity: 0.98 }),
     parkGrass: new MeshStandardMaterial({
       color: 0xebf5ec,
       map: tex.parkGrass.map,
@@ -281,20 +306,29 @@ export function createVoxelPalette() {
       map: tex.tokyoSign.map,
       emissive: 0xffffff,
       emissiveMap: tex.tokyoSign.emissiveMap,
-      emissiveIntensity: 0.82,
+      emissiveIntensity: 0.88,
       roughness: 0.26,
       metalness: 0.12,
     }),
   };
+
+  applyComicShader(palette.concreteSlate, {
+    satBoost: 1.28,
+    halftoneStrength: 0.2,
+    outlineStrength: 0.88,
+    fresnelOutline: 0.38,
+  });
+  return palette;
 }
 
 export const QUANT_SCALE = 64; // 1/64 m (~1.56 cm) precision across +/-511m in Int16
 export const QUANT_STEP = 1 / QUANT_SCALE;
 
 /**
- * Single shared PBR Trim-Sheet MeshStandardMaterial covering all 23 city voxel materials.
- * Uses per-vertex `aTile` (col, row) + world-space tiling UVs with WebGL2 textureGrad
- * so every city chunk renders in 1-2 quantized draw calls with zero mip-seam bleeding!
+ * Single shared Comic-Book PBR Trim-Sheet MeshStandardMaterial covering all 23 city voxel materials.
+ * Uses per-vertex `aTile` (col, row), `aEdge` (quantized Uint8 face boundary coords), and world-space
+ * tiling UVs to render every city chunk in 1-2 quantized draw calls with 3-band graphic-novel cel
+ * shading, shadow Ben-Day halftone dots, and screen-space-constant crisp dark ink outlines!
  */
 export function createTrimSheetMaterial() {
   const sheet = getCityTrimSheet();
@@ -302,14 +336,14 @@ export function createTrimSheetMaterial() {
     color: 0xffffff,
     map: sheet.albedo,
     bumpMap: sheet.bump,
-    bumpScale: 0.075,
+    bumpScale: 0.068,
     roughnessMap: sheet.roughMetal,
     metalnessMap: sheet.roughMetal,
     roughness: 1.0,
     metalness: 1.0,
     emissive: new Color(0xffffff),
     emissiveMap: sheet.emissive,
-    emissiveIntensity: 1.0,
+    emissiveIntensity: 1.08,
     vertexColors: true,
   });
 
@@ -322,22 +356,31 @@ export function createTrimSheetMaterial() {
         '#include <uv_pars_vertex>',
         `#include <uv_pars_vertex>
         attribute vec2 aTile;
+        attribute vec2 aEdge;
         varying vec2 vTrimTile;
-        varying vec2 vTrimUv;`
+        varying vec2 vTrimUv;
+        varying vec2 vFaceUv;`
       )
       .replace(
         '#include <uv_vertex>',
         `#include <uv_vertex>
         vTrimTile = aTile;
-        vTrimUv = uv;`
+        vTrimUv = uv;
+        vFaceUv = aEdge;`
       );
 
     shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        ${COMIC_CEL_COMMON_GLSL}`
+      )
       .replace(
         '#include <uv_pars_fragment>',
         `#include <uv_pars_fragment>
         varying vec2 vTrimTile;
         varying vec2 vTrimUv;
+        varying vec2 vFaceUv;
         vec2 vzTrimAtlasUv(vec2 localUv, vec2 tileCoord) {
           vec2 tileSize = vec2(${invCols}, ${invRows});
           vec2 wrapped = 0.03 + 0.94 * fract(localUv);
@@ -397,9 +440,44 @@ export function createTrimSheetMaterial() {
           vec4 emissiveColor = texture2D(emissiveMap, vzAtlasUv);
           totalEmissiveRadiance *= emissiveColor.rgb;
         #endif`
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `{
+          float vzDist = length(vViewPosition);
+          float vzEmissiveL = vzComicLuma(totalEmissiveRadiance);
+
+          // 1. Vibrant 3-band graphic-novel cel shading + Ben-Day halftone shadow dots
+          vec3 vzCel = vzApplyComicCelLighting(
+            diffuseColor.rgb,
+            totalDiffuse,
+            totalSpecular,
+            totalEmissiveRadiance,
+            vzDist,
+            1.30,
+            0.22
+          );
+
+          // 2. Exact screen-space-constant comic ink architectural outlines on every box face edge
+          vec2 vzFwEdge = max(fwidth(vFaceUv), vec2(0.0001));
+          vec2 vzPxToEdge = min(vFaceUv, 1.0 - vFaceUv) / vzFwEdge;
+          float vzEdgePx = min(vzPxToEdge.x, vzPxToEdge.y);
+          float vzQuadMinPx = min(1.0 / vzFwEdge.x, 1.0 / vzFwEdge.y);
+          float vzSizeMask = smoothstep(4.5, 11.5, vzQuadMinPx);
+          float vzLineW = mix(2.25, 0.95, smoothstep(18.0, 200.0, vzDist));
+          float vzBoxInk = (1.0 - smoothstep(vzLineW - 0.55, vzLineW + 0.45, vzEdgePx)) * vzSizeMask;
+
+          float vzInkDistFade = smoothstep(235.0, 36.0, vzDist);
+          float vzInkAlpha = vzBoxInk * 0.95
+            * vzInkDistFade
+            * (1.0 - smoothstep(0.8, 1.9, vzEmissiveL));
+
+          outgoingLight = mix(vzCel, vec3(0.005, 0.008, 0.020), vzInkAlpha);
+        }
+        #include <opaque_fragment>`
       );
   };
-  mat.customProgramCacheKey = () => 'vz-trim-sheet-pbr-v2';
+  mat.customProgramCacheKey = () => 'vz-trim-sheet-comic-v12';
   return mat;
 }
 
@@ -417,6 +495,13 @@ const BOX_FACES = [
   { nx: 0, ny: 0, nz: 127, dirShade: 0.99, verts: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], uvAxes: [0, 1] },
   // -Z (back)
   { nx: 0, ny: 0, nz: -127, dirShade: 0.91, verts: [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]], uvAxes: [0, 1] },
+];
+
+const EDGE_CORNERS = [
+  [0, 0],
+  [255, 0],
+  [255, 255],
+  [0, 255],
 ];
 
 export class VoxelBatcher {
@@ -461,8 +546,8 @@ export class VoxelBatcher {
 
   /**
    * Builds a single quantized BufferGeometry (Int16 positions, Int8 normals, Uint8 baked AO vertex colors,
-   * Uint8 trim-sheet tile coords) from a list of voxel boxes, baking ground/alley contact AO,
-   * urban canyon sky gradient, and sibling-box architectural crevice darkening at build time.
+   * Uint8 trim-sheet tile coords, Uint8 comic edge-outline coords) from a list of voxel boxes, baking
+   * ground/alley contact AO, urban canyon sky gradient, and sibling-box architectural crevice darkening.
    */
   _buildQuantizedMesh(boxes, occluderBoxes, trimMaterial, originX, originY, originZ, castShadow) {
     if (boxes.length === 0) return null;
@@ -483,6 +568,7 @@ export class VoxelBatcher {
     const colArr = new Uint8Array(vertCount * 3);
     const uvArr = new Float32Array(vertCount * 2);
     const tileArr = new Uint8Array(vertCount * 2);
+    const edgeArr = new Uint8Array(vertCount * 2);
     const idxArr = vertCount <= 65535 ? new Uint16Array(idxCount) : new Uint32Array(idxCount);
 
     let vCursor = 0;
@@ -496,6 +582,8 @@ export class VoxelBatcher {
       const tileU = spec.tileU || 8;
       const tileV = spec.tileV || 8;
       const isEmissiveTrim = b.mat === 'trimCyan' || b.mat === 'trimGold' || b.mat === 'trimMagenta' || b.mat === 'tokyoSign';
+      const isFlatRoadOrGrass = b.mat === 'asphalt' || b.mat === 'roadLine' || b.mat === 'parkGrass';
+      const isWalkDeck = b.mat === 'sidewalk' || b.mat === 'bridgeDeck';
       const skipBottom = b.minY <= -0.8;
       const dims = [b.sx, b.sy, b.sz];
 
@@ -523,6 +611,9 @@ export class VoxelBatcher {
         if (fi === 3 && skipBottom) continue;
         const face = BOX_FACES[fi];
         const baseVert = vCursor;
+        // Skip box-border ink on flat road/grass slabs and sidewalk/deck top faces so chunk seams stay clean;
+        // vertical curbs, skyscrapers, setbacks, ramps, bridges & towers get razor-crisp comic ink outlines!
+        const skipFaceOutline = isFlatRoadOrGrass || (isWalkDeck && fi === 2);
 
         const uSpan = Math.max(0.25, dims[face.uvAxes[0]] / tileU);
         const vSpan = Math.max(0.25, dims[face.uvAxes[1]] / tileV);
@@ -603,6 +694,13 @@ export class VoxelBatcher {
           uvArr[p2 + 1] = faceUvs[vi][1];
           tileArr[p2] = tileCol;
           tileArr[p2 + 1] = tileRow;
+          if (skipFaceOutline) {
+            edgeArr[p2] = 128;
+            edgeArr[p2 + 1] = 128;
+          } else {
+            edgeArr[p2] = EDGE_CORNERS[vi][0];
+            edgeArr[p2 + 1] = EDGE_CORNERS[vi][1];
+          }
           vCursor++;
         }
 
@@ -621,6 +719,7 @@ export class VoxelBatcher {
     geo.setAttribute('color', new Uint8BufferAttribute(colArr, 3, true));
     geo.setAttribute('uv', new Float32BufferAttribute(uvArr, 2));
     geo.setAttribute('aTile', new Uint8BufferAttribute(tileArr, 2, false));
+    geo.setAttribute('aEdge', new Uint8BufferAttribute(edgeArr, 2, true));
     geo.setIndex(new BufferAttribute(idxArr, 1));
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
@@ -632,7 +731,13 @@ export class VoxelBatcher {
     mesh.receiveShadow = true;
 
     const quantizedBytes =
-      posArr.byteLength + normArr.byteLength + colArr.byteLength + uvArr.byteLength + tileArr.byteLength + idxArr.byteLength;
+      posArr.byteLength +
+      normArr.byteLength +
+      colArr.byteLength +
+      uvArr.byteLength +
+      tileArr.byteLength +
+      edgeArr.byteLength +
+      idxArr.byteLength;
     const unquantizedBytes = vertCount * (12 + 12 + 12 + 8 + 8) + idxArr.byteLength;
 
     return { mesh, geo, quantizedBytes, unquantizedBytes, triangleCount: faceCount * 2 };

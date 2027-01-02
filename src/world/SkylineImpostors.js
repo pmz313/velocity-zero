@@ -133,27 +133,38 @@ export class SkylineImpostors {
 
           if (cx > halfW) discard;
 
-          // Subtle directional vertical shading + faux window grid
-          float shade = mix(0.76, 1.08, y) * mix(1.04, 0.84, cx);
+          // Comic-book 2-band cel shading + crisp graphic window blocks
+          float vBand = smoothstep(0.45, 0.52, y);
+          float hBand = smoothstep(0.55, 0.62, cx);
+          float shade = mix(0.80, 1.12, vBand) * mix(1.04, 0.82, hBand);
           vec3 baseCol = vTint * shade;
 
           vec2 winGrid = floor(vec2(vUv.x * 10.0, y * 22.0));
           float wMask = step(0.22, fract(vUv.x * 10.0)) * step(0.28, fract(y * 22.0));
-          float lit = step(0.62, hash21(winGrid + vec2(seed * 17.0, seed * 31.0))) * wMask * step(y, 0.84);
-          vec3 winCol = arch > 1.5 ? vec3(0.35, 0.88, 1.0) : vec3(1.0, 0.92, 0.72);
-          baseCol = mix(baseCol, winCol, lit * 0.42);
+          float lit = step(0.60, hash21(winGrid + vec2(seed * 17.0, seed * 31.0))) * wMask * step(y, 0.84);
+          vec3 winCol = arch > 1.5 ? vec3(0.15, 0.94, 1.0) : vec3(1.0, 0.90, 0.45);
+          baseCol = mix(baseCol, winCol, lit * 0.54);
 
           // Tokyo vertical neon edge stripe
           if (arch > 1.5 && cx > 0.72 && cx < 0.84 && y > 0.18 && y < 0.78) {
-            vec3 neon = fract(seed * 7.3) > 0.5 ? vec3(0.0, 0.9, 1.0) : vec3(1.0, 0.2, 0.6);
-            baseCol = mix(baseCol, neon, 0.65);
+            vec3 neon = fract(seed * 7.3) > 0.5 ? vec3(0.0, 0.94, 1.0) : vec3(1.0, 0.18, 0.54);
+            baseCol = mix(baseCol, neon, 0.76);
           }
+
+          // Crisp comic ink silhouette outline along vertical & setback edges
+          float sideEdge = smoothstep(halfW - 0.085, halfW - 0.02, cx);
+          float topEdge = smoothstep(0.96, 0.99, y);
+          float setbackEdge = arch < 0.5
+            ? (smoothstep(0.015, 0.0, abs(y - 0.56)) + smoothstep(0.015, 0.0, abs(y - 0.78)))
+            : 0.0;
+          float inkBorder = clamp(max(max(sideEdge, topEdge), setbackEdge), 0.0, 1.0);
+          baseCol = mix(baseCol, vec3(0.04, 0.07, 0.16), inkBorder * 0.78);
 
           // Smooth aerial perspective fog blending into the distant sky horizon
           float fogT = clamp((vCamDist - uFogNear) / max(1.0, uFogFar - uFogNear), 0.0, 1.0);
           vec3 hazeCol = mix(uFogColor, uSkyColor, smoothstep(0.1, 0.9, y) * 0.35);
           float baseBlend = 1.0 - smoothstep(0.0, 0.24, y);
-          vec3 finalCol = mix(baseCol, hazeCol, clamp(fogT * 0.82 + baseBlend * 0.72, 0.0, 1.0));
+          vec3 finalCol = mix(baseCol, hazeCol, clamp(fogT * 0.78 + baseBlend * 0.72, 0.0, 1.0));
 
           // Soft fade out right at the far horizon edge
           float alpha = 1.0 - smoothstep(uFogFar * 0.84, uFogFar * 1.02, vCamDist);

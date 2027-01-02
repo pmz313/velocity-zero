@@ -12,6 +12,7 @@ import {
 } from 'three';
 import { buildKuboModelGeometries } from './KuboVoxelMesher.js';
 import { CELL_PITCH, isInsideLakeBasin } from './CitySeedMath.js';
+import { applyComicShader } from '../vfx/ComicShader.js';
 
 const MAX_PEDS = 64;
 
@@ -80,20 +81,26 @@ export class CrowdAndDispatchSystem {
     this._pedSolidGeo = pedKubo.solid;
     this._pedEmissiveGeo = pedKubo.emissive;
 
-    this._pedPaintMat = new MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.58,
-      metalness: 0.08,
-      flatShading: true,
-    });
-    this._pedSolidMat = new MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.65,
-      metalness: 0.14,
-      flatShading: true,
-    });
+    this._pedPaintMat = applyComicShader(
+      new MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.58,
+        metalness: 0.08,
+        flatShading: true,
+      }),
+      { cacheKey: 'kubo-ped', satBoost: 1.35, halftoneStrength: 0.18, outlineStrength: 0.9, fresnelOutline: 0.55 }
+    );
+    this._pedSolidMat = applyComicShader(
+      new MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.65,
+        metalness: 0.14,
+        flatShading: true,
+      }),
+      { cacheKey: 'kubo-ped', satBoost: 1.35, halftoneStrength: 0.18, outlineStrength: 0.9, fresnelOutline: 0.55 }
+    );
     this._pedEmissiveMat = new MeshBasicMaterial({
       color: 0xffffff,
       vertexColors: true,
@@ -138,13 +145,16 @@ export class CrowdAndDispatchSystem {
     this._droneSolidGeo = droneKubo.solid;
     this._dronePaintGeo = droneKubo.paint;
     this._droneEmissiveGeo = droneKubo.emissive;
-    this._droneBaseMat = new MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.36,
-      metalness: 0.58,
-      flatShading: true,
-    });
+    this._droneBaseMat = applyComicShader(
+      new MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.36,
+        metalness: 0.58,
+        flatShading: true,
+      }),
+      { cacheKey: 'kubo-solid', satBoost: 1.3, halftoneStrength: 0.22, outlineStrength: 0.9, fresnelOutline: 0.45 }
+    );
 
     this._dispatchMats = {};
     for (const [type, meta] of Object.entries(DISPATCH_META)) {
@@ -156,14 +166,17 @@ export class CrowdAndDispatchSystem {
           side: DoubleSide,
           depthWrite: false,
         }),
-        solid: new MeshStandardMaterial({
-          color: meta.color,
-          emissive: meta.color,
-          emissiveIntensity: 0.95,
-          roughness: 0.25,
-          metalness: 0.3,
-          flatShading: true,
-        }),
+        solid: applyComicShader(
+          new MeshStandardMaterial({
+            color: meta.color,
+            emissive: meta.color,
+            emissiveIntensity: 0.95,
+            roughness: 0.25,
+            metalness: 0.3,
+            flatShading: true,
+          }),
+          { cacheKey: 'kubo-solid', satBoost: 1.3, halftoneStrength: 0.22, outlineStrength: 0.9, fresnelOutline: 0.45 }
+        ),
       };
     }
   }

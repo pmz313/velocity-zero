@@ -44,6 +44,7 @@ import { createLakeWaterMaterial, createVoxelPalette, createTrimSheetMaterial, V
 import { buildKuboModelGeometries } from './KuboVoxelMesher.js';
 import { SkylineImpostors } from './SkylineImpostors.js';
 import { VisibilityCuller } from './VisibilityCuller.js';
+import { applyComicShader } from '../vfx/ComicShader.js';
 
 export {
   DEFAULT_CITY_SEED,
@@ -124,20 +125,26 @@ export class VoxelCityWorld {
       targetD: 1.3,
       centerY: false,
     });
-    this._kuboTreeMat = new MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.72,
-      metalness: 0.04,
-      flatShading: true,
-    });
-    this._kuboMetalMat = new MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.38,
-      metalness: 0.56,
-      flatShading: true,
-    });
+    this._kuboTreeMat = applyComicShader(
+      new MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.72,
+        metalness: 0.04,
+        flatShading: true,
+      }),
+      { cacheKey: 'kubo-foliage', satBoost: 1.36, halftoneStrength: 0.24, outlineStrength: 0.9, fresnelOutline: 0.52 }
+    );
+    this._kuboMetalMat = applyComicShader(
+      new MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.38,
+        metalness: 0.52,
+        flatShading: true,
+      }),
+      { cacheKey: 'kubo-solid', satBoost: 1.3, halftoneStrength: 0.22, outlineStrength: 0.9, fresnelOutline: 0.45 }
+    );
     this._kuboTreeEmissiveMat = new MeshBasicMaterial({
       color: 0xffffff,
       vertexColors: true,

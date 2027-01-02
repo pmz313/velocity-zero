@@ -7,71 +7,72 @@ import {
   Vector3,
 } from 'three';
 import { TIER_COLORS } from '../world/AvatarRig.js';
+import { COMIC_CEL_COMMON_GLSL } from './ComicShader.js';
 
 export const WEATHER_PRESETS = {
   'golden-noon': {
     label: 'Golden Noon',
-    skyTop: 0x0f5ec8,
-    skyMid: 0x5ab2f5,
-    skyHorizon: 0xdfeefb,
-    fog: 0xd0e4f7,
+    skyTop: 0x0a4ec4,
+    skyMid: 0x2ca8ff,
+    skyHorizon: 0xdff4ff,
+    fog: 0xcbe8ff,
     fogNear: 230,
     fogFar: 860,
-    sunColor: 0xf8fbff,
-    sunIntensity: 1.36,
-    hemiSky: 0x93c5fd,
-    hemiGround: 0x64748b,
-    hemiIntensity: 0.94,
-    rimColor: 0x38bdf8,
-    rimIntensity: 0.54,
+    sunColor: 0xfff8dc,
+    sunIntensity: 1.42,
+    hemiSky: 0x93d5ff,
+    hemiGround: 0x526480,
+    hemiIntensity: 0.92,
+    rimColor: 0x00e5ff,
+    rimIntensity: 0.62,
   },
   'solar-dawn': {
     label: 'Solar Dawn',
-    skyTop: 0x0c4a82,
-    skyMid: 0x3b8fd8,
-    skyHorizon: 0xf8be8d,
-    fog: 0xebd7c5,
+    skyTop: 0x0c3c8a,
+    skyMid: 0x2c86e8,
+    skyHorizon: 0xffb36b,
+    fog: 0xf4cfa8,
     fogNear: 210,
     fogFar: 780,
-    sunColor: 0xffd7b0,
-    sunIntensity: 1.34,
+    sunColor: 0xffd18c,
+    sunIntensity: 1.4,
     hemiSky: 0x93c5fd,
-    hemiGround: 0x8f7476,
+    hemiGround: 0x8a6472,
     hemiIntensity: 0.88,
-    rimColor: 0x60a5fa,
-    rimIntensity: 0.52,
+    rimColor: 0x38bdf8,
+    rimIntensity: 0.58,
   },
   'amber-dusk': {
     label: 'Cyber Dusk',
-    skyTop: 0x0d1738,
-    skyMid: 0x264896,
-    skyHorizon: 0xd85c7c,
-    fog: 0xc27c98,
+    skyTop: 0x0b123b,
+    skyMid: 0x2b3ea8,
+    skyHorizon: 0xff3b7f,
+    fog: 0xd66898,
     fogNear: 195,
     fogFar: 720,
-    sunColor: 0xffa852,
-    sunIntensity: 1.28,
-    hemiSky: 0x7aa4e8,
-    hemiGround: 0x4c4868,
+    sunColor: 0xff9f38,
+    sunIntensity: 1.34,
+    hemiSky: 0x7ba4f7,
+    hemiGround: 0x453e6e,
     hemiIntensity: 0.82,
-    rimColor: 0x00d4ff,
-    rimIntensity: 0.64,
+    rimColor: 0x00e5ff,
+    rimIntensity: 0.72,
   },
   'neon-overcast': {
     label: 'Solar Overcast',
-    skyTop: 0x334155,
-    skyMid: 0x64748b,
-    skyHorizon: 0xcbd5e1,
-    fog: 0xb8c6d6,
+    skyTop: 0x24344d,
+    skyMid: 0x526c8c,
+    skyHorizon: 0xc8daf0,
+    fog: 0xb2c6de,
     fogNear: 195,
     fogFar: 710,
-    sunColor: 0xe0f2fe,
-    sunIntensity: 1.18,
+    sunColor: 0xdff4ff,
+    sunIntensity: 1.24,
     hemiSky: 0xdbeafe,
-    hemiGround: 0x64748b,
+    hemiGround: 0x556880,
     hemiIntensity: 0.96,
-    rimColor: 0x00c8ff,
-    rimIntensity: 0.58,
+    rimColor: 0x00d8ff,
+    rimIntensity: 0.64,
   },
 };
 
@@ -82,10 +83,10 @@ export function createSkyDomeMaterial() {
     fog: false,
     uniforms: {
       uTime: { value: 0 },
-      uSkyTop: { value: new Color(0x1678d8) },
-      uSkyMid: { value: new Color(0x67b8f0) },
-      uSkyHorizon: { value: new Color(0xf7e7c4) },
-      uSunColor: { value: new Color(0xfff5e0) },
+      uSkyTop: { value: new Color(0x0a4ec4) },
+      uSkyMid: { value: new Color(0x2ca8ff) },
+      uSkyHorizon: { value: new Color(0xdff4ff) },
+      uSunColor: { value: new Color(0xfff8dc) },
       uSunDir: { value: new Vector3(0.45, 0.56, -0.69).normalize() },
     },
     vertexShader: `
@@ -103,6 +104,8 @@ export function createSkyDomeMaterial() {
       uniform vec3 uSunColor;
       uniform vec3 uSunDir;
       varying vec3 vDir;
+
+      ${COMIC_CEL_COMMON_GLSL}
 
       float hash(vec2 p) {
         return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -134,21 +137,44 @@ export function createSkyDomeMaterial() {
         vec3 d = normalize(vDir);
         float y = clamp(d.y, 0.0, 1.0);
 
-        vec3 col = mix(uSkyHorizon, uSkyMid, smoothstep(0.0, 0.24, y));
-        col = mix(col, uSkyTop, smoothstep(0.2, 0.78, y));
+        // Bold 4-band graphic-novel cel sky gradient
+        float b1 = smoothstep(0.05, 0.09, y);
+        float b2 = smoothstep(0.18, 0.23, y);
+        float b3 = smoothstep(0.42, 0.49, y);
+        vec3 col = mix(uSkyHorizon, mix(uSkyHorizon, uSkyMid, 0.55), b1);
+        col = mix(col, uSkyMid, b2);
+        col = mix(col, uSkyTop, b3);
 
+        // Subtle print-comic Ben-Day halftone dots across the upper zenith sky!
+        float zenithDots = vzComicHalftone(gl_FragCoord.xy, 7.5, 0.26) * smoothstep(0.24, 0.68, y);
+        col *= 1.0 - zenithDots * 0.085;
+
+        // Crisp cel-shaded comic clouds with cool undersides & thin dark-ink contour outlines
         if (d.y > 0.04) {
-          vec2 cloudUv = d.xz / (d.y + 0.22) * 1.45 + vec2(uTime * 0.012, -uTime * 0.008);
+          vec2 cloudUv = d.xz / (d.y + 0.24) * 1.42 + vec2(uTime * 0.011, -uTime * 0.007);
           float cl = fbm(cloudUv);
-          float cloudMask = smoothstep(0.52, 0.78, cl) * smoothstep(0.04, 0.22, d.y) * smoothstep(0.95, 0.35, d.y);
-          vec3 cloudCol = mix(vec3(0.96, 0.95, 0.93), uSunColor, 0.25);
-          col = mix(col, cloudCol, cloudMask * 0.55);
+          float altMask = smoothstep(0.04, 0.19, d.y) * smoothstep(0.92, 0.34, d.y);
+          float cloudOutline = smoothstep(0.515, 0.538, cl) * (1.0 - smoothstep(0.552, 0.575, cl)) * altMask;
+          float cloudBody = smoothstep(0.545, 0.575, cl) * altMask;
+          float cloudLit = smoothstep(0.62, 0.68, cl);
+
+          vec3 cloudShadow = mix(uSkyMid * 0.78, vec3(0.74, 0.84, 0.96), 0.55);
+          vec3 cloudCream = mix(vec3(1.0, 0.99, 0.94), uSunColor, 0.28);
+          vec3 cloudCol = mix(cloudShadow, cloudCream, cloudLit);
+
+          col = mix(col, vec3(0.06, 0.11, 0.24), cloudOutline * 0.45);
+          col = mix(col, cloudCol, cloudBody * 0.86);
         }
 
+        // Graphic comic sun disc with crisp stepped corona rings
         float sunDot = max(0.0, dot(d, normalize(uSunDir)));
-        col += uSunColor * pow(sunDot, 12.0) * 0.2;
-        col += uSunColor * pow(sunDot, 110.0) * 0.42;
-        col += vec3(1.0, 0.98, 0.92) * smoothstep(0.9968, 0.999, sunDot) * 1.15;
+        float sunOuterRing = smoothstep(0.965, 0.972, sunDot) * 0.24;
+        float sunInnerRing = smoothstep(0.990, 0.993, sunDot) * 0.45;
+        float sunInkRing = smoothstep(0.9946, 0.9958, sunDot) * (1.0 - smoothstep(0.9964, 0.9972, sunDot));
+        float sunDisc = smoothstep(0.9966, 0.9976, sunDot);
+        col += uSunColor * (sunOuterRing + sunInnerRing);
+        col = mix(col, vec3(0.08, 0.10, 0.18), sunInkRing * 0.52);
+        col = mix(col, vec3(1.0, 0.98, 0.84), sunDisc);
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -157,9 +183,9 @@ export function createSkyDomeMaterial() {
 }
 
 /**
- * Custom GLSL Flowing Electric Trail Shader:
- * Sleek continuous speedster electric ribbons with twin animated high-voltage filaments,
- * crisp white-hot core, vivid tier-colored plasma aura, and smooth head/tail taper.
+ * Custom GLSL Comic-Book Flowing Electric Trail Shader:
+ * Crisp stepped high-voltage graphic filaments with white-hot cel core,
+ * vivid tier-colored plasma ribbon band, and bold head/tail taper.
  */
 export function createElectricTrailMaterial({ phaseOffset = 0, freqScale = 1.0 } = {}) {
   return new ShaderMaterial({
@@ -200,26 +226,26 @@ export function createElectricTrailMaterial({ phaseOffset = 0, freqScale = 1.0 }
           sin(vUv.x * 22.0 * uFreqScale - tFlow + uPhase) * 0.24 +
           sin(vUv.x * 54.0 * uFreqScale - tFlow * 1.65 + uPhase * 2.3) * 0.09;
         float d1 = abs(y - wave1 * swayEnv);
-        float core1 = exp(-d1 * d1 * 26.0);
-        float glow1 = exp(-d1 * d1 * 5.2);
+        float core1 = smoothstep(0.24, 0.10, d1);
+        float band1 = smoothstep(0.54, 0.34, d1);
 
         float wave2 =
           sin(vUv.x * 34.0 * uFreqScale - tFlow * 1.28 - uPhase * 1.7) * 0.34 +
           cos(vUv.x * 78.0 * uFreqScale - tFlow * 1.9 + uPhase) * 0.07;
         float d2 = abs(y - wave2 * swayEnv);
-        float core2 = exp(-d2 * d2 * 38.0) * (0.45 + 0.55 * uSpeedNorm);
-        float glow2 = exp(-d2 * d2 * 7.5) * 0.55;
+        float core2 = smoothstep(0.20, 0.08, d2) * (0.5 + 0.5 * uSpeedNorm);
+        float band2 = smoothstep(0.46, 0.28, d2) * 0.65;
 
-        float baseSheen = exp(-y * y * 2.8) * 0.36;
-        float pulse = 0.82 + 0.18 * sin(vUv.x * 18.0 - tFlow * 0.9 + uPhase);
-        float headFade = smoothstep(0.0, 0.028, vUv.x);
-        float tailFade = pow(1.0 - vUv.x, 1.42);
-        float edgeMask = smoothstep(1.0, 0.72, abs(y));
+        float baseSheen = smoothstep(0.86, 0.35, abs(y)) * 0.28;
+        float pulse = 0.86 + 0.14 * sin(vUv.x * 18.0 - tFlow * 0.9 + uPhase);
+        float headFade = smoothstep(0.0, 0.025, vUv.x);
+        float tailFade = pow(1.0 - vUv.x, 1.38);
+        float edgeMask = smoothstep(1.0, 0.74, abs(y));
 
-        float hotCore = clamp(core1 + core2 * 0.75, 0.0, 1.0);
-        float totalGlow = glow1 * 0.68 + glow2 * 0.48 + baseSheen * 0.75;
-        vec3 col = mix(uColor, vec3(0.86, 0.97, 1.0), hotCore * 0.66) * pulse;
-        float alpha = (hotCore * 0.88 + totalGlow * 0.56) * headFade * tailFade * edgeMask * uOpacity;
+        float hotCore = clamp(core1 + core2 * 0.8, 0.0, 1.0);
+        float totalGlow = max(band1 * 0.68, band2 * 0.56) + baseSheen * 0.65;
+        vec3 col = mix(uColor * 1.18, vec3(0.95, 0.99, 1.0), hotCore * 0.78) * pulse;
+        float alpha = (hotCore * 0.92 + totalGlow * 0.52) * headFade * tailFade * edgeMask * uOpacity;
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -249,11 +275,11 @@ export function createLightningBoltMaterial() {
       varying vec2 vUv;
       void main() {
         float d = abs(vUv.y - 0.5) * 2.0;
-        float core = exp(-d * d * 12.0);
-        float halo = exp(-d * d * 2.4);
-        float endFade = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.78, vUv.x);
-        vec3 col = mix(uColor, vec3(1.0, 1.0, 1.0), core * 0.88);
-        float alpha = (core * 1.1 + halo * 0.65) * endFade * uOpacity;
+        float core = smoothstep(0.36, 0.16, d);
+        float halo = smoothstep(0.86, 0.45, d);
+        float endFade = smoothstep(0.0, 0.10, vUv.x) * smoothstep(1.0, 0.80, vUv.x);
+        vec3 col = mix(uColor * 1.2, vec3(1.0, 1.0, 1.0), core * 0.92);
+        float alpha = (core * 1.05 + halo * 0.52) * endFade * uOpacity;
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -284,10 +310,13 @@ export function createShockwaveMaterial() {
       void main() {
         vec2 p = vUv * 2.0 - 1.0;
         float r = length(p);
-        float ring = smoothstep(0.58, 0.88, r) * smoothstep(1.0, 0.9, r);
-        float innerGlow = smoothstep(0.42, 0.86, r) * smoothstep(1.0, 0.85, r) * 0.45;
-        vec3 col = mix(uColor, vec3(1.0), ring * 0.65);
-        gl_FragColor = vec4(col, (ring + innerGlow) * uOpacity);
+        float angle = atan(p.y, p.x);
+        // Comic sunburst outer impact ring + crisp graphic double-ring step!
+        float burst = 0.03 * sin(angle * 16.0);
+        float outerRing = smoothstep(0.70 + burst, 0.76 + burst, r) * smoothstep(0.98, 0.92, r);
+        float innerRing = smoothstep(0.48, 0.54, r) * smoothstep(0.64, 0.58, r) * 0.55;
+        vec3 col = mix(uColor * 1.25, vec3(1.0, 0.99, 0.82), outerRing * 0.68);
+        gl_FragColor = vec4(col, (outerRing + innerRing) * uOpacity);
       }
     `,
   });
@@ -317,10 +346,11 @@ export function createMachConeMaterial() {
       uniform float uTime;
       varying vec2 vUv;
       void main() {
-        float streak = sin(vUv.x * 38.0 + uTime * 24.0) * 0.5 + 0.5;
-        float band = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.45, vUv.y);
-        float rim = smoothstep(0.18, 0.65, vUv.y) * (0.65 + 0.35 * streak);
-        vec3 col = mix(uColor, vec3(1.0), streak * 0.45 * vUv.y);
+        float streakRaw = sin(vUv.x * 38.0 + uTime * 24.0) * 0.5 + 0.5;
+        float streak = smoothstep(0.45, 0.62, streakRaw);
+        float band = smoothstep(0.05, 0.25, vUv.y) * smoothstep(0.98, 0.52, vUv.y);
+        float rim = smoothstep(0.18, 0.55, vUv.y) * (0.58 + 0.42 * streak);
+        vec3 col = mix(uColor * 1.2, vec3(1.0, 0.98, 0.88), streak * 0.55 * vUv.y);
         gl_FragColor = vec4(col, band * rim * uOpacity);
       }
     `,
@@ -328,9 +358,9 @@ export function createMachConeMaterial() {
 }
 
 /**
- * Towering Speed Force Collapse Storm Wall GLSL Shader for "Outrun the Collapse" mode:
- * Roaring violet-crimson plasma curtain with vertical electric lightning veins,
- * glowing ground horizon seam, and proximity danger pulse.
+ * Towering Comic-Book Speed Force Collapse Storm Wall GLSL Shader for "Outrun the Collapse" mode:
+ * Graphic cel-banded violet-crimson plasma curtain with Ben-Day halftone storm dots,
+ * jagged electric-cyan lightning veins, and pulsing ground horizon seam.
  */
 export function createCollapseWallMaterial() {
   return new ShaderMaterial({
@@ -356,25 +386,33 @@ export function createCollapseWallMaterial() {
       uniform float uTime;
       uniform float uDanger;
       varying vec2 vUv;
+
+      ${COMIC_CEL_COMMON_GLSL}
+
       void main() {
         float x = vUv.x * 16.0;
         float y = vUv.y;
         float waveA = sin(x * 1.7 + uTime * 3.4 + sin(y * 8.0 - uTime * 4.5));
         float waveB = cos(x * 3.9 - uTime * 5.2 + y * 11.0);
-        float bolt = pow(max(0.0, 1.0 - abs(sin(x * 2.2 + waveA * 0.55 - uTime * 2.4)) * 7.5), 2.5);
-        float curtain = 0.45 + 0.55 * (waveA * 0.5 + waveB * 0.5);
-        float baseSeam = exp(-y * 9.5);
+        float boltRaw = max(0.0, 1.0 - abs(sin(x * 2.2 + waveA * 0.55 - uTime * 2.4)) * 7.5);
+        float bolt = smoothstep(0.32, 0.52, boltRaw);
+        float curtainRaw = 0.45 + 0.55 * (waveA * 0.5 + waveB * 0.5);
+        float curtainBand = smoothstep(0.42, 0.56, curtainRaw);
+        float baseSeam = smoothstep(0.14, 0.02, y);
         float topFade = smoothstep(1.0, 0.55, y);
         float sideFade = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
 
-        vec3 crimson = vec3(1.0, 0.14, 0.42);
-        vec3 violet = vec3(0.55, 0.12, 0.96);
-        vec3 electric = vec3(0.35, 0.92, 1.0);
-        vec3 col = mix(violet, crimson, clamp(curtain + uDanger * 0.35, 0.0, 1.0));
-        col = mix(col, electric, clamp(bolt * 0.85 + baseSeam * 0.55, 0.0, 1.0));
+        float ht = vzComicHalftone(gl_FragCoord.xy, 6.0, 0.30);
 
-        float alpha = (0.38 + curtain * 0.28 + bolt * 0.62 + baseSeam * 0.55) * topFade * sideFade * (0.76 + uDanger * 0.24);
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.92));
+        vec3 crimson = vec3(1.0, 0.12, 0.44);
+        vec3 violet = vec3(0.58, 0.10, 1.0);
+        vec3 electric = vec3(0.30, 0.96, 1.0);
+        vec3 col = mix(violet, crimson, clamp(curtainBand + uDanger * 0.35, 0.0, 1.0));
+        col *= 1.0 - (1.0 - curtainBand) * ht * 0.22;
+        col = mix(col, electric, clamp(bolt * 0.9 + baseSeam * 0.65, 0.0, 1.0));
+
+        float alpha = (0.40 + curtainBand * 0.26 + bolt * 0.66 + baseSeam * 0.58) * topFade * sideFade * (0.78 + uDanger * 0.22);
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.94));
       }
     `,
   });

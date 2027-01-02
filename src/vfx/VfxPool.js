@@ -1226,18 +1226,25 @@ export class VfxPool {
       ctx.restore();
     }
 
-    // Crisp Diegetic Landing Grade / Air-Trick Canvas Callout (clean, fleeting, zero HUD clutter!)
+    // Crisp Comic-Book Onomatopoeia Landing Grade / Air-Trick Canvas Callout!
     if (this._gradeFlashTimer > 0 && this._gradeFlashText) {
       const alpha = Math.min(1, this._gradeFlashTimer / 0.35);
       const lift = (1 - Math.min(1, this._gradeFlashTimer / 0.95)) * 22;
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.font = '900 italic 22px system-ui, -apple-system, sans-serif';
+      ctx.translate(cx, h * 0.24 - lift);
+      ctx.rotate(-0.045);
+      ctx.font = '900 italic 28px "Impact", "Arial Black", system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.shadowColor = this._gradeFlashColor;
-      ctx.shadowBlur = 14;
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 6;
+      // Hard black comic ink drop-shadow + crisp outline
+      ctx.fillStyle = '#05070e';
+      ctx.fillText(this._gradeFlashText, 4, 4);
+      ctx.strokeStyle = '#05070e';
+      ctx.strokeText(this._gradeFlashText, 0, 0);
       ctx.fillStyle = this._gradeFlashColor;
-      ctx.fillText(this._gradeFlashText, cx, h * 0.24 - lift);
+      ctx.fillText(this._gradeFlashText, 0, 0);
       ctx.restore();
     }
 

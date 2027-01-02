@@ -1,4 +1,5 @@
 import {
+  BackSide,
   BoxGeometry,
   Color,
   ConeGeometry,
@@ -14,6 +15,7 @@ import {
 } from 'three';
 import { VELOCITY_TIERS } from '../sim/SpeedsterController.js';
 import { getProceduralTextures } from './ProceduralTextures.js';
+import { applyComicShader } from '../vfx/ComicShader.js';
 
 export const TIER_COLORS = {
   [VELOCITY_TIERS.CRUISE]: 0x00c8ff,
@@ -25,7 +27,8 @@ export const TIER_COLORS = {
 /**
  * Articulated procedural Obsidian-Black & Electric-Blue Kinetic Speedster hero rig.
  * Features sculpted carbon-black armor, metallic cobalt-blue plating, glowing electric-blue
- * energy conduits, swept lightning ear-wings, dorsal thruster spine, and dynamic PointLight.
+ * energy conduits, swept lightning ear-wings, dorsal thruster spine, dynamic PointLight,
+ * and comic-book cel shading with crisp dark ink outlines & electric-cyan rim light.
  */
 export class AvatarRig {
   constructor({
@@ -43,9 +46,9 @@ export class AvatarRig {
     this.root.add(this.bodyPivot);
 
     const tex = ghost ? null : getProceduralTextures();
-    const finalSuit = suitColor ?? (ghost ? 0x38bdf8 : 0x141d30);
-    const finalDark = darkColor ?? (ghost ? 0x0ea5e9 : 0x090e1a);
-    const finalPlate = plateColor ?? (ghost ? 0x38bdf8 : 0x1d72ff);
+    const finalSuit = suitColor ?? (ghost ? 0x38bdf8 : 0x162138);
+    const finalDark = darkColor ?? (ghost ? 0x0ea5e9 : 0x0a101f);
+    const finalPlate = plateColor ?? (ghost ? 0x38bdf8 : 0x1d7eff);
     const finalAccent = accentColor ?? (ghost ? 0x7dd3fc : TIER_COLORS.CRUISE);
 
     this.suitMat = new MeshStandardMaterial({
@@ -54,7 +57,7 @@ export class AvatarRig {
       bumpMap: tex?.runnerArmor?.bumpMap || null,
       bumpScale: 0.04,
       roughness: 0.24,
-      metalness: 0.68,
+      metalness: 0.62,
       transparent: ghost,
       opacity: ghost ? 0.34 : 1,
     });
@@ -64,7 +67,7 @@ export class AvatarRig {
       bumpMap: tex?.runnerArmor?.bumpMap || null,
       bumpScale: 0.025,
       roughness: 0.42,
-      metalness: 0.42,
+      metalness: 0.38,
       transparent: ghost,
       opacity: ghost ? 0.28 : 1,
     });
@@ -72,9 +75,9 @@ export class AvatarRig {
     this.plateMat = new MeshStandardMaterial({
       color: finalPlate,
       emissive: new Color(finalPlate),
-      emissiveIntensity: ghost ? 0.35 : 0.38,
+      emissiveIntensity: ghost ? 0.35 : 0.42,
       roughness: 0.18,
-      metalness: 0.76,
+      metalness: 0.68,
       transparent: ghost,
       opacity: ghost ? 0.38 : 1,
     });
@@ -88,6 +91,47 @@ export class AvatarRig {
       transparent: ghost,
       opacity: ghost ? 0.58 : 1,
     });
+
+    // Shared comic ink inverted-hull outline material for hero silhouette pop
+    this.inkOutlineMat = !ghost
+      ? new MeshBasicMaterial({
+          color: 0x05070e,
+          side: BackSide,
+        })
+      : null;
+
+    if (!ghost) {
+      applyComicShader(this.suitMat, {
+        cacheKey: 'hero-suit',
+        satBoost: 1.32,
+        halftoneStrength: 0.14,
+        outlineStrength: 0.85,
+        fresnelOutline: 0.25,
+        rimColor: finalAccent,
+        rimStrength: 0.68,
+        maxOutlineDist: 140,
+      });
+      applyComicShader(this.darkMat, {
+        cacheKey: 'hero-dark',
+        satBoost: 1.28,
+        halftoneStrength: 0.12,
+        outlineStrength: 0.82,
+        fresnelOutline: 0.22,
+        rimColor: finalAccent,
+        rimStrength: 0.58,
+        maxOutlineDist: 140,
+      });
+      applyComicShader(this.plateMat, {
+        cacheKey: 'hero-plate',
+        satBoost: 1.36,
+        halftoneStrength: 0.16,
+        outlineStrength: 0.92,
+        fresnelOutline: 0.45,
+        rimColor: finalAccent,
+        rimStrength: 0.42,
+        maxOutlineDist: 140,
+      });
+    }
 
     // Real dynamic electric-blue PointLight mounted on the hero (casts live glow on streets, walls & water!)
     this.heroLight = null;
@@ -117,11 +161,13 @@ export class AvatarRig {
     const chest = new Mesh(new BoxGeometry(0.46, 0.44, 0.26), this.suitMat);
     chest.position.y = 0.34;
     chest.castShadow = !ghost;
+    this._attachInkHull(chest, 0.036);
     this.torso.add(chest);
 
     const waist = new Mesh(new BoxGeometry(0.34, 0.24, 0.21), this.darkMat);
     waist.position.y = 0.07;
     waist.castShadow = !ghost;
+    this._attachInkHull(waist, 0.032);
     this.torso.add(waist);
 
     // Sculpted metallic cobalt-blue chest armor V-plates & armored collar
@@ -145,12 +191,14 @@ export class AvatarRig {
     pauldronL.position.set(-0.29, 0.53, 0);
     pauldronL.rotation.z = 0.26;
     pauldronL.castShadow = !ghost;
+    this._attachInkHull(pauldronL, 0.03);
     this.torso.add(pauldronL);
 
     const pauldronR = new Mesh(pauldronGeo, this.plateMat);
     pauldronR.position.set(0.29, 0.53, 0);
     pauldronR.rotation.z = -0.26;
     pauldronR.castShadow = !ghost;
+    this._attachInkHull(pauldronR, 0.03);
     this.torso.add(pauldronR);
 
     // Front glowing electric-blue Arc Reactor Core
@@ -162,6 +210,7 @@ export class AvatarRig {
     const packHousing = new Mesh(new BoxGeometry(0.24, 0.38, 0.1), this.darkMat);
     packHousing.position.set(0, 0.34, -0.155);
     packHousing.castShadow = !ghost;
+    this._attachInkHull(packHousing, 0.028);
     this.torso.add(packHousing);
 
     const packBlueTrimL = new Mesh(new BoxGeometry(0.055, 0.34, 0.115), this.plateMat);
@@ -207,6 +256,7 @@ export class AvatarRig {
     const skull = new Mesh(new BoxGeometry(0.27, 0.29, 0.33), this.suitMat);
     skull.position.y = 0.145;
     skull.castShadow = !ghost;
+    this._attachInkHull(skull, 0.032);
     this.head.add(skull);
 
     // Wrap-around glowing electric-blue chevron visor
@@ -280,6 +330,21 @@ export class AvatarRig {
     this._pulsePhase = 0;
   }
 
+  _attachInkHull(mesh, inflate = 0.03) {
+    if (!this.inkOutlineMat || !mesh?.geometry?.parameters) return;
+    const { width, height, depth } = mesh.geometry.parameters;
+    if (!width || !height || !depth) return;
+    const sx = (width + inflate) / width;
+    const sy = (height + inflate) / height;
+    const sz = (depth + inflate) / depth;
+    const hull = new Mesh(mesh.geometry, this.inkOutlineMat);
+    hull.scale.set(sx, sy, sz);
+    hull.castShadow = false;
+    hull.receiveShadow = false;
+    hull.userData.isSharedOutline = true;
+    mesh.add(hull);
+  }
+
   _createLimb(upperW, upperL, lowerW, lowerL, isArm) {
     const pivot = new Group();
     const upper = new Mesh(
@@ -288,6 +353,7 @@ export class AvatarRig {
     );
     upper.position.y = -upperL * 0.5;
     upper.castShadow = !this.isGhost;
+    this._attachInkHull(upper, 0.026);
     pivot.add(upper);
 
     // Cobalt-blue lateral armor strip along thigh/bicep
@@ -317,6 +383,7 @@ export class AvatarRig {
     );
     lower.position.y = -lowerL * 0.5;
     lower.castShadow = !this.isGhost;
+    this._attachInkHull(lower, 0.026);
     knee.add(lower);
 
     // Metallic cobalt shin guard / forearm gauntlet plate
@@ -708,12 +775,13 @@ export class AvatarRig {
 
   dispose() {
     this.root.traverse((obj) => {
-      if (obj.isMesh && obj.geometry) obj.geometry.dispose();
+      if (obj.isMesh && obj.geometry && !obj.userData?.isSharedOutline) obj.geometry.dispose();
     });
     this.suitMat.dispose();
     this.darkMat.dispose();
     this.plateMat.dispose();
     this.emissiveMat.dispose();
+    if (this.inkOutlineMat) this.inkOutlineMat.dispose();
     if (this.contactRingMat) this.contactRingMat.dispose();
   }
 }

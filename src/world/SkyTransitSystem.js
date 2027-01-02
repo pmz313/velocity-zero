@@ -9,6 +9,7 @@ import {
 } from 'three';
 import { CELL_PITCH } from './CitySeedMath.js';
 import { buildKuboModelGeometries } from './KuboVoxelMesher.js';
+import { applyComicShader } from '../vfx/ComicShader.js';
 
 const MONORAIL_TRAINS = 2;
 const CARS_PER_TRAIN = 3;
@@ -50,22 +51,28 @@ export class SkyTransitSystem {
       splitGlass: true,
     });
 
-    this._hullMat = new MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.32,
-      metalness: 0.54,
-      flatShading: true,
-    });
-    this._glassMat = new MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.14,
-      metalness: 0.35,
-      transparent: true,
-      opacity: 0.78,
-      flatShading: true,
-    });
+    this._hullMat = applyComicShader(
+      new MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.32,
+        metalness: 0.52,
+        flatShading: true,
+      }),
+      { cacheKey: 'kubo-solid', satBoost: 1.3, halftoneStrength: 0.22, outlineStrength: 0.9, fresnelOutline: 0.45, maxOutlineDist: 240 }
+    );
+    this._glassMat = applyComicShader(
+      new MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.14,
+        metalness: 0.35,
+        transparent: true,
+        opacity: 0.8,
+        flatShading: true,
+      }),
+      { cacheKey: 'kubo-glass', satBoost: 1.28, halftoneStrength: 0.12, outlineStrength: 0.85, fresnelOutline: 0.65, maxOutlineDist: 240 }
+    );
     this._emissiveMat = new MeshBasicMaterial({
       color: 0xffffff,
       vertexColors: true,

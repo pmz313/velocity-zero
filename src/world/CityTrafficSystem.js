@@ -7,16 +7,17 @@ import {
 } from 'three';
 import { CELL_PITCH, STREET_Y, isInsideLakeBasin } from './CitySeedMath.js';
 import { buildKuboModelGeometries } from './KuboVoxelMesher.js';
+import { applyComicShader } from '../vfx/ComicShader.js';
 
 const MAX_CARS = 28;
 const CAR_COLORS = [
-  0xe2e8f0, // pearl silver
-  0x2c3748, // midnight obsidian
-  0x0284c7, // metro cobalt
-  0xf59e0b, // central city taxi amber
-  0xdc2626, // crimson coupe
-  0x475569, // gunmetal slate
-  0x0d9488, // cyber teal
+  0xf8fafc, // comic crisp pearl white
+  0x1e293b, // midnight ink navy
+  0x00b4ff, // electric metro cyan
+  0xffcc00, // central city comic taxi yellow
+  0xff2442, // pop-art crimson coupe
+  0x6366f1, // cobalt indigo
+  0x10b981, // vibrant cyber emerald
 ];
 
 /**
@@ -42,20 +43,26 @@ export class CityTrafficSystem {
     this._cabinGeo = kuboCar.opaque;
     this._lightGeo = kuboCar.emissive;
 
-    this._bodyMat = new MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.26,
-      metalness: 0.58,
-      flatShading: true,
-    });
-    this._cabinMat = new MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.34,
-      metalness: 0.42,
-      flatShading: true,
-    });
+    this._bodyMat = applyComicShader(
+      new MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.26,
+        metalness: 0.54,
+        flatShading: true,
+      }),
+      { cacheKey: 'kubo-car', satBoost: 1.34, halftoneStrength: 0.2, outlineStrength: 0.92, fresnelOutline: 0.55 }
+    );
+    this._cabinMat = applyComicShader(
+      new MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.34,
+        metalness: 0.42,
+        flatShading: true,
+      }),
+      { cacheKey: 'kubo-solid', satBoost: 1.3, halftoneStrength: 0.22, outlineStrength: 0.9, fresnelOutline: 0.45 }
+    );
     this._lightMat = new MeshBasicMaterial({
       color: 0xffffff,
       vertexColors: true,

@@ -9,6 +9,7 @@ import {
   Object3D,
 } from 'three';
 import { buildKuboModelGeometries } from './KuboVoxelMesher.js';
+import { applyComicShader } from '../vfx/ComicShader.js';
 
 const MAX_DEBRIS = 160;
 
@@ -60,29 +61,38 @@ export class DestructionSystem {
     };
 
     this._mats = {
-      kuboOpaque: new MeshStandardMaterial({
-        color: 0xffffff,
-        vertexColors: true,
-        roughness: 0.36,
-        metalness: 0.32,
-        flatShading: true,
-      }),
+      kuboOpaque: applyComicShader(
+        new MeshStandardMaterial({
+          color: 0xffffff,
+          vertexColors: true,
+          roughness: 0.36,
+          metalness: 0.32,
+          flatShading: true,
+        }),
+        { cacheKey: 'kubo-solid', satBoost: 1.3, halftoneStrength: 0.22, outlineStrength: 0.9, fresnelOutline: 0.45 }
+      ),
       kuboEmissive: new MeshBasicMaterial({
         color: 0xffffff,
         vertexColors: true,
       }),
-      kuboGlass: new MeshStandardMaterial({
-        color: 0xffffff,
-        vertexColors: true,
-        emissive: 0x0284c7,
-        emissiveIntensity: 0.45,
-        roughness: 0.08,
-        metalness: 0.48,
-        transparent: true,
-        opacity: 0.74,
-        flatShading: true,
-      }),
-      debris: new MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, flatShading: true }),
+      kuboGlass: applyComicShader(
+        new MeshStandardMaterial({
+          color: 0xffffff,
+          vertexColors: true,
+          emissive: 0x0284c7,
+          emissiveIntensity: 0.45,
+          roughness: 0.08,
+          metalness: 0.48,
+          transparent: true,
+          opacity: 0.78,
+          flatShading: true,
+        }),
+        { cacheKey: 'kubo-glass', satBoost: 1.28, halftoneStrength: 0.12, outlineStrength: 0.85, fresnelOutline: 0.65 }
+      ),
+      debris: applyComicShader(
+        new MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, flatShading: true }),
+        { cacheKey: 'kubo-debris', satBoost: 1.32, halftoneStrength: 0.15, outlineStrength: 0.88, fresnelOutline: 0.5 }
+      ),
     };
 
     // Bounded 1-draw-call instanced debris pool (slashes up to 160 draw calls -> 1!)

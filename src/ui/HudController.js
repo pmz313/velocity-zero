@@ -482,32 +482,38 @@ export class HudController {
     };
 
     this.el.sbxInfOverdrive.addEventListener('change', (e) => {
+      const checked = e.target.checked;
       if (!ensureSandboxForMutator()) return;
-      this.simConfig.infiniteOverdrive = e.target.checked;
+      this.simConfig.infiniteOverdrive = checked;
       this.syncSandboxUi();
     });
 
     this.el.sbxGravity.addEventListener('input', (e) => {
+      const val = Number(e.target.value);
       if (!ensureSandboxForMutator()) return;
-      this.simConfig.gravityScale = Number(e.target.value);
+      this.simConfig.gravityScale = val;
       this.el.sbxGravityVal.textContent = `${this.simConfig.gravityScale.toFixed(2)}x`;
     });
 
     this.el.sbxAirDrag.addEventListener('input', (e) => {
+      const val = Number(e.target.value);
       if (!ensureSandboxForMutator()) return;
-      this.simConfig.airDragScale = Number(e.target.value);
+      this.simConfig.airDragScale = val;
       this.el.sbxAirDragVal.textContent = `${this.simConfig.airDragScale.toFixed(2)}x`;
     });
 
     this.el.sbxPracticeGrace.addEventListener('change', (e) => {
+      const checked = e.target.checked;
       if (!ensureSandboxForMutator()) return;
-      this.simConfig.practiceGrace = e.target.checked;
+      this.simConfig.practiceGrace = checked;
       this.syncSandboxUi();
     });
 
     this.el.sbxCrowdMode.addEventListener('change', (e) => {
+      const val = e.target.value;
       if (!ensureSandboxForMutator()) return;
-      this.simConfig.crowdMode = e.target.value;
+      this.simConfig.crowdMode = val;
+      this.syncSandboxUi();
     });
 
     const syncTimeScale = (val) => {
