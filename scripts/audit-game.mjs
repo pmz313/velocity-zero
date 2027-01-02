@@ -1074,7 +1074,13 @@ let totalPropsTested = 0;
       ctrlE.horizontalSpeed = 0;
       const yawBefore180 = ctrlE.yaw;
       ctrlE.step(DT, { ...IDLE, moveY: -1 });
-      assert.ok(Math.abs(ctrlE.yaw - yawBefore180) > 2.8, 'Tapping S while stationary MUST trigger 180° Quick-Turn');
+      const firstTickTurn = Math.abs(ctrlE.yaw - yawBefore180);
+      assert.ok(firstTickTurn < 0.45, `Stationary 180° Quick-Turn MUST rotate smoothly, not snap in 1 frame (firstTick=${firstTickTurn.toFixed(2)} rad)`);
+      for (let i = 0; i < 16; i++) ctrlE.step(DT, IDLE);
+      let turned180 = ctrlE.yaw - yawBefore180;
+      while (turned180 > Math.PI) turned180 -= Math.PI * 2;
+      while (turned180 < -Math.PI) turned180 += Math.PI * 2;
+      assert.ok(Math.abs(turned180) > 2.8, `Tapping S while stationary MUST smoothly complete 180° Quick-Turn (got ${Math.abs(turned180).toFixed(2)} rad)`);
 
       // J3. Kinetic Corner Drift Boost
       let cornerBoosted = false;
@@ -1299,6 +1305,74 @@ let totalPropsTested = 0;
       assert.ok(ctrlE.vel.y >= 26, `Chopper vault MUST launch runner skyward (vel.y=${ctrlE.vel.y})`);
 
       skySys.dispose();
+    }
+
+    // N. Controller Sharp-Turn Smoothness, 135°/180° Hairpins, D->W Zero-Pullback & Corner Wall-Snatch Regression!
+    {
+      const flatPhys = new PhysicsWorld();
+      flatPhys.addBox({ minX: -1000, maxX: 1000, minY: -2, maxY: 0, minZ: -1000, maxZ: 1000, tag: 'ground', wallRunnable: false });
+      const flatBus = new EventBus();
+      const flatCfg = createDefaultSimConfig();
+      flatCfg.infiniteOverdrive = true;
+      const c = new SpeedsterController({ physics: flatPhys, eventBus: flatBus, simConfig: flatCfg });
+      const wrapPi = (a) => {
+        while (a > Math.PI) a -= Math.PI * 2;
+        while (a < -Math.PI) a += Math.PI * 2;
+        return a;
+      };
+
+      // N1. D -> W Zero Backward Yank & C1 Angular Jerk Bound
+      c.resetToSpawn({ x: 0, y: 0.2, z: 0, yaw: Math.PI });
+      for (let i = 0; i < 80; i++) c.step(DT, { ...IDLE, moveY: 1, boostHeld: true });
+      for (let i = 0; i < 20; i++) c.step(DT, { ...IDLE, moveX: 1, boostHeld: true });
+      const turnedHeading = Math.atan2(c.vel.x, c.vel.z);
+      for (let i = 0; i < 25; i++) c.step(DT, { ...IDLE, moveY: 1, boostHeld: true });
+      const postWHeading = Math.atan2(c.vel.x, c.vel.z);
+      const pullbackDeg = Math.abs((wrapPi(postWHeading - turnedHeading) * 180) / Math.PI);
+      assert.ok(pullbackDeg < 5.0, `Switching D -> W after a sharp turn MUST NOT yank backward (got ${pullbackDeg.toFixed(1)}°)`);
+
+      // N2. 135° S + D Hairpin MUST carve cleanly instead of straight-line braking lockout
+      c.resetToSpawn({ x: 0, y: 0.2, z: 0, yaw: Math.PI });
+      for (let i = 0; i < 80; i++) c.step(DT, { ...IDLE, moveY: 1, boostHeld: true });
+      const pre135 = Math.atan2(c.vel.x, c.vel.z);
+      let brakeCount = 0;
+      for (let i = 0; i < 40; i++) {
+        c.step(DT, { ...IDLE, moveX: Math.SQRT1_2, moveY: -Math.SQRT1_2, boostHeld: true });
+        if (c._isBraking) brakeCount++;
+      }
+      const turned135Deg = Math.abs((wrapPi(Math.atan2(c.vel.x, c.vel.z) - pre135) * 180) / Math.PI);
+      assert.equal(brakeCount, 0, '135° S+D hairpin MUST NOT lock into straight-line braking');
+      assert.ok(turned135Deg >= 115, `135° S+D hairpin MUST carve decisively (turned ${turned135Deg.toFixed(1)}°)`);
+
+      // N3. Pure 180° S Reversal MUST complete without braking-threshold oscillation
+      c.resetToSpawn({ x: 0, y: 0.2, z: 0, yaw: Math.PI });
+      for (let i = 0; i < 80; i++) c.step(DT, { ...IDLE, moveY: 1, boostHeld: true });
+      const pre180 = Math.atan2(c.vel.x, c.vel.z);
+      let completed180 = false;
+      for (let i = 0; i < 90; i++) {
+        c.step(DT, { ...IDLE, moveY: -1, boostHeld: true });
+        if (Math.abs(wrapPi(Math.atan2(c.vel.x, c.vel.z) - pre180)) > Math.PI * 0.85) {
+          completed180 = true;
+          break;
+        }
+      }
+      assert.equal(completed180, true, 'Pure S reversal MUST brake cleanly and complete a 180° turnaround within 1.5s');
+
+      // N4. Street Corner Turn Past Building Wall MUST NOT accidentally snatch into 90° Wall-Climb
+      flatPhys.addBox({ minX: 4, maxX: 24, minY: 0, maxY: 40, minZ: -40, maxZ: 0, tag: 'wall', wallRunnable: true });
+      c.resetToSpawn({ x: 2.4, y: 0.2, z: -10, yaw: Math.PI });
+      c.vel.x = 0;
+      c.vel.z = -45;
+      c.horizontalSpeed = 45;
+      c.isGrounded = true;
+      let cornerSnatches = 0;
+      for (let i = 0; i < 35; i++) {
+        const turnIn = c.pos.z < -34 ? Math.SQRT1_2 : 0;
+        const fwd = c.pos.z < -34 ? Math.SQRT1_2 : 1;
+        c.step(DT, { ...IDLE, moveX: turnIn, moveY: fwd, boostHeld: true });
+        if (c.isWallClimbing) cornerSnatches++;
+      }
+      assert.equal(cornerSnatches, 0, 'Turning right around a street corner beside a building MUST NOT snatch into 90° wall-climb');
     }
 
     disposeRig(rigE);

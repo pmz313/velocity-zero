@@ -1446,11 +1446,13 @@ class GameApp {
         (this.controller.isWallSliding || this.controller.isWallRunning) && this.controller.wallNormal ? 0.28 : 0;
       const ox = this.controller.pos.x + (wallOff ? this.controller.wallNormal.x * wallOff : 0);
       const rawOy = this.controller.pos.y + (this.controller.isSliding ? 1.08 : 1.65) - this.controller.cameraDip;
-      // Smooth small vertical curb/terrace step-ups (< 0.85m) so crossing sidewalks at 300 km/h never jolts the camera!
-      if (this._smoothCamY === null || Math.abs(rawOy - this._smoothCamY) > 0.85) {
+      // Smooth camera Y continuously (gentle over small curbs, responsive on jumps/drops — never hard-snaps!)
+      if (this._smoothCamY === null || Math.abs(rawOy - this._smoothCamY) > 12.0) {
         this._smoothCamY = rawOy;
       } else {
-        this._smoothCamY += (rawOy - this._smoothCamY) * Math.min(1, 18 * frameDt);
+        const yDelta = Math.abs(rawOy - this._smoothCamY);
+        const yRate = yDelta > 0.85 ? 24 : 15;
+        this._smoothCamY += (rawOy - this._smoothCamY) * (1 - Math.exp(-yRate * frameDt));
       }
       const oy = this._smoothCamY;
       const oz = this.controller.pos.z + (wallOff ? this.controller.wallNormal.z * wallOff : 0);

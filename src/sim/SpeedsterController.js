@@ -120,6 +120,13 @@ export class SpeedsterController {
     this._driftTurnAccum = 0;
     this._driftCooldown = 0;
     this._quickTurnCooldown = 0;
+    this._quickTurnTimer = 0;
+    this._quickTurnTargetYaw = Math.PI;
+    this._turnAngVel = 0;
+    this._lastTurnSign = 1;
+    this._postTurnAlignTimer = 0;
+    this._postTurnHeading = Math.PI;
+    this._hairpinPivotTimer = 0;
 
     // v10.0 Inspired Parkour & Speedster Pack: Crouch-Charge Launch, Air-Tricks, Graded Landings, Siphon & Orbs
     this.isChargingLaunch = false;
@@ -262,6 +269,13 @@ export class SpeedsterController {
     this._driftTurnAccum = 0;
     this._driftCooldown = 0;
     this._quickTurnCooldown = 0;
+    this._quickTurnTimer = 0;
+    this._quickTurnTargetYaw = this.yaw;
+    this._turnAngVel = 0;
+    this._lastTurnSign = 1;
+    this._postTurnAlignTimer = 0;
+    this._postTurnHeading = this.yaw;
+    this._hairpinPivotTimer = 0;
     this._vaultCooldown = 0;
     this._vaultAnimTimer = 0;
     this._jumpBufferTimer = 0;
@@ -620,9 +634,14 @@ export class SpeedsterController {
       this.vel.x = -n.x * carrySpeed + tangX * this.wallStrafeSpeed * 0.65;
       this.vel.z = -n.z * carrySpeed + tangZ * this.wallStrafeSpeed * 0.65;
       this.vel.y = Math.min(7.5, this.wallClimbSpeed * 0.1);
-      // Lock yaw & cameraYaw seamlessly onto roof forward direction so W keeps going straight!
+      // Smoothly align yaw & post-turn heading onto roof forward direction (no single-frame camera snap!)
       this.yaw = Math.atan2(this.vel.x, this.vel.z);
-      this.cameraYaw = targetCamYaw;
+      let crestCamDiff = targetCamYaw - this.cameraYaw;
+      while (crestCamDiff > Math.PI) crestCamDiff -= Math.PI * 2;
+      while (crestCamDiff < -Math.PI) crestCamDiff += Math.PI * 2;
+      this.cameraYaw += Math.sign(crestCamDiff) * Math.min(Math.abs(crestCamDiff), 10.5 * dt);
+      this._postTurnHeading = this.yaw;
+      this._postTurnAlignTimer = 0.28;
       this.isWallClimbing = false;
       this.isWallRunning = false;
       this.wallNormal = null;
@@ -1403,9 +1422,26 @@ export class SpeedsterController {
       this._driftTurnAccum = 0;
     }
 
-    // 3b. Stationary Pivot-Turn (A/D at < 3.0 m/s) & Quick-180° Flick (S tap when slow)
+    // 3b. Stationary Pivot-Turn (A/D at < 3.0 m/s) & Smooth Quick-180° Flick (S tap when slow)
     const preHoriz = Math.hypot(this.vel.x, this.vel.z);
     let didStationaryTurn = false;
+    if (this._postTurnAlignTimer > 0) this._postTurnAlignTimer = Math.max(0, this._postTurnAlignTimer - dt);
+    if (this._quickTurnTimer > 0) {
+      this._quickTurnTimer = Math.max(0, this._quickTurnTimer - dt);
+      let qDiff = this._quickTurnTargetYaw - this.yaw;
+      while (qDiff > Math.PI) qDiff -= Math.PI * 2;
+      while (qDiff < -Math.PI) qDiff += Math.PI * 2;
+      const step = Math.sign(qDiff) * Math.min(Math.abs(qDiff), 14.5 * dt);
+      this.yaw += step;
+      if (this.config.autoFollowCamera && this._manualOrbitCooldown <= 0) {
+        const targetCam = this._quickTurnTargetYaw - Math.PI;
+        let cDiff = targetCam - this.cameraYaw;
+        while (cDiff > Math.PI) cDiff -= Math.PI * 2;
+        while (cDiff < -Math.PI) cDiff += Math.PI * 2;
+        this.cameraYaw += Math.sign(cDiff) * Math.min(Math.abs(cDiff), 14.5 * dt);
+      }
+      if (Math.abs(qDiff) < 0.02) this._quickTurnTimer = 0;
+    }
     if (this.isGrounded && !this.isOnWater && preHoriz < 3.0) {
       if (Math.abs(input.moveX) > 0.15 && Math.abs(input.moveY) < 0.25) {
         const pivotStep = input.moveX * 3.8 * dt;
@@ -1415,32 +1451,18 @@ export class SpeedsterController {
         }
         didStationaryTurn = true;
       } else if (input.moveY < -0.78 && Math.abs(input.moveX) < 0.25 && this._quickTurnCooldown <= 0) {
-        this.yaw += Math.PI;
-        if (this.config.autoFollowCamera && this._manualOrbitCooldown <= 0) {
-          this.cameraYaw = this.yaw - Math.PI;
-        }
-        this._quickTurnCooldown = 0.45;
+        this._quickTurnTargetYaw = this.yaw + Math.PI;
+        this._quickTurnTimer = 0.26;
+        this._quickTurnCooldown = 0.48;
         didStationaryTurn = true;
       }
     }
 
-    // 4. Camera-relative desired movement vector
-    const camFwdX = -Math.sin(this.cameraYaw);
-    const camFwdZ = -Math.cos(this.cameraYaw);
-    const camRightX = Math.cos(this.cameraYaw);
-    const camRightZ = -Math.sin(this.cameraYaw);
-
-    let wishX = didStationaryTurn ? 0 : camFwdX * input.moveY + camRightX * input.moveX;
-    let wishZ = didStationaryTurn ? 0 : camFwdZ * input.moveY + camRightZ * input.moveX;
-    const wishMag = Math.hypot(wishX, wishZ);
-    if (wishMag > 0.001) {
-      wishX /= wishMag;
-      wishZ /= wishMag;
-    }
-
-    // Track continuous lateral steer hold (resets cleanly if reversing steer sign!)
+    // Track continuous lateral steer hold & detect clean lateral release (prevents D->W camera-lag yank!)
+    const prevSteerSign = this._steerSign;
     const curSteerSign = Math.abs(input.moveX) > 0.12 ? Math.sign(input.moveX) : 0;
     if (curSteerSign !== 0 && this.isGrounded) {
+      this._postTurnAlignTimer = 0;
       if (curSteerSign !== this._steerSign) {
         this._steerHoldTime = dt;
         this._steerSign = curSteerSign;
@@ -1448,11 +1470,42 @@ export class SpeedsterController {
         this._steerHoldTime = Math.min(0.6, this._steerHoldTime + dt);
       }
     } else {
+      if (prevSteerSign !== 0 && this.isGrounded && preHoriz > 4.0) {
+        this._postTurnHeading = Math.atan2(this.vel.x, this.vel.z);
+        this._postTurnAlignTimer = 0.34;
+      }
       this._steerHoldTime = 0;
       this._steerSign = 0;
     }
 
-    // 5. CONTROLLED, RAZOR-PREDICTABLE SPEEDSTER ACCELERATION & PROGRESSIVE CARVING!
+    // 4. Camera-relative desired movement vector (with seamless post-turn heading lock on straight W!)
+    const camFwdX = -Math.sin(this.cameraYaw);
+    const camFwdZ = -Math.cos(this.cameraYaw);
+    const camRightX = Math.cos(this.cameraYaw);
+    const camRightZ = -Math.sin(this.cameraYaw);
+
+    let wishX = didStationaryTurn ? 0 : camFwdX * input.moveY + camRightX * input.moveX;
+    let wishZ = didStationaryTurn ? 0 : camFwdZ * input.moveY + camRightZ * input.moveX;
+    // After finishing a sharp lateral turn and releasing A/D into pure W, lock straight onto the runner's
+    // turned heading while the camera glides behind — eliminates backward camera-lag pull into walls!
+    if (
+      !didStationaryTurn &&
+      this._postTurnAlignTimer > 0 &&
+      this._manualOrbitCooldown <= 0 &&
+      input.moveY > 0.45 &&
+      Math.abs(input.moveX) < 0.12 &&
+      preHoriz > 4.0
+    ) {
+      wishX = Math.sin(this._postTurnHeading);
+      wishZ = Math.cos(this._postTurnHeading);
+    }
+    const wishMag = Math.hypot(wishX, wishZ);
+    if (wishMag > 0.001) {
+      wishX /= wishMag;
+      wishZ /= wishMag;
+    }
+
+    // 5. CONTROLLED, SILKY-SMOOTH SPEEDSTER ACCELERATION & C1 ANGULAR-VELOCITY CARVING!
     const baseMax = (this.isBoosting ? 80 : 45) + flowPerks.speedBonus;
     const maxSpeed = this.isSliding ? baseMax * 1.12 : baseMax;
     // 5a. Phase Dash / Blink Burst trigger (BEFORE reading curHoriz so ground accel preserves the surge!)
@@ -1477,91 +1530,145 @@ export class SpeedsterController {
         if (curHoriz < 1.2) {
           this.vel.x = wishX * targetSpeed;
           this.vel.z = wishZ * targetSpeed;
+          this._turnAngVel = 0;
         } else {
           const curAng = Math.atan2(this.vel.x, this.vel.z);
           const wishAng = Math.atan2(wishX, wishZ);
           let angDiff = wishAng - curAng;
           while (angDiff > Math.PI) angDiff -= Math.PI * 2;
           while (angDiff < -Math.PI) angDiff += Math.PI * 2;
+          // Deterministic tie-breaker near exact ±180° reversal so sign never jitters
+          if (Math.abs(Math.abs(angDiff) - Math.PI) < 0.06) {
+            angDiff = this._lastTurnSign * Math.PI;
+          }
           const align = Math.cos(angDiff);
+          const isPureReverse = input.moveY < -0.55 && Math.abs(input.moveX) < 0.25;
 
-          // Active Kinetic Braking when pulling S opposite your sprint vector -> crisp stop-before-ledge/corner!
-          if (!this.isOnWater && input.moveY < -0.35 && align < -0.55 && curHoriz > 16) {
+          // Active Kinetic Braking ONLY on pure S reversal above 24 m/s (with hysteresis latch so 180° pivot completes smoothly!)
+          if (this._hairpinPivotTimer > 0) this._hairpinPivotTimer = Math.max(0, this._hairpinPivotTimer - dt);
+          if (!this.isOnWater && isPureReverse && align < -0.7 && curHoriz > 24 && this._hairpinPivotTimer <= 0) {
             this._isBraking = true;
-            const brakeDecel = this.isBoosting ? 64 : 54;
-            const braked = Math.max(10, curHoriz - brakeDecel * dt);
+            this._turnAngVel *= Math.max(0, 1 - 14 * dt);
+            const brakeDecel = this.isBoosting ? 104 : 84;
+            const braked = Math.max(20, curHoriz - brakeDecel * dt);
             const scale = braked / curHoriz;
             this.vel.x *= scale;
             this.vel.z *= scale;
+            if (braked <= 24.5) {
+              // Commit cleanly into the 180° turnaround pivot without oscillating at the 24 m/s boundary!
+              this._hairpinPivotTimer = 0.55;
+            }
           } else {
-            // Progressive Precision Steering:
-            // - Short taps (0-180ms): ultra-predictable lane weaving at 150-350 KM/H (never slams you 90° into buildings!)
-            // - Sustained hold (>180ms): ramps smoothly into crisp, authoritative 90° street-corner carving!
+            if (isPureReverse && align < -0.5 && curHoriz <= 24.5) {
+              this._hairpinPivotTimer = Math.max(this._hairpinPivotTimer, 0.45);
+            }
+            // Smooth C1 Angular-Velocity Steering:
+            // - Short taps (0-140ms): effortless lane weaving at 200-350 KM/H with zero frame-1 snap
+            // - Sustained hold (>140ms): authoritative, silky 90° & 135° corner carving with bounded jerk
             const speedNorm = Math.min(1, curHoriz / 80);
+            const isHairpin = align < -0.25;
             const baseLo = this.isOnWater
               ? this.isBoosting
-                ? 8.5
-                : 6.2
+                ? 5.8
+                : 4.5
               : this.isBoosting
-              ? 8.8
-              : 6.0;
+              ? 6.4
+              : 5.0;
             const baseHi = this.isOnWater
               ? this.isBoosting
-                ? 17.5
-                : 11.5
+                ? 10.2
+                : 7.8
               : this.isBoosting
-              ? 20.5
-              : 12.2;
+              ? isHairpin
+                ? 13.5
+                : 10.8
+              : isHairpin
+              ? 10.8
+              : 8.6;
             const holdRamp =
               this.config.precisionSteering !== false
-                ? Math.min(1, Math.max(0, (this._steerHoldTime - 0.04) / 0.22))
+                ? Math.min(1, Math.max(0, (this._steerHoldTime - 0.03) / 0.2))
                 : 1;
-            // Slightly gentler micro-turn rate at very high speeds so narrow gaps feel effortless
-            const highSpeedDamp = 1 - 0.18 * speedNorm * (1 - holdRamp);
-            const turnRate = (baseLo + (baseHi - baseLo) * holdRamp) * highSpeedDamp;
+            const highSpeedDamp = 1 - 0.14 * speedNorm * (1 - holdRamp);
+            const maxTurnRate = (baseLo + (baseHi - baseLo) * (isHairpin ? Math.max(0.75, holdRamp) : holdRamp)) * highSpeedDamp;
 
-            const maxStep = turnRate * dt;
-            const nextAng = Math.abs(angDiff) <= maxStep ? wishAng : curAng + Math.sign(angDiff) * maxStep;
+            // Smooth proportional angular velocity target with finite C1 angular acceleration
+            // Use snappier counter-damping when straightening out (e.g. D -> W) so exit overshoot stays < 5°!
+            const desiredAngVel = Math.max(-maxTurnRate, Math.min(maxTurnRate, angDiff * 13.5));
+            const isStraightening = this._postTurnAlignTimer > 0 && Math.abs(angDiff) < 0.35;
+            const angAccel = isStraightening ? 175 : this.isBoosting ? 84 : 68;
+            const dv = desiredAngVel - this._turnAngVel;
+            const maxDv = angAccel * dt;
+            if (Math.abs(dv) <= maxDv) this._turnAngVel = desiredAngVel;
+            else this._turnAngVel += Math.sign(dv) * maxDv;
 
-            // Keep full kinetic speed through 90° cuts; smooth pivot on >125° reversals
-            const hairpinCut = this.isBoosting ? -0.62 : -0.5;
-            const hairpinBleed = this.isBoosting ? 2.0 : 3.2;
+            let stepAng = this._turnAngVel * dt;
+            // Prevent overshooting wishAng when settling into a straight line
+            if (Math.abs(angDiff) < Math.abs(stepAng) && Math.sign(angDiff) === Math.sign(stepAng)) {
+              stepAng = angDiff;
+              this._turnAngVel = angDiff / Math.max(dt, 1e-4);
+            }
+            if (Math.abs(stepAng) > 0.002) {
+              this._lastTurnSign = Math.sign(stepAng);
+            }
+            const nextAng = curAng + stepAng;
+
+            // Keep 100% kinetic speed through 90° cuts; smooth controlled scrub only on >120° hairpins
+            const hairpinCut = this.isBoosting ? -0.52 : -0.45;
+            const hairpinBleed = this.isBoosting ? 1.5 : 2.4;
             const turnSpeed =
               align < hairpinCut
-                ? Math.max(this.isBoosting ? 22 : 14, targetSpeed * (1 - hairpinBleed * dt))
+                ? Math.max(this.isBoosting ? 24 : 18, targetSpeed * (1 - hairpinBleed * dt))
                 : targetSpeed;
             this.vel.x = Math.sin(nextAng) * turnSpeed;
             this.vel.z = Math.cos(nextAng) * turnSpeed;
           }
         }
       } else if (this.isGrounded && this.isSliding) {
-        // Sharp arcade drift-carving during ground slides + Kinetic Corner Drift Boost!
-        const accel = this.isBoosting ? 68 : 42;
-        this.vel.x += wishX * accel * wishMag * dt;
-        this.vel.z += wishZ * accel * wishMag * dt;
-        const carveRate = this.isBoosting ? 18.0 : 11.5;
-        if (carveRate > 0 && curHoriz > 4) {
+        // Silky high-grip arcade drift-carving during ground slides (no double-turn, zero speed fighting!)
+        const slideAccel = this.isBoosting ? 58 : 34;
+        const slideSpd = Math.max(curHoriz, Math.min(maxSpeed, curHoriz + slideAccel * wishMag * dt));
+        if (curHoriz > 3.5) {
           const curAng = Math.atan2(this.vel.x, this.vel.z);
           const wishAng = Math.atan2(wishX, wishZ);
           let angDiff = wishAng - curAng;
           while (angDiff > Math.PI) angDiff -= Math.PI * 2;
           while (angDiff < -Math.PI) angDiff += Math.PI * 2;
-          const carveStep = Math.sign(angDiff) * Math.min(Math.abs(angDiff), carveRate * dt);
+          if (Math.abs(Math.abs(angDiff) - Math.PI) < 0.06) {
+            angDiff = this._lastTurnSign * Math.PI;
+          }
+          const maxCarveRate = this.isBoosting ? 12.2 : 9.0;
+          const desiredAngVel = Math.max(-maxCarveRate, Math.min(maxCarveRate, angDiff * 12.5));
+          const angAccel = this.isBoosting ? 76 : 60;
+          const dv = desiredAngVel - this._turnAngVel;
+          const maxDv = angAccel * dt;
+          if (Math.abs(dv) <= maxDv) this._turnAngVel = desiredAngVel;
+          else this._turnAngVel += Math.sign(dv) * maxDv;
+
+          let carveStep = this._turnAngVel * dt;
+          if (Math.abs(angDiff) < Math.abs(carveStep) && Math.sign(angDiff) === Math.sign(carveStep)) {
+            carveStep = angDiff;
+            this._turnAngVel = angDiff / Math.max(dt, 1e-4);
+          }
+          if (Math.abs(carveStep) > 0.002) this._lastTurnSign = Math.sign(carveStep);
           const nextAng = curAng + carveStep;
-          const sSpd = Math.hypot(this.vel.x, this.vel.z);
-          this.vel.x = Math.sin(nextAng) * sSpd;
-          this.vel.z = Math.cos(nextAng) * sSpd;
+          this.vel.x = Math.sin(nextAng) * slideSpd;
+          this.vel.z = Math.cos(nextAng) * slideSpd;
           if (curHoriz >= 24 && Math.abs(input.moveX) > 0.35) {
             this._driftTurnAccum += Math.abs(carveStep);
-            if (this._driftTurnAccum >= 0.85 && this._driftCooldown <= 0) {
+            if (this._driftTurnAccum >= 0.72 && this._driftCooldown <= 0) {
               this._triggerCornerDriftBoost();
               this._driftTurnAccum = 0;
             }
           }
+        } else {
+          this.vel.x = wishX * slideSpd;
+          this.vel.z = wishZ * slideSpd;
         }
       } else {
         // Ballistic jump physics: preserve launch direction and horizontal momentum mid-air!
         // Only allow a small nudge when jumping straight up from a standstill (curHoriz < 1.2).
+        this._turnAngVel *= Math.max(0, 1 - 12 * dt);
         if (curHoriz < 1.2) {
           const standHopAccel = 10;
           this.vel.x += wishX * standHopAccel * wishMag * dt;
@@ -1607,6 +1714,7 @@ export class SpeedsterController {
         this.vel.z *= s;
       }
     } else {
+      this._turnAngVel *= Math.max(0, 1 - 16 * dt);
       const decel = this.isGrounded
         ? this.isSliding
           ? 1.8
@@ -1640,43 +1748,54 @@ export class SpeedsterController {
       let diff = targetYaw - this.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.yaw += diff * Math.min(1, (this.isBoosting ? 28 : 20) * dt);
+      this.yaw += diff * (1 - Math.exp(-(this.isBoosting ? 24 : 18) * dt));
 
-      // Expressive speedster banking on ground turns; level out cleanly along launch arc while airborne
+      // Smooth C1 speedster banking driven by continuous angular velocity (zero frame-1 S-curve twitch!)
       if (this.isGrounded) {
-        const rawBank = -diff * (this.isBoosting ? 3.2 : 2.8) - input.moveX * (this.isBoosting ? 0.26 : 0.2);
-        const targetBank = Math.max(-0.68, Math.min(0.68, rawBank));
-        this.bankAngle += (targetBank - this.bankAngle) * Math.min(1, 16 * dt);
+        const speedWeight = Math.min(1, horizSpd / 28);
+        const rawBank = -this._turnAngVel * 0.068 * speedWeight;
+        const targetBank = Math.max(-0.64, Math.min(0.64, rawBank));
+        this.bankAngle += (targetBank - this.bankAngle) * (1 - Math.exp(-12 * dt));
       } else {
-        this.bankAngle *= Math.max(0, 1 - 8 * dt);
+        this.bankAngle *= Math.exp(-8 * dt);
       }
 
-      // Decoupled, non-runaway auto-follow camera:
-      // Gentle on short A/D lane weaves (zero camera-steering feedback spin!), crisp on sustained corners & straightaways!
+      // Smooth, non-spiraling auto-follow camera:
+      // - Pause auto-follow while pulling S / S+A / S+D so 135°/180° turn-backs never chase their own camera!
+      // - During diagonal W+D hold: gentle follow so diagonals carve sweeping arcs instead of dizzying spirals
+      // - On post-turn release (D->W): swift spring catch-up directly behind the new heading!
       if (this.config.autoFollowCamera && this._manualOrbitCooldown <= 0 && !this._isBraking && input.moveY >= -0.15) {
         const desiredCamYaw = Math.atan2(-this.vel.x, -this.vel.z);
         let camDiff = desiredCamYaw - this.cameraYaw;
         while (camDiff > Math.PI) camDiff -= Math.PI * 2;
         while (camDiff < -Math.PI) camDiff += Math.PI * 2;
 
-        const isPureStrafe = Math.abs(input.moveX) > 0.2 && Math.abs(input.moveY) < 0.15;
-        const steerRamp = Math.min(1, Math.max(0, (this._steerHoldTime - 0.05) / 0.22));
-        const maxCamRate = isPureStrafe
-          ? this.isBoosting
-            ? 2.2 + 2.4 * steerRamp
-            : 1.5 + 1.5 * steerRamp
-          : Math.abs(input.moveX) > 0.12
-          ? this.isBoosting
-            ? 2.6 + 3.2 * steerRamp
-            : 1.8 + 2.0 * steerRamp
-          : this.isBoosting
-          ? 7.8
-          : 5.4;
-        const camStep = Math.sign(camDiff) * Math.min(Math.abs(camDiff), maxCamRate * dt);
+        const absCamDiff = Math.abs(camDiff);
+        const isDiagonal = Math.abs(input.moveX) > 0.2 && input.moveY > 0.2;
+        const isPureStrafe = Math.abs(input.moveX) > 0.2 && Math.abs(input.moveY) <= 0.2;
+        const steerRamp = Math.min(1, Math.max(0, (this._steerHoldTime - 0.04) / 0.2));
+
+        let maxCamRate;
+        if (this._postTurnAlignTimer > 0) {
+          // Swift smooth catch-up right after completing a sharp turn so camera swings behind new avenue
+          maxCamRate = Math.min(10.5, 5.8 + absCamDiff * 4.5);
+        } else if (isDiagonal) {
+          // Progressive W+D cornering: surgical on short taps, authoritative 90° street-corner sweep on hold!
+          const diagBase = this.isBoosting ? 2.1 + 2.8 * steerRamp : 1.4 + 1.6 * steerRamp;
+          maxCamRate = Math.min(8.2, diagBase + Math.max(0, absCamDiff - 0.35) * 3.2);
+        } else if (isPureStrafe) {
+          // Crisp follow on pure A/D 90° cuts so camera never falls >45° behind the runner
+          maxCamRate = Math.min(9.5, (this.isBoosting ? 3.2 : 2.4) + absCamDiff * 3.6);
+        } else {
+          // Straightaway centering
+          maxCamRate = Math.min(10.0, (this.isBoosting ? 7.6 : 5.4) + absCamDiff * 2.2);
+        }
+
+        const camStep = Math.sign(camDiff) * Math.min(absCamDiff, maxCamRate * dt);
         this.cameraYaw += camStep;
       }
     } else {
-      this.bankAngle *= Math.max(0, 1 - 14 * dt);
+      this.bankAngle *= Math.exp(-14 * dt);
     }
 
     // 5b. PARKOUR PACK: SEAMLESS SPEED VAULT (obstacles/cars/HVAC) & LEDGE MANTLE (rooftop lip catch)!
@@ -1747,7 +1866,7 @@ export class SpeedsterController {
     }
 
     // 6. CLEAN ANGLE-SEPARATED WALL ENGAGEMENT:
-    //    - Head-on (intoWall >= 0.72) -> 90° Vertical Wall-Climb!
+    //    - Head-on (wish intoWall >= 0.72 AND actual velocity moving into wall) -> 90° Vertical Wall-Climb!
     //    - Glancing / Parallel alongside tall facade -> Dedicated Magnetic Lateral Wall-Run!
     const ignoreSameWallId = this._sameWallCooldown > 0 ? this._lastWallBoxId : -1;
     if (
@@ -1759,24 +1878,30 @@ export class SpeedsterController {
       const probeDist = Math.min(2.4, Math.max(1.1, horizSpd * dt + 0.6));
       const wallHit = this.physics.findClimbableWall(this.pos, wishX, wishZ, probeDist, this.radius, 0.72);
       if (wallHit && wallHit.box.id !== ignoreSameWallId && this.pos.y < wallHit.topY - 0.6) {
-        this.isWallClimbing = true;
-        this.isWallRunning = false;
-        this.isWallSliding = false;
-        this.isGrounded = false;
-        this.isOnWater = false;
-        this.airDashAvailable = true;
-        this.wallNormal = wallHit.normal;
-        this.wallBox = wallHit.box;
-        const tangX = wallHit.normal.z;
-        const tangZ = -wallHit.normal.x;
-        const alongWall = this.vel.x * tangX + this.vel.z * tangZ;
-        const intoWall = Math.max(0, -(this.vel.x * wallHit.normal.x + this.vel.z * wallHit.normal.z));
-        this.wallClimbSpeed = Math.max(26, Math.min(86, Math.max(intoWall, horizSpd, this._airCarrySpeed) + (this.isBoosting ? 8 : 2)));
-        this.wallStrafeSpeed = Math.abs(input.moveX) > 0.1 ? alongWall * 0.75 : alongWall * 0.2;
-        this.bumpCombo('90° WALL-CLIMB', 140);
-        this.eventBus.emit('player:wallClimbStart', { pos: { ...this.pos }, normal: wallHit.normal });
-        this._stepWallClimb(dt, input);
-        return;
+        const velIntoWall =
+          horizSpd > 1.0 ? -(this.vel.x * wallHit.normal.x + this.vel.z * wallHit.normal.z) / horizSpd : 0;
+        const intentionalApproach =
+          velIntoWall >= 0.45 || (wallHit.dist <= this.radius + 0.16 && wallHit.intoWall >= 0.85);
+        if (intentionalApproach) {
+          this.isWallClimbing = true;
+          this.isWallRunning = false;
+          this.isWallSliding = false;
+          this.isGrounded = false;
+          this.isOnWater = false;
+          this.airDashAvailable = true;
+          this.wallNormal = wallHit.normal;
+          this.wallBox = wallHit.box;
+          const tangX = wallHit.normal.z;
+          const tangZ = -wallHit.normal.x;
+          const alongWall = this.vel.x * tangX + this.vel.z * tangZ;
+          const intoWall = Math.max(0, -(this.vel.x * wallHit.normal.x + this.vel.z * wallHit.normal.z));
+          this.wallClimbSpeed = Math.max(26, Math.min(86, Math.max(intoWall, horizSpd, this._airCarrySpeed) + (this.isBoosting ? 8 : 2)));
+          this.wallStrafeSpeed = Math.abs(input.moveX) > 0.1 ? alongWall * 0.75 : alongWall * 0.2;
+          this.bumpCombo('90° WALL-CLIMB', 140);
+          this.eventBus.emit('player:wallClimbStart', { pos: { ...this.pos }, normal: wallHit.normal });
+          this._stepWallClimb(dt, input);
+          return;
+        }
       }
     }
 
@@ -1818,7 +1943,7 @@ export class SpeedsterController {
       if (canAirWallRun || canGroundWallRun) {
         const probeMax = canAirWallRun
           ? Math.min(2.4, Math.max(1.15, horizSpd * dt + 0.7))
-          : Math.min(1.4, Math.max(0.7, horizSpd * dt + 0.4));
+          : Math.min(1.05, Math.max(0.55, horizSpd * dt + 0.25));
         const latHit = this.physics.findLateralWall(
           this.pos,
           this.vel.x,
@@ -1827,7 +1952,11 @@ export class SpeedsterController {
           this.radius,
           ignoreSameWallId
         );
-        const passesGroundAngle = !canGroundWallRun || (latHit && latHit.intoWall >= 0.16);
+        // On ground, require a deliberate >= 20° commit (intoWall >= 0.34) near the facade so shallow street turns
+        // glide cleanly along sidewalks instead of accidentally lifting off the road into a wall-run!
+        const groundContactReach = this.radius + Math.max(0.55, horizSpd * dt * 0.9);
+        const passesGroundAngle =
+          !canGroundWallRun || (latHit && latHit.intoWall >= 0.34 && latHit.dist <= groundContactReach);
         if (latHit && passesGroundAngle) {
           engageLateralWallRun(latHit, canGroundWallRun);
           return;

@@ -507,6 +507,7 @@ export class InputManager {
       jumpJustPressed: justPressed(0),
       boostHeld: btn(7) || (pad.buttons[7]?.value ?? 0) > 0.25,
       slideHeld: btn(1),
+      slideJustPressed: justPressed(1),
       dashJustPressed: justPressed(5),
       focusHeld: btn(6) || (pad.buttons[6]?.value ?? 0) > 0.25,
       actJustPressed: justPressed(2),
@@ -586,7 +587,7 @@ export class InputManager {
         this.keys.has('KeyC') ||
         touchSlideHeld ||
         Boolean(gp?.slideHeld),
-      slideJustPressed: Boolean(this.actionState.slideJustPressed),
+      slideJustPressed: Boolean(this.actionState.slideJustPressed) || Boolean(gp?.slideJustPressed),
       dashJustPressed: this.actionState.dashJustPressed || Boolean(gp?.dashJustPressed),
       focusHeld,
       focusJustPressed: Boolean(this.actionState.focusJustPressed),
